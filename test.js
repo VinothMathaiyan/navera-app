@@ -48,10 +48,30 @@ const bal = async h => (await call('GET', '/me', null, h)).j.balance;
 
 // ---- login by SMS: wrong codes lock the code, requests are rate limited ----
 const rl = '9876599999';
-for (let i = 0; i < 3; i++) assert.equal((await call('POST', '/otp', { phone: rl })).s, 200);
+const testStart = clock.now();
+for (let i = 0; i < 3; i++) {
+  clock.now = () => testStart + i * 30000;
+  assert.equal((await call('POST', '/otp', { phone: rl })).s, 200);
+  assert.equal((await call('POST', '/otp', { phone: '+91 ' + rl })).s, 429);
+}
+clock.now = () => testStart + 90000;
 assert.equal((await call('POST', '/otp', { phone: rl })).s, 429);
 for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/login', { phone: rl, code: '000000', name: 'X Y' })).s, 400);
 assert.equal((await call('POST', '/login', { phone: rl, code: mock.otps[rl], name: 'X Y' })).s, 400); // code burned after 5 wrong tries
+
+const formatted = '+91 (98765) 12345', national = '9876512345';
+const issued = await call('POST', '/otp', { phone: formatted });
+assert.equal(issued.j.phone, national);
+assert.equal(issued.j.resend_seconds, 30);
+assert.equal((await call('POST', '/otp', { phone: '1234' + national })).s, 400);
+const credentials = { phone: formatted, code: mock.otps[national] };
+assert.deepEqual((await call('POST', '/login', credentials)).j, { needs_name: true });
+assert.equal((await call('POST', '/login', { ...credentials, name: 'Mira' })).j.me.name, 'Mira');
+const signedUpAt = clock.now();
+clock.now = () => signedUpAt + 30000;
+assert.equal((await call('POST', '/otp', { phone: national })).s, 200);
+assert.equal((await call('POST', '/login', { phone: national, code: mock.otps[national] })).j.me.name, 'Mira');
+clock.now = () => testStart;
 
 // ---- catalog + slots: Sat 28, Sun 29, Mon 30 are open on Thursday ----
 const cat = (await call('GET', '/catalog')).j;

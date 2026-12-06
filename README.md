@@ -12,6 +12,12 @@ Ordering, repeat plans (subscribe and save), wallet with Razorpay, SMS login, Wh
 batch calculator, order tracking, farm/trust page, reviews, referrals and an owner dashboard,
 for paneer and ghee. No packages to install. Needs **Node 22.13 or newer**.
 
+## Try phone sign-in in the preview
+
+Use a fictional Indian mobile number such as `+91 98765 12345`. Select **Send code** and enter the six digits shown on screen. **Resend code** becomes available after 30 seconds. A new customer supplies their name after code verification. A returning customer signs in with the code alone. The preview resets its customer records whenever its server restarts, so try both flows in the same running session.
+
+The verification field supports one-time-code suggestions. On supported HTTPS browsers the live SMS flow also requests WebOTP with the customer's consent. The SMS provider template must end with a line such as `@your-app-domain.example #123456`, using the actual sign-in hostname and the issued code. The preview uses an on-screen code.
+
 ## Run it (test mode, no keys needed)
 ```
 npm start          # customer app: http://localhost:3000   owner dashboard: http://localhost:3000/admin

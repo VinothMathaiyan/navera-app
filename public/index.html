@@ -131,6 +131,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 .dates .line{align-items:center;border-top:1px solid var(--nv-border);padding:9px 0}
 #toast{position:fixed;bottom:144px;left:50%;transform:translateX(-50%);background:var(--nv-text);color:#fff;padding:10px 16px;border-radius:var(--r-btn);font-size:13.5px;font-weight:500;z-index:9;display:none;max-width:420px;text-align:center;box-shadow:var(--shadow)}
 .login{padding:56px 20px}
+.login label{display:block;font-weight:600;margin-top:12px}
 .err{color:var(--nv-danger);font-size:13px;margin-top:6px}
 .test{background:#f7ecd0;color:#6d4c00;border-radius:var(--r-btn);padding:10px 12px;font-size:13px;margin:8px 0}
 
@@ -409,17 +410,20 @@ function loginView() {
   <h2 style="margin:28px 0 6px">${S.step === 1 ? 'Welcome' : 'Enter your code'}</h2>
   ${S.loginMsg && S.step === 1 ? `<p style="margin:0 0 8px;font-weight:600;color:var(--nv-green-700)">${esc(S.loginMsg)}</p>` : ''}
   ${S.step === 1 ? `<p class="muted">Fresh paneer and ghee at your door. Sign in with your mobile number.</p>
-    <input id="phone" type="tel" autocomplete="tel-national" aria-label="Mobile number" inputmode="tel" maxlength="10" placeholder="10-digit mobile number" value="${esc(S.phone)}">
+    <label for="phone">Mobile number</label>
+    <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210" value="${esc(S.phone)}">
     <button class="btn full" style="margin-top:8px" data-a="otp">Send code</button>`
-  : `<p class="muted">We sent a 6-digit code to ${esc(S.phone)}.</p>
+  : `<p class="muted">Enter the 6-digit code for +91 ${esc(S.phone)}.</p>
     ${S.devCode ? `<div class="test">Test mode: your code is <b>${S.devCode}</b></div>` : ''}
-    <input id="code" autocomplete="one-time-code" aria-label="Login code" inputmode="numeric" maxlength="6" placeholder="6-digit code">
-    <input id="name" autocomplete="name" aria-label="Name for new customers" placeholder="Your name (new customers)">
+    <label for="code">Verification code</label>
+    <input id="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="6 digits">
+    <div id="signup-name" hidden><label for="name">Your name</label>
+      <input id="name" autocomplete="name" maxlength="60" placeholder="Name for your delivery"></div>
     <button type="button" class="btn ghost" id="resend" data-a="resend">Resend code</button>
     <button class="btn full" style="margin-top:8px" data-a="login">Continue</button>
     <p style="text-align:center;margin-top:14px"><a href="#" data-a="back" class="muted">Change number</a></p>`}
   <p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" class="muted">Continue browsing without signing in</a></p>
-  <div class="err" id="err"></div></div>`;
+  <div class="err" id="err" role="alert"></div></div>`;
 }
 
 function stepper(id) {
@@ -961,16 +965,71 @@ function updateResend() {
   button.textContent = seconds > 0 ? `Resend in ${seconds}s` : 'Resend code';
   if (seconds > 0) updateResend.timer = setTimeout(updateResend, 500);
 }
+let smsController;
+function stopSmsAutofill() {
+  smsController?.abort();
+  smsController = undefined;
+}
+
 const act = {
-  async otp() { try { S.phone = val('phone') || S.phone; const r = await api('/otp', 'POST', { phone: S.phone }); S.devCode = r.dev_code || ''; resendAfter = performance.now() + 30000; S.step = 2; render(); } catch (e) { fail(e); } },
+  async otp() {
+    const phoneField = document.getElementById('phone');
+    const phone = phoneField ? phoneField.value.trim() : S.phone;
+    const button = phoneField ? document.querySelector('[data-a="otp"]') : document.getElementById('resend');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    stopSmsAutofill();
+    const controller = new AbortController();
+    smsController = controller;
+    const autofill = S.cat.sms_autofill && window.isSecureContext && 'OTPCredential' in window
+      ? navigator.credentials.get({ otp: { transport: ['sms'] }, signal: controller.signal }).catch(() => null)
+      : null;
+    try {
+      const r = await api('/otp', 'POST', { phone });
+      if (controller.signal.aborted) return;
+      S.phone = r.phone;
+      S.devCode = r.dev_code || '';
+      resendAfter = performance.now() + r.resend_seconds * 1000;
+      S.step = 2;
+      render();
+      const field = document.getElementById('code');
+      field.focus();
+      const credential = await autofill;
+      if (credential && !controller.signal.aborted && field.isConnected && !field.value) field.value = credential.code;
+    } catch (e) {
+      if (!controller.signal.aborted) { stopSmsAutofill(); fail(e); }
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+  },
   resend() { if (performance.now() >= resendAfter) return act.otp(); },
-  back() { S.step = 1; render(); },
+  back() { stopSmsAutofill(); S.step = 1; render(); },
   async login() {
-    try { const r = await api('/login', 'POST', { phone: S.phone, code: val('code'), name: val('name'), ref: '' }); S.token = r.token; localStorage.nv_token = r.token; S.loginOpen = false; S.loginMsg = ''; S.step = 1; await load(); }
-    catch (e) { fail(e); }
+    const button = document.querySelector('[data-a="login"]');
+    if (!button || button.disabled) return;
+    const nameField = document.getElementById('signup-name');
+    const code = val('code');
+    if (!/^\d{6}$/.test(code)) return fail(new Error('Enter the six-digit code.'));
+    button.disabled = true;
+    try {
+      const body = { phone: S.phone, code };
+      if (!nameField.hidden) body.name = val('name');
+      const r = await api('/login', 'POST', body);
+      if (!button.isConnected) return;
+      if (r.needs_name) {
+        nameField.hidden = false;
+        document.getElementById('err').textContent = '';
+        document.getElementById('name').focus();
+        return;
+      }
+      stopSmsAutofill();
+      S.token = r.token; localStorage.nv_token = r.token;
+      S.loginOpen = false; S.loginMsg = ''; S.step = 1; await load();
+    } catch (e) { if (button.isConnected || !S.loginOpen) fail(e); }
+    finally { if (button.isConnected) button.disabled = false; }
   },
   signin() { S.loginOpen = true; S.loginMsg = ''; S.step = 1; render(); },
-  browse() { S.loginOpen = false; S.loginMsg = ''; S.step = 1; render(); },
+  browse() { stopSmsAutofill(); S.loginOpen = false; S.loginMsg = ''; S.step = 1; render(); },
   async tab(d) {
     if (!S.me && !['shop', 'subs'].includes(d.t)) { S.loginOpen = true; S.step = 1; S.loginMsg = d.t === 'orders' ? 'Sign in to see your orders.' : 'Sign in to open your account.'; return render(); }
     go(d.t); if (S.me) await refresh().then(render).catch(() => {});

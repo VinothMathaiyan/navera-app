@@ -251,14 +251,20 @@ const R = (m, p, auth, h) => routes.push([m, new RegExp('^' + p + '$'), auth, h]
 const meOut = u => ({ id: u.id, name: u.name, phone: u.phone, community_id: u.community_id, flat: u.flat, ref_code: u.ref_code, balance: balance(u.id),
   email: u.email || '', gender: u.gender || '', dob: u.dob || '', family: u.family || 1, notif: notifOf(u) });
 const notifOf = u => { let n = {}; try { n = JSON.parse(u.notif || '{}'); } catch { /* ignore */ } return { sub_reminders: n.sub_reminders !== false, offers: n.offers === true }; };
-const normPhone = p => { const d = String(p || '').replace(/\D/g, '').slice(-10); return /^[6-9]\d{9}$/.test(d) ? d : null; };
+function normPhone(value) {
+  const compact = String(value ?? '').trim().replace(/[\s()-]/g, '');
+  return /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/.exec(compact)?.[1] ?? null;
+}
 const ready = u => { if (!u.community_id || !u.flat) bad('Add your delivery address first (Account tab)'); };
 
 // ---- login by SMS code ----
 const otpLog = new Map();
+const resendSeconds = 30;
 function otpLimit(phone) { // 3 codes per phone per 10 minutes
   const now = clock.now(), a = (otpLog.get(phone) || []).filter(t => now - t < 600e3);
   if (a.length >= 3) bad('Too many codes requested. Please try again in a few minutes.', 429);
+  const remaining = Math.ceil((a.at(-1) + resendSeconds * 1000 - now) / 1000);
+  if (remaining > 0) bad(`You can request another code in ${remaining}s.`, 429);
   a.push(now); otpLog.set(phone, a);
 }
 async function sendOtp(phone, code) {
@@ -275,7 +281,7 @@ R('POST', '/api/logout', 'user', c => {
   return { ok: true };
 });
 R('GET', '/api/catalog', null, () => ({
-  dev: DEV, pilot, preview_credit: previewCredit, pay_mode: pilot ? 'off' : rzpOn ? 'razorpay' : DEV ? 'test' : 'off', sub_discount_pct: setting('sub_discount_pct'), referral_bonus: setting('referral_bonus'),
+  dev: DEV, pilot, sms_autofill: smsOn, preview_credit: previewCredit, pay_mode: pilot ? 'off' : rzpOn ? 'razorpay' : DEV ? 'test' : 'off', sub_discount_pct: setting('sub_discount_pct'), referral_bonus: setting('referral_bonus'),
   products: q('select * from products').map(p => ({ ...p, variants: q('select id,label,price from variants where product_id=? and active=1', p.id) })),
   communities: q('select id,name,days from communities where active=1 order by name'),
 }));
@@ -295,7 +301,7 @@ R('POST', '/api/otp', null, async c => {
   const code = String(crypto.randomInt(100000, 1000000));
   run('insert or replace into otps(phone,code,exp,tries) values(?,?,?,0)', phone, code, clock.now() + 600e3);
   try { await sendOtp(phone, code); } catch (e) { console.error('OTP send failed:', e.message); bad('Could not send the code. Please try again.', 502); }
-  return { ok: true, dev_code: DEV && !smsOn ? code : undefined };
+  return { ok: true, phone, resend_seconds: resendSeconds, dev_code: DEV && !smsOn ? code : undefined };
 });
 R('POST', '/api/login', null, c => {
   const phone = normPhone(c.b.phone) || bad('Enter a valid 10-digit mobile number');
@@ -307,6 +313,7 @@ R('POST', '/api/login', null, c => {
   }
   let u = one('select * from users where phone=?', phone);
   if (!u) {
+    if (c.b.name === undefined) return { needs_name: true };
     const name = String(c.b.name || '').trim();
     if (name.length < 2) bad('Tell us your name');
     const referrer = c.b.ref ? one('select id from users where ref_code=?', String(c.b.ref).trim().toUpperCase()) : null;
