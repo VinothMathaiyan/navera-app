@@ -695,7 +695,14 @@ async function handle(req, res) {
   }
 }
 
-export const start = (port = ENV.PORT || 3000) => new Promise(ok => { const s = http.createServer(handle).listen(port, () => ok(s)); });
+export const start = (port = ENV.PORT || 3000, host) => new Promise((resolve, reject) => {
+  const server = http.createServer(handle);
+  server.once('error', reject);
+  server.listen(port, host, () => {
+    server.removeListener('error', reject);
+    resolve(server);
+  });
+});
 if (process.argv[1] === fileURLToPath(import.meta.url)) setInterval(() => { try { sendReminders(); } catch (e) { console.error('reminders failed', e.message); } }, 10 * 60e3).unref();
 if (process.argv[1] === fileURLToPath(import.meta.url)) start().then(s => {
   console.log(`Navera Fresh running: http://localhost:${s.address().port}  owner dashboard: /admin`);

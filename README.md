@@ -1,5 +1,13 @@
 # Navera Fresh app
 
+## Open the customer preview in your browser
+
+[Launch the Navera customer preview on GitHub](https://codespaces.new/VinothMathaiyan/navera-app/tree/codex/customer-preview-wallet-logo)
+
+Choose **Create codespace**. The preview starts automatically. If the shop does not open, select **Ports** and click the globe beside **Navera customer preview** on port **3000**. For a returning session, resume your existing codespace from [Your codespaces](https://github.com/codespaces).
+
+Sign in with the test code shown on screen. Wallet uses simulated credit. Data resets when the preview server restarts.
+
 Ordering, repeat plans (subscribe and save), wallet with Razorpay, SMS login, WhatsApp updates,
 batch calculator, order tracking, farm/trust page, reviews, referrals and an owner dashboard,
 for paneer and ghee. No packages to install. Needs **Node 22.13 or newer**.
