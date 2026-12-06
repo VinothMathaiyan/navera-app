@@ -1,0 +1,4 @@
+.vercel
+.env
+navera.db
+node_modules/

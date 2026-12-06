@@ -1,0 +1,8 @@
+{
+  "name": "navera-fresh",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node --env-file-if-exists=.env server.js", "test": "node --no-warnings test.js" }
+}

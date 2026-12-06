@@ -1,0 +1,672 @@
+// Navera Fresh: ordering, repeat subscriptions, wallet + Razorpay, SMS login, WhatsApp updates,
+// batch calculator, owner dashboard. Zero dependencies. Needs Node >= 22.13 (built-in SQLite).
+// Run: npm start   (see README.md and .env.example for the provider keys)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const ENV = process.env;
+const DEV = ENV.NODE_ENV !== 'production';
+const ADMIN_KEY = ENV.ADMIN_KEY || 'navera-admin';
+
+// Providers switch on when their keys are present. Nothing else changes.
+const MSG91 = { key: ENV.MSG91_AUTH_KEY, tpl: ENV.MSG91_TEMPLATE_ID, base: ENV.MSG91_BASE || 'https://control.msg91.com/api/v5' };
+const RZP = { id: ENV.RAZORPAY_KEY_ID, secret: ENV.RAZORPAY_KEY_SECRET, hook: ENV.RAZORPAY_WEBHOOK_SECRET, base: ENV.RAZORPAY_BASE || 'https://api.razorpay.com/v1' };
+const WA = { token: ENV.WHATSAPP_TOKEN, id: ENV.WHATSAPP_PHONE_ID, tpl: ENV.WHATSAPP_TEMPLATE, lang: ENV.WHATSAPP_LANG || 'en', base: ENV.WHATSAPP_BASE || 'https://graph.facebook.com/v21.0' };
+const smsOn = !!(MSG91.key && MSG91.tpl), rzpOn = !!(RZP.id && RZP.secret), waOn = !!(WA.token && WA.id && WA.tpl);
+if (!DEV) {
+  if (!ENV.ADMIN_KEY) throw new Error('Set ADMIN_KEY before running in production');
+  if (!smsOn) throw new Error('Set MSG91_AUTH_KEY and MSG91_TEMPLATE_ID before running in production: customers log in with an SMS code');
+}
+export const clock = { now: () => Date.now() }; // tests move time
+
+const db = new DatabaseSync(ENV.DB || path.join(ROOT, 'navera.db'));
+db.exec(`
+create table if not exists settings(key text primary key, value text);
+create table if not exists content(key text primary key, value text);
+create table if not exists communities(id integer primary key, name text unique, days text, active int default 1); -- days: 0=Sun..6=Sat
+create table if not exists products(id integer primary key, name text, kind text, descr text);
+create table if not exists variants(id integer primary key, product_id int, label text, price int, grams int, active int default 1);
+create table if not exists users(id integer primary key, phone text unique, name text, community_id int, flat text, token text, ref_code text, referred_by int);
+create table if not exists wallet_tx(id integer primary key, user_id int, amount int, note text, ts int);
+create table if not exists orders(id integer primary key, user_id int, date text, status text default 'placed', total int,
+  pay_method text, paid int default 0, sub_id int, created_at int, delivered_at int, made_at int, out_at int, discount int default 0);
+create unique index if not exists o_sub on orders(sub_id, date) where sub_id is not null;
+create table if not exists order_items(order_id int, variant_id int, qty int, price int);
+create table if not exists subs(id integer primary key, user_id int, start_date text, every int, status text default 'active',
+  paused_until text, pay_method text);
+create table if not exists sub_items(sub_id int, variant_id int, qty int);
+create table if not exists skips(sub_id int, date text, primary key(sub_id, date));
+create table if not exists otps(phone text primary key, code text, exp int, tries int default 0);
+create table if not exists messages(id integer primary key, phone text, text text, ts int, sent int default 0);
+create table if not exists payments(id integer primary key, user_id int, rzp_order text unique, rzp_payment text, amount int, status text default 'created', ts int);
+create table if not exists reminders(sub_id int, date text, primary key(sub_id, date));
+create table if not exists reviews(id integer primary key, user_id int, order_id int unique, rating int, text text, approved int default 1, ts int);
+`);
+
+// upgrade databases created by the first version
+for (const [t, c, d] of [
+  ['users', 'ref_code', 'text'], ['users', 'referred_by', 'int'],
+  ['orders', 'sourced_at', 'int'], ['orders', 'made_at', 'int'], ['orders', 'out_at', 'int'],
+  ['orders', 'discount', 'int default 0'], ['otps', 'tries', 'int default 0'],
+  ['users', 'email', 'text'], ['users', 'gender', 'text'], ['users', 'dob', 'text'], ['users', 'family', 'int'],
+  ['orders', 'client_ref', 'text'], ['users', 'notif', 'text']
+]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
+
+try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
+
+// ---------- helpers ----------
+class HttpError extends Error { constructor(s, m) { super(m); this.status = s; } }
+const bad = (m, s = 400) => { throw new HttpError(s, m); };
+const q = (sql, ...a) => db.prepare(sql).all(...a);
+const one = (sql, ...a) => db.prepare(sql).get(...a);
+const run = (sql, ...a) => db.prepare(sql).run(...a);
+const tx = fn => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+const hmac = (secret, s) => crypto.createHmac('sha256', secret).update(s).digest('hex');
+const safeEq = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
+
+const DEFAULTS = { yield_kg_per_litre: 0.16, buffer_pct: 5, cutoff_hour: 18, sub_discount_pct: 5, referral_bonus: 50, reminder_hours: 24 };
+for (const [k, v] of Object.entries(DEFAULTS)) run('insert or ignore into settings values(?,?)', k, v);
+const setting = k => Number(one('select value from settings where key=?', k).value);
+const content = k => one('select value from content where key=?', k)?.value || '';
+const OLD_STORY = `From our village to your kitchen, we bring dairy the way it was always meant to be — pure, fresh, and honest.\n\nWe source milk directly from partner farmers in and around our village, ensuring complete transparency and fair support for local livelihoods. Every pack of paneer is made to order — we collect milk only after your order is placed and begin preparing your paneer within an hour of sourcing the milk, using just pure milk and lemon, with no preservatives or shortcuts.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness, and nutrition.\n\nAt Navera Fresh, freshness isn’t a promise — it’s our process.`;
+const DEFAULT_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and deliver it fresh to your doorstep the following day.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness and nutrition.`;
+run('insert or ignore into content values(?,?)', 'story', DEFAULT_STORY);
+run('update content set value=? where key=? and value=?', DEFAULT_STORY, 'story', OLD_STORY); // move customers still on the first draft to the reviewed wording
+run('insert or ignore into content values(?,?)', 'certs', 'FSSAI Lic. No. 22426358000260'); // from naverafresh.in. Add organic certificate in Owner > Trust once you have it
+
+if (!one('select 1 from products')) {
+  for (const c of ['Casagrand Irene', 'Casagrand Castle', 'Airview', 'Navins Jayram', 'DLF Cybercity', 'Casagrand Woodside',
+    'Casagrand Utopia', 'Casagrand Vivant', 'Casagrand Primera', 'Villupuram']) run('insert into communities(name, days) values(?,?)', c, '6,0,1');
+  run('insert into products values(1,?,?,?)', 'Fresh Paneer', 'paneer', 'Milk and lemon, nothing else. Made after you order.');
+  run('insert into products values(2,?,?,?)', 'Ghee', 'ghee', 'Pure cow ghee.');
+  // paneer prices come from naverafresh.in; ghee prices are PLACEHOLDERS: edit in /admin > Setup
+  for (const [p, l, pr, g] of [[1, '200 g', 165, 200], [1, '500 g', 400, 500], [2, '250 ml', 350, null], [2, '500 ml', 680, null]])
+    run('insert into variants(product_id,label,price,grams) values(?,?,?,?)', p, l, pr, g);
+}
+const newRef = () => { let c; do c = crypto.randomBytes(3).toString('hex').toUpperCase(); while (one('select 1 from users where ref_code=?', c)); return c; };
+for (const u of q('select id from users where ref_code is null')) run('update users set ref_code=? where id=?', newRef(), u.id);
+
+const IST = 5.5 * 3600e3;
+const today = () => new Date(clock.now() + IST).toISOString().slice(0, 10);
+const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+const dow = d => new Date(d).getUTCDay();
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+const fmt = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+// order cutoff: cutoff_hour (IST) on the day before delivery
+const cutoffTs = d => Date.parse(addDays(d, -1)) - IST + setting('cutoff_hour') * 3600e3;
+const isOpen = d => clock.now() < cutoffTs(d);
+
+const balance = uid => one('select coalesce(sum(amount),0) b from wallet_tx where user_id=?', uid).b;
+const wallet = (uid, amount, note) => run('insert into wallet_tx(user_id,amount,note,ts) values(?,?,?,?)', uid, amount, note, clock.now());
+
+// ---------- WhatsApp ----------
+// Every message is stored. With WhatsApp Cloud API keys it is sent automatically; otherwise (or if sending fails)
+// it waits in Owner > Messages for a one-tap send. Business-started messages must use an approved template whose
+// body is a single variable: {{1}}.
+async function pushWA(id, phone, text) {
+  const r = await fetch(`${WA.base}/${WA.id}/messages`, { method: 'POST', headers: { authorization: 'Bearer ' + WA.token, 'content-type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to: '91' + phone, type: 'template',
+      template: { name: WA.tpl, language: { code: WA.lang }, components: [{ type: 'body', parameters: [{ type: 'text', text: text.replace(/\s+/g, ' ') }] }] } }) });
+  if (!r.ok) throw new Error(`whatsapp ${r.status} ${await r.text()}`);
+  run('update messages set sent=1 where id=?', id);
+}
+const msg = (phone, text) => {
+  const id = run('insert into messages(phone,text,ts) values(?,?,?)', phone, text, clock.now()).lastInsertRowid;
+  if (waOn) pushWA(id, phone, text).catch(e => console.error('WhatsApp send failed, left in Owner > Messages:', e.message));
+};
+const itemsText = oid => q(`select oi.qty, v.label, p.name from order_items oi join variants v on v.id=oi.variant_id
+  join products p on p.id=v.product_id where oi.order_id=?`, oid).map(r => `${r.qty} × ${r.name} ${r.label}`).join(', ');
+
+// ---------- delivery days ----------
+function slots(cid, n = 4) {
+  const c = one('select days from communities where id=? and active=1', cid);
+  if (!c) return [];
+  const days = c.days.split(',').map(Number), out = [];
+  for (let i = 0; i < 40 && out.length < n; i++) {
+    const d = addDays(today(), i);
+    if (days.includes(dow(d)) && isOpen(d)) out.push({ date: d, cutoff: new Date(cutoffTs(d)).toISOString() });
+  }
+  return out;
+}
+
+function priceItems(items) {
+  if (!Array.isArray(items) || !items.length) bad('Your cart is empty');
+  return items.map(i => {
+    const v = one('select * from variants where id=? and active=1', i.variant_id);
+    const qty = Number(i.qty);
+    if (!v || !Number.isInteger(qty) || qty < 1 || qty > 50) bad('Invalid item');
+    return { id: v.id, price: v.price, qty };
+  });
+}
+const subTotal = rows => rows.reduce((s, r) => s + r.price * r.qty, 0);
+const subDiscount = sum => Math.round(sum * setting('sub_discount_pct') / 100); // repeat-plan saving
+
+function createOrder(u, date, items, pay, subId = null) {
+  const rows = priceItems(items), sum = subTotal(rows);
+  const discount = subId ? subDiscount(sum) : 0, total = sum - discount;
+  return tx(() => {
+    let paid = 0;
+    if (pay === 'wallet') {
+      if (balance(u.id) >= total) paid = 1;
+      else if (subId) pay = 'cod'; // repeat orders fall back to pay-on-delivery
+      else bad('Not enough wallet balance', 402);
+    }
+    const id = run('insert into orders(user_id,date,total,discount,pay_method,paid,sub_id,created_at) values(?,?,?,?,?,?,?,?)',
+      u.id, date, total, discount, pay, paid, subId, clock.now()).lastInsertRowid;
+    for (const r of rows) run('insert into order_items values(?,?,?,?)', id, r.id, r.qty, r.price);
+    if (paid) wallet(u.id, -total, `Order #${id}`);
+    return id;
+  });
+}
+
+// ---------- repeat plans ----------
+const isDue = (s, d) => d >= s.start_date && daysBetween(s.start_date, d) % (7 * s.every) === 0;
+const isPaused = (s, d) => !!s.paused_until && d <= s.paused_until;
+
+function dueSubs(date) {
+  return q("select * from subs where status='active'").filter(s => isDue(s, date) && !isPaused(s, date)
+    && !one('select 1 from skips where sub_id=? and date=?', s.id, date)
+    && !one('select 1 from orders where sub_id=? and date=?', s.id, date));
+}
+
+// Repeat plans turn into real orders only once the cutoff has passed, so customers can edit until then.
+function materialise(date) {
+  if (isOpen(date)) return;
+  for (const s of dueSubs(date)) {
+    try {
+      const u = one('select * from users where id=?', s.user_id);
+      const items = q('select variant_id, qty from sub_items where sub_id=?', s.id);
+      const id = createOrder(u, date, items, s.pay_method, s.id);
+      const o = one('select * from orders where id=?', id);
+      msg(u.phone, `Hi ${u.name}, your repeat order #${id} for ${fmt(date)} is locked in: ${itemsText(id)}. Total ₹${o.total} (${o.paid ? 'paid from wallet' : 'pay on delivery'}).`);
+      if (s.pay_method === 'wallet' && balance(u.id) < o.total) // not enough left for the next one
+        msg(u.phone, `Hi ${u.name}, your Navera Fresh wallet balance is ₹${balance(u.id)}. Please add money so your next repeat order is paid automatically.`);
+    } catch (e) { console.error('repeat order failed for plan', s.id, e.message); } // e.g. product switched off
+  }
+}
+
+// ---------- the batch calculator ----------
+function production(date) {
+  materialise(date);
+  const locked = !isOpen(date), tally = {};
+  const add = (vid, qty, sub) => { const t = tally[vid] ||= { packs: 0, from_subs: 0 }; t.packs += qty; if (sub) t.from_subs += qty; };
+  for (const r of q(`select oi.variant_id v, sum(oi.qty) n from order_items oi join orders o on o.id=oi.order_id
+    where o.date=? and o.status!='cancelled' group by oi.variant_id`, date)) add(r.v, r.n, false);
+  if (!locked) for (const s of dueSubs(date)) for (const i of q('select variant_id v, qty n from sub_items where sub_id=?', s.id)) add(i.v, i.n, true);
+  const rows = Object.entries(tally).map(([vid, t]) => ({ ...one(`select v.id variant_id, v.label, v.grams, p.name, p.kind from variants v
+    join products p on p.id=v.product_id where v.id=?`, vid), ...t }));
+  const grams = rows.reduce((s, r) => s + (r.kind === 'paneer' ? r.packs * r.grams : 0), 0);
+  const kg = grams / 1000, buf = setting('buffer_pct'), yieldKg = setting('yield_kg_per_litre');
+  return { date, locked, cutoff: new Date(cutoffTs(date)).toISOString(), rows, paneer_kg: +kg.toFixed(2),
+    milk_litres: +(kg / yieldKg * (1 + buf / 100)).toFixed(1), buffer_pct: buf, yield_kg_per_litre: yieldKg,
+    orders: one("select count(*) n from orders where date=? and status!='cancelled'", date).n };
+}
+
+// ---------- order stages: placed > made > out > delivered ----------
+// ---------- order stages: placed > sourced > made > out > delivered ----------
+const STAGES = ['placed', 'sourced', 'made', 'out', 'delivered'];
+function setStage(o, st) {
+  const idx = STAGES.indexOf(st);
+  if (idx <= STAGES.indexOf(o.status)) return;
+  const t = clock.now();
+  run(`update orders set status=?,
+    sourced_at=coalesce(sourced_at,?),
+    made_at=case when ?>=2 then coalesce(made_at,?) else made_at end,
+    out_at=case when ?>=3 then coalesce(out_at,?) else out_at end,
+    delivered_at=case when ?=4 then ? else delivered_at end
+    where id=?`,
+    st, t, idx, t, idx, t, idx, t, o.id);
+
+  const hi = `Hi ${o.name}, `;
+  if (st === 'sourced') msg(o.phone, `${hi}fresh milk has been sourced from our partner farmers for your Navera Fresh order #${o.id}.`);
+  if (st === 'made') msg(o.phone, `${hi}your Navera Fresh order #${o.id} is freshly made and packed. It will be on its way soon.`);
+  if (st === 'out') msg(o.phone, `${hi}your Navera Fresh order #${o.id} is out for delivery today.`);
+  if (st === 'delivered') {
+    msg(o.phone, `${hi}your Navera Fresh order #${o.id} has been delivered. Enjoy! Reply here if anything is not right.`);
+    rewardReferral(o.user_id);
+  }
+}
+
+function rewardReferral(uid) { // both sides get the bonus when the new customer's first order is delivered
+  const u = one('select * from users where id=?', uid), bonus = setting('referral_bonus');
+  if (!u.referred_by || !bonus || one("select count(*) n from orders where user_id=? and status='delivered'", uid).n !== 1) return;
+  const ref = one('select * from users where id=?', u.referred_by);
+  wallet(uid, bonus, 'Welcome bonus (referral)'); wallet(ref.id, bonus, `Referral bonus: ${u.name} received their first order`);
+  msg(ref.phone, `Hi ${ref.name}, ${u.name} just received their first Navera Fresh order, so ₹${bonus} has been added to your wallet. Thank you for spreading the word!`);
+}
+
+// ---------- routes ----------
+const routes = [];
+const R = (m, p, auth, h) => routes.push([m, new RegExp('^' + p + '$'), auth, h]);
+const meOut = u => ({ id: u.id, name: u.name, phone: u.phone, community_id: u.community_id, flat: u.flat, ref_code: u.ref_code, balance: balance(u.id),
+  email: u.email || '', gender: u.gender || '', dob: u.dob || '', family: u.family || 1, notif: notifOf(u) });
+const notifOf = u => { let n = {}; try { n = JSON.parse(u.notif || '{}'); } catch { /* ignore */ } return { sub_reminders: n.sub_reminders !== false, offers: n.offers !== false }; };
+const normPhone = p => { const d = String(p || '').replace(/\D/g, '').slice(-10); return /^[6-9]\d{9}$/.test(d) ? d : null; };
+const ready = u => { if (!u.community_id || !u.flat) bad('Add your delivery address first (Account tab)'); };
+
+// ---- login by SMS code ----
+const otpLog = new Map();
+function otpLimit(phone) { // 3 codes per phone per 10 minutes
+  const now = clock.now(), a = (otpLog.get(phone) || []).filter(t => now - t < 600e3);
+  if (a.length >= 3) bad('Too many codes requested. Please try again in a few minutes.', 429);
+  a.push(now); otpLog.set(phone, a);
+}
+async function sendOtp(phone, code) {
+  if (!smsOn) return;
+  const u = new URL(MSG91.base + '/otp');
+  u.search = new URLSearchParams({ template_id: MSG91.tpl, mobile: '91' + phone, authkey: MSG91.key, otp: code });
+  const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.type !== 'success') throw new Error(`sms ${r.status} ${JSON.stringify(j)}`);
+}
+
+R('GET', '/api/catalog', null, () => ({
+  dev: DEV, pay_mode: rzpOn ? 'razorpay' : DEV ? 'test' : 'off', sub_discount_pct: setting('sub_discount_pct'), referral_bonus: setting('referral_bonus'),
+  products: q('select * from products').map(p => ({ ...p, variants: q('select id,label,price from variants where product_id=? and active=1', p.id) })),
+  communities: q('select id,name,days from communities where active=1 order by name'),
+}));
+R('GET', '/api/slots', null, c => slots(Number(c.q.get('community_id'))));
+R('GET', '/api/trust', null, () => {
+  const agg = one('select count(*) n, avg(rating) a from reviews where approved=1');
+  const farmDir = path.join(ROOT, 'public', 'farm'); // drop photos in public/farm and they appear on the Our Farm page
+  const images = fs.existsSync(farmDir) ? fs.readdirSync(farmDir).filter(f => /\.(jpe?g|png|webp)$/i.test(f)).sort().map(f => '/farm/' + f) : [];
+  return { images, story: content('story'), certs: content('certs').split('\n').map(s => s.trim()).filter(Boolean), count: agg.n, avg: agg.n ? +agg.a.toFixed(1) : null,
+    reviews: q('select r.rating, r.text, r.ts, u.name from reviews r join users u on u.id=r.user_id where r.approved=1 order by r.id desc limit 20')
+      .map(r => ({ ...r, name: r.name.split(' ')[0] })) };
+});
+
+R('POST', '/api/otp', null, async c => {
+  const phone = normPhone(c.b.phone) || bad('Enter a valid 10-digit mobile number');
+  otpLimit(phone);
+  const code = String(crypto.randomInt(100000, 1000000));
+  run('insert or replace into otps(phone,code,exp,tries) values(?,?,?,0)', phone, code, clock.now() + 600e3);
+  try { await sendOtp(phone, code); } catch (e) { console.error('OTP send failed:', e.message); bad('Could not send the code. Please try again.', 502); }
+  return { ok: true, dev_code: DEV && !smsOn ? code : undefined };
+});
+R('POST', '/api/login', null, c => {
+  const phone = normPhone(c.b.phone) || bad('Enter a valid 10-digit mobile number');
+  const otp = one('select * from otps where phone=?', phone);
+  if (!otp || otp.exp < clock.now()) bad('Wrong or expired code');
+  if (otp.code !== String(c.b.code)) {
+    if (otp.tries >= 4) run('delete from otps where phone=?', phone); else run('update otps set tries=tries+1 where phone=?', phone);
+    bad('Wrong or expired code');
+  }
+  run('delete from otps where phone=?', phone);
+  let u = one('select * from users where phone=?', phone);
+  if (!u) {
+    const name = String(c.b.name || '').trim();
+    if (name.length < 2) bad('Tell us your name');
+    const referrer = c.b.ref ? one('select id from users where ref_code=?', String(c.b.ref).trim().toUpperCase()) : null;
+    run('insert into users(phone,name,ref_code,referred_by) values(?,?,?,?)', phone, name, newRef(), referrer?.id ?? null);
+    u = one('select * from users where phone=?', phone);
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  run('update users set token=? where id=?', token, u.id);
+  return { token, me: meOut(u) };
+});
+
+R('GET', '/api/me', 'user', c => meOut(c.u));
+R('PUT', '/api/me', 'user', c => {
+  const { name, community_id, flat, email, gender, dob, family } = c.b, u = c.u;
+  if (name !== undefined && String(name).trim().length < 2) bad('Enter your name');
+  if (community_id && !one('select 1 from communities where id=? and active=1', community_id)) bad('Unknown community');
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) bad('Enter a valid email address');
+  if (gender !== undefined && !['', 'female', 'male', 'other'].includes(gender)) bad('Pick a gender');
+  if (dob) { // real calendar date, not in the future
+    const ok = /^\d{4}-\d{2}-\d{2}$/.test(dob) && new Date(dob + 'T00:00:00Z').toISOString().slice(0, 10) === dob && dob >= '1900-01-01' && dob <= today();
+    if (!ok) bad('Pick a valid date of birth');
+  }
+  if (family !== undefined && (!Number.isInteger(family) || family < 1 || family > 20)) bad('Family members must be between 1 and 20');
+  const keep = (v, cur) => v === undefined ? cur : v;
+  run('update users set name=?, community_id=?, flat=?, email=?, gender=?, dob=?, family=? where id=?',
+    name === undefined ? u.name : String(name).trim(), community_id || u.community_id, flat === undefined ? u.flat : String(flat).trim(),
+    keep(email, u.email), keep(gender, u.gender), keep(dob, u.dob), keep(family, u.family), u.id);
+  return meOut(one('select * from users where id=?', u.id));
+});
+// Refer & Earn page numbers: what the customer earned, and friends who have joined but not had a first delivery yet.
+R('GET', '/api/referrals', 'user', c => ({
+  code: c.u.ref_code, bonus: setting('referral_bonus'),
+  earned: one("select coalesce(sum(amount),0) a from wallet_tx where user_id=? and note like 'Referral bonus%'", c.u.id).a,
+  joined: one('select count(*) n from users where referred_by=?', c.u.id).n,
+  pending: one("select count(*) n from users u where u.referred_by=? and not exists (select 1 from orders o where o.user_id=u.id and o.status='delivered')", c.u.id).n,
+}));
+
+R('PUT', '/api/me/notifications', 'user', c => {
+  const n = { ...notifOf(c.u) };
+  for (const k of ['sub_reminders', 'offers']) if (typeof c.b[k] === 'boolean') n[k] = c.b[k];
+  run('update users set notif=? where id=?', JSON.stringify(n), c.u.id);
+  return meOut(one('select * from users where id=?', c.u.id));
+});
+
+R('POST', '/api/orders', 'user', c => {
+  ready(c.u);
+  const { date, items, pay, client_ref } = c.b;
+  if (client_ref) { // the same checkout tapped twice (or retried after a bad connection) gives back the same order
+    const existing = one('select id, total from orders where user_id=? and client_ref=?', c.u.id, String(client_ref));
+    if (existing) return existing;
+  }
+  if (!slots(c.u.community_id, 12).some(s => s.date === date)) bad('That delivery day is closed. Pick another.', 409);
+  const id = createOrder(c.u, date, items, pay === 'wallet' ? 'wallet' : 'cod');
+  if (client_ref) run('update orders set client_ref=? where id=?', String(client_ref), id);
+  const o = one('select * from orders where id=?', id);
+  msg(c.u.phone, `Hi ${c.u.name}, order #${id} is confirmed for ${fmt(date)}: ${itemsText(id)}. Total ₹${o.total} (${o.paid ? 'paid from wallet' : 'pay on delivery'}). Thank you, Navera Fresh!`);
+  return { id, total: o.total };
+});
+R('GET', '/api/orders', 'user', c => q('select * from orders where user_id=? order by date desc, id desc limit 30', c.u.id)
+  .map(o => ({ ...o, items: itemsText(o.id), lines: q('select variant_id, qty from order_items where order_id=?', o.id),
+    detail: q(`select oi.qty, oi.price, v.label, p.name, p.kind from order_items oi join variants v on v.id=oi.variant_id
+      join products p on p.id=v.product_id where oi.order_id=?`, o.id),
+    cutoff: new Date(cutoffTs(o.date)).toISOString(),
+    reviewed: !!one('select 1 from reviews where order_id=?', o.id), can_cancel: o.status === 'placed' && !o.sub_id && isOpen(o.date) })));
+R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
+  const o = one('select * from orders where id=? and user_id=?', c.m[1], c.u.id) || bad('Not found', 404);
+  if (o.status !== 'placed' || o.sub_id || !isOpen(o.date)) bad('This order can no longer be cancelled. Message us on WhatsApp.', 409);
+  tx(() => {
+    run("update orders set status='cancelled' where id=?", o.id);
+    if (o.paid) { wallet(c.u.id, o.total, `Refund order #${o.id}`); run('update orders set paid=0 where id=?', o.id); }
+  });
+  return { ok: true };
+});
+R('POST', '/api/reviews', 'user', c => {
+  const rating = Number(c.b.rating), text = String(c.b.text || '').trim().slice(0, 500);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) bad('Pick 1 to 5 stars');
+  const o = one("select * from orders where id=? and user_id=? and status='delivered'", c.b.order_id, c.u.id) || bad('You can review an order after it is delivered', 409);
+  if (one('select 1 from reviews where order_id=?', o.id)) bad('You already reviewed this order', 409);
+  run('insert into reviews(user_id,order_id,rating,text,ts) values(?,?,?,?,?)', c.u.id, o.id, rating, text, clock.now());
+  return { ok: true };
+});
+
+const subOut = s => {
+  const items = q(`select si.variant_id, si.qty, v.label, v.price, p.name from sub_items si join variants v on v.id=si.variant_id
+    join products p on p.id=v.product_id where si.sub_id=?`, s.id);
+  const upcoming = []; // next 5 delivery dates for this plan
+  for (let d = today(), n = 0; upcoming.length < 5 && n < 400; d = addDays(d, 1), n++) if (isDue(s, d))
+    upcoming.push({ date: d, skipped: !!one('select 1 from skips where sub_id=? and date=?', s.id, d), paused: isPaused(s, d), locked: !isOpen(d),
+      cutoff: new Date(cutoffTs(d)).toISOString() });
+  const full = items.reduce((t, i) => t + i.price * i.qty, 0), off = subDiscount(full);
+  const next = upcoming.find(u => !u.skipped && !u.paused); // next delivery that will really happen
+  const change = upcoming.find(u => !u.locked); // the first delivery a quantity change can still reach
+  return { ...s, items, upcoming, full_price: full, saving: off, per_delivery: full - off,
+    next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null };
+};
+const mySub = c => one("select * from subs where id=? and user_id=? and status!='cancelled'", c.m[1], c.u.id) || bad('Not found', 404);
+const setSubItems = (id, rows) => { run('delete from sub_items where sub_id=?', id); for (const r of rows) run('insert into sub_items values(?,?,?)', id, r.id, r.qty); };
+
+R('GET', '/api/subs', 'user', c => q("select * from subs where user_id=? and status!='cancelled' order by id desc", c.u.id).map(subOut));
+R('POST', '/api/subs', 'user', c => {
+  ready(c.u);
+  const { date, items, every, pay } = c.b;
+  if (![1, 2, 4].includes(Number(every))) bad('Pick weekly, every 2 weeks, or every 4 weeks');
+  if (!slots(c.u.community_id, 12).some(s => s.date === date)) bad('That delivery day is closed. Pick another.', 409);
+  const rows = priceItems(items);
+  const id = tx(() => {
+    const sid = run('insert into subs(user_id,start_date,every,pay_method) values(?,?,?,?)', c.u.id, date, Number(every), pay === 'wallet' ? 'wallet' : 'cod').lastInsertRowid;
+    setSubItems(sid, rows); return sid;
+  });
+  return { id };
+});
+const patchSub = c => {
+  const s = mySub(c);
+  const a = c.b.action;
+  if (a === 'pause') { // pause for a chosen number of days, counted from today
+    const days = Number(c.b.days);
+    if (!Number.isInteger(days) || days < 1 || days > 90) bad('Pick how long to pause for');
+    run('update subs set paused_until=? where id=?', addDays(today(), days), s.id);
+  } else if (a === 'resume') run('update subs set paused_until=null where id=?', s.id);
+  else if (a === 'cancel') run("update subs set status='cancelled', paused_until=null where id=?", s.id);
+  else if (a === 'items') { const rows = priceItems(c.b.items); setSubItems(s.id, rows); }
+  else if (a === 'every') { if (![1, 2, 4].includes(Number(c.b.every))) bad('Invalid frequency'); run('update subs set every=? where id=?', Number(c.b.every), s.id); }
+  else bad('Unknown action');
+  return subOut(one('select * from subs where id=?', s.id));
+};
+R('PATCH', '/api/subs/(\\d+)', 'user', patchSub);
+R('PUT', '/api/subs/(\\d+)', 'user', c => {
+  if (c.b.action) return patchSub(c);
+  const s = mySub(c);
+  if (c.b.items) setSubItems(s.id, priceItems(c.b.items));
+  if (c.b.every !== undefined) { if (![1, 2, 4].includes(Number(c.b.every))) bad('Invalid frequency'); run('update subs set every=? where id=?', Number(c.b.every), s.id); }
+  if (c.b.pay !== undefined) run('update subs set pay_method=? where id=?', c.b.pay === 'wallet' ? 'wallet' : 'cod', s.id);
+  if (c.b.status !== undefined) {
+    if (!['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
+    run('update subs set status=?, paused_until=null where id=?', c.b.status, s.id);
+  }
+  if (c.b.paused_until !== undefined) run('update subs set paused_until=? where id=?', c.b.paused_until || null, s.id);
+  return subOut(one('select * from subs where id=?', s.id));
+});
+R('POST', '/api/subs/(\\d+)/skip', 'user', c => {
+  const s = mySub(c), d = c.b.date;
+  if (!isDue(s, d)) bad('That date is not part of this plan');
+  if (!isOpen(d)) bad('That delivery can no longer be changed', 409);
+  if (c.b.undo) run('delete from skips where sub_id=? and date=?', s.id, d); else run('insert or ignore into skips values(?,?)', s.id, d);
+  return subOut(s);
+});
+
+R('POST', '/api/orders/pay/create', 'user', async c => {
+  ready(c.u);
+  const { date, items } = c.b;
+  if (!slots(c.u.community_id, 12).some(s => s.date === date)) bad('That delivery day is closed. Pick another.', 409);
+  const rows = priceItems(items), amount = subTotal(rows);
+  if (!rzpOn) {
+    if (DEV) return { test: true, amount };
+    bad('Online payments are not switched on yet. Choose Pay on delivery.', 503);
+  }
+  const r = await fetch(RZP.base + '/orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Basic ' + Buffer.from(`${RZP.id}:${RZP.secret}`).toString('base64') },
+    body: JSON.stringify({ amount: amount * 100, currency: 'INR', receipt: `ord-${c.u.id}-${clock.now()}` })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) bad('Could not start payment. Please try again.', 502);
+  return { key: RZP.id, order_id: j.id, amount: amount * 100 };
+});
+
+R('POST', '/api/orders/pay/verify', 'user', c => {
+  ready(c.u);
+  const { date, items, razorpay_order_id: o, razorpay_payment_id: p, razorpay_signature: s, test_mode, client_ref } = c.b;
+  const ref = o || (client_ref ? String(client_ref) : null);
+  if (!test_mode) {
+    if (!rzpOn || !o || !p || !s || !safeEq(hmac(RZP.secret, `${o}|${p}`), s)) bad('Payment verification failed', 400);
+  } else if (!DEV || rzpOn) bad('Invalid payment mode', 403);
+  const existing = ref ? one('select id, total from orders where user_id=? and client_ref=?', c.u.id, ref) : null;
+  if (existing) return existing; // verify retried: same order, never a second one
+
+  const id = createOrder(c.u, date, items, 'upi');
+  run('update orders set paid=1, client_ref=? where id=?', ref || `test-${clock.now()}`, id);
+  const ord = one('select * from orders where id=?', id);
+  msg(c.u.phone, `Hi ${c.u.name}, order #${id} is confirmed for ${fmt(date)}: ${itemsText(id)}. Total ₹${ord.total} (paid online). Thank you, Navera Fresh!`);
+  return { id, total: ord.total };
+});
+
+
+// ---- wallet + Razorpay ----
+const txKind = n => /^Referral bonus|^Welcome bonus/.test(n) ? 'promo' : /^Refund/.test(n) ? 'refund' : /^Order #/.test(n) ? 'order' : /^Added|^Top-up/.test(n) ? 'added' : 'other';
+R('GET', '/api/wallet', 'user', c => ({ balance: balance(c.u.id),
+  promo_received: one("select coalesce(sum(amount),0) a from wallet_tx where user_id=? and (note like 'Referral bonus%' or note like 'Welcome bonus%')", c.u.id).a,
+  tx: q('select id,amount,note,ts from wallet_tx where user_id=? order by id desc limit 50', c.u.id)
+    .map(t => ({ ...t, kind: txKind(t.note), order_id: +(t.note.match(/order #(\d+)/i)?.[1] || 0) || null })) }));
+const topupAmount = a => { a = Number(a); if (!Number.isInteger(a) || a < 50 || a > 20000) bad('Enter an amount between ₹50 and ₹20,000'); return a; };
+function creditPayment(rzpOrder, rzpPayment) { // safe to call twice (browser confirm + webhook)
+  return tx(() => {
+    const p = one('select * from payments where rzp_order=?', rzpOrder);
+    if (!p || p.status === 'paid') return false;
+    run("update payments set status='paid', rzp_payment=? where id=?", rzpPayment, p.id);
+    wallet(p.user_id, p.amount, 'Added via Razorpay');
+    return true;
+  });
+}
+R('POST', '/api/pay/create', 'user', async c => {
+  const a = topupAmount(c.b.amount);
+  if (!rzpOn) { if (DEV) return { test: true }; bad('Online payments are not switched on yet. Ask us on WhatsApp to add money.', 503); }
+  const r = await fetch(RZP.base + '/orders', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Basic ' + Buffer.from(`${RZP.id}:${RZP.secret}`).toString('base64') },
+    body: JSON.stringify({ amount: a * 100, currency: 'INR', receipt: `w${c.u.id}-${clock.now()}` }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) { console.error('Razorpay order failed', r.status, j); bad('Could not start the payment. Please try again.', 502); }
+  run('insert into payments(user_id,rzp_order,amount,ts) values(?,?,?,?)', c.u.id, j.id, a, clock.now());
+  return { key: RZP.id, order_id: j.id, amount: a * 100 };
+});
+R('POST', '/api/pay/verify', 'user', c => {
+  const { razorpay_order_id: o, razorpay_payment_id: p, razorpay_signature: s } = c.b;
+  const pay = one('select * from payments where rzp_order=? and user_id=?', o, c.u.id) || bad('Unknown payment', 404);
+  if (!rzpOn || !p || !s || !safeEq(hmac(RZP.secret, `${o}|${p}`), s)) bad('Payment could not be verified', 400);
+  creditPayment(pay.rzp_order, p);
+  return { balance: balance(c.u.id) };
+});
+// Razorpay calls this if the customer closes the page after paying. Set the same secret in the Razorpay dashboard.
+R('POST', '/api/pay/webhook', null, c => {
+  if (!RZP.hook || !safeEq(hmac(RZP.hook, c.raw), c.headers['x-razorpay-signature'] || '')) bad('Bad signature', 401);
+  const e = c.b.payload?.payment?.entity;
+  if (['payment.captured', 'order.paid'].includes(c.b.event) && e?.order_id) creditPayment(e.order_id, e.id);
+  return { ok: true };
+});
+// Test-mode top-up when Razorpay keys are not set (local testing only).
+R('POST', '/api/wallet/topup', 'user', c => {
+  if (!DEV || rzpOn) bad('Use online payment to add money', 403);
+  wallet(c.u.id, topupAmount(c.b.amount), 'Top-up (test mode)');
+  return { balance: balance(c.u.id) };
+});
+
+// ---------- owner ----------
+
+R('GET', '/api/admin/stats', 'admin', () => ({
+  orders_today: one(
+    "select count(*) n from orders where date=? and status!='cancelled'",
+    today()
+  ).n,
+
+  revenue_today: one(
+    "select coalesce(sum(total),0) n from orders where date=? and status!='cancelled'",
+    today()
+  ).n,
+
+  active_subscribers: one(
+    "select count(*) n from subs where status='active'"
+  ).n,
+
+  pending_deliveries: one(
+    "select count(*) n from orders where status!='delivered' and status!='cancelled'"
+  ).n
+}));
+
+R('GET', '/api/admin/production', 'admin', c => production(c.q.get('date') || bad('date required')));
+R('GET', '/api/admin/delivery', 'admin', c => {
+  const date = c.q.get('date') || bad('date required');
+  materialise(date);
+  return q(`select o.id, o.total, o.pay_method, o.paid, o.status, u.name, u.phone, u.flat, coalesce(c.name,'(no community)') community
+    from orders o join users u on u.id=o.user_id left join communities c on c.id=u.community_id
+    where o.date=? and o.status!='cancelled' order by c.name, u.flat`, date).map(o => ({ ...o, items: itemsText(o.id) }));
+});
+R('POST', '/api/admin/orders/(\\d+)', 'admin', c => {
+  const o = one('select o.*, u.phone, u.name from orders o join users u on u.id=o.user_id where o.id=?', c.m[1]) || bad('Not found', 404);
+  if (c.b.paid) run('update orders set paid=1 where id=?', o.id);
+  const st = c.b.delivered ? 'delivered' : c.b.stage;
+  if (st) { if (!STAGES.includes(st) || o.status === 'cancelled') bad('Cannot move this order'); setStage(o, st); }
+  return { ok: true };
+});
+R('POST', '/api/admin/batch/made', 'admin', c => { // one tap: whole day's batch is made and packed
+  const date = c.b.date || bad('date required');
+  materialise(date);
+  const os = q("select o.*, u.phone, u.name from orders o join users u on u.id=o.user_id where o.date=? and o.status='placed'", date);
+  os.forEach(o => setStage(o, 'made'));
+  return { n: os.length };
+});
+R('GET', '/api/admin/dues', 'admin', () => q(`select o.id, o.date, o.total, o.pay_method, o.status, u.name, u.phone, u.flat from orders o join users u on u.id=o.user_id
+  where o.paid=0 and o.status='delivered' order by o.date`));
+R('GET', '/api/admin/messages', 'admin', () => q('select * from messages where sent=0 order by id').map(m => ({ ...m, link: `https://wa.me/91${m.phone}?text=${encodeURIComponent(m.text)}` })));
+R('POST', '/api/admin/messages/(\\d+)/sent', 'admin', c => { run('update messages set sent=1 where id=?', c.m[1]); return { ok: true }; });
+R('POST', '/api/admin/wallet', 'admin', c => { // owner credits wallet after a customer pays by UPI
+  const u = one('select * from users where phone=?', normPhone(c.b.phone)) || bad('No customer with that number', 404);
+  const a = Number(c.b.amount);
+  if (!Number.isInteger(a) || a === 0) bad('Enter a whole-rupee amount');
+  wallet(u.id, a, c.b.note || 'Added by Navera'); return { balance: balance(u.id) };
+});
+R('GET', '/api/admin/trust', 'admin', () => ({ story: content('story'), certs: content('certs'),
+  reviews: q('select r.id, r.rating, r.text, r.approved, r.ts, u.name from reviews r join users u on u.id=r.user_id order by r.id desc limit 50') }));
+R('PUT', '/api/admin/trust', 'admin', c => {
+  for (const k of ['story', 'certs']) if (typeof c.b[k] === 'string') run('insert or replace into content values(?,?)', k, c.b[k].slice(0, 4000));
+  return { ok: true };
+});
+R('POST', '/api/admin/reviews/(\\d+)', 'admin', c => { run('update reviews set approved=? where id=?', c.b.approved ? 1 : 0, c.m[1]); return { ok: true }; });
+R('GET', '/api/admin/settings', 'admin', () => ({
+  settings: Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, setting(k)])),
+  variants: q('select v.id, v.label, v.price, v.active, p.name from variants v join products p on p.id=v.product_id order by v.id'),
+  communities: q('select * from communities order by name'),
+}));
+R('PUT', '/api/admin/settings', 'admin', c => {
+  for (const k of Object.keys(DEFAULTS)) if (c.b[k] !== undefined) {
+    const n = Number(c.b[k]); if (!(n >= 0)) bad(`Invalid ${k}`);
+    run('update settings set value=? where key=?', n, k);
+  }
+  return { ok: true };
+});
+R('PUT', '/api/admin/variants/(\\d+)', 'admin', c => { run('update variants set price=coalesce(?,price), active=coalesce(?,active) where id=?', c.b.price ?? null, c.b.active ?? null, c.m[1]); return { ok: true }; });
+R('POST', '/api/admin/communities', 'admin', c => { run('insert into communities(name,days) values(?,?)', String(c.b.name).trim(), c.b.days || '6,0,1'); return { ok: true }; });
+R('PUT', '/api/admin/communities/(\\d+)', 'admin', c => { run('update communities set days=coalesce(?,days), active=coalesce(?,active) where id=?', c.b.days ?? null, c.b.active ?? null, c.m[1]); return { ok: true }; });
+
+// ---------- reminders ----------
+// A message goes to each repeat-plan customer reminder_hours before the cutoff, once per delivery, so they can change or skip.
+export function sendReminders() {
+  const lead = setting('reminder_hours') * 3600e3, now = clock.now();
+  for (const s of q("select * from subs where status='active'")) {
+    const u = one('select * from users where id=?', s.user_id);
+    if (!u || !notifOf(u).sub_reminders) continue;
+    for (let d = today(), n = 0; n < 45; d = addDays(d, 1), n++) {
+      if (!isDue(s, d) || isPaused(s, d) || !isOpen(d)) continue;
+      if (cutoffTs(d) - now > lead) break; // later deliveries are not due a reminder yet
+      if (one('select 1 from skips where sub_id=? and date=?', s.id, d) || one('select 1 from reminders where sub_id=? and date=?', s.id, d)) continue;
+      run('insert into reminders values(?,?)', s.id, d);
+      const items = q(`select si.qty, v.label, p.name from sub_items si join variants v on v.id=si.variant_id join products p on p.id=v.product_id where si.sub_id=?`, s.id)
+        .map(r => `${r.qty} × ${r.name} ${r.label}`).join(', ');
+      msg(u.phone, `Hi ${u.name}, your repeat order for ${fmt(d)} (${items}) is coming up. You can change or skip it until ${new Date(cutoffTs(d) + IST).toISOString().slice(11, 16)} IST on ${fmt(addDays(d, -1))}. Open the app to make changes.`);
+    }
+  }
+}
+
+// ---------- server ----------
+const userFrom = req => {
+  const t = (req.headers.authorization || '').replace('Bearer ', '');
+  return (t && one('select * from users where token=?', t)) || bad('Please sign in', 401);
+};
+const rawBody = req => new Promise((ok, no) => {
+  let s = '';
+  req.on('data', d => { s += d; if (s.length > 1e5) { req.destroy(); no(new HttpError(413, 'Too large')); } });
+  req.on('end', () => ok(s));
+});
+const json = (res, st, o) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+const TYPES = { '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+
+function serve(p, res) {
+  const f = path.normalize(path.join(ROOT, 'public', p === '/' ? 'index.html' : p === '/admin' ? 'admin.html' : p));
+  if (!f.startsWith(path.join(ROOT, 'public')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) bad('Not found', 404);
+  res.writeHead(200, { 'content-type': (TYPES[path.extname(f)] || 'text/plain') + '; charset=utf-8' });
+  fs.createReadStream(f).pipe(res);
+}
+
+async function handle(req, res) {
+  try {
+    const url = new URL(req.url, 'http://x');
+    if (!url.pathname.startsWith('/api/')) return serve(url.pathname, res);
+    const hit = routes.find(([m, re]) => m === req.method && re.test(url.pathname)) || bad('Not found', 404);
+    const [, re, auth, h] = hit;
+    const raw = await rawBody(req);
+    let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch { bad('Bad JSON'); }
+    const c = { m: url.pathname.match(re), q: url.searchParams, b, raw, headers: req.headers };
+    if (auth === 'admin' && !safeEq(req.headers['x-admin-key'] || '', ADMIN_KEY)) bad('Owner key required', 401);
+    if (auth === 'user') c.u = userFrom(req);
+    json(res, 200, await h(c));
+  } catch (e) {
+    if (!e.status) console.error(e);
+    json(res, e.status || 500, { error: e.status ? e.message : 'Something went wrong' });
+  }
+}
+
+export const start = (port = ENV.PORT || 3000) => new Promise(ok => { const s = http.createServer(handle).listen(port, () => ok(s)); });
+if (process.argv[1] === fileURLToPath(import.meta.url)) setInterval(() => { try { sendReminders(); } catch (e) { console.error('reminders failed', e.message); } }, 10 * 60e3).unref();
+if (process.argv[1] === fileURLToPath(import.meta.url)) start().then(s => {
+  console.log(`Navera Fresh running: http://localhost:${s.address().port}  owner dashboard: /admin${DEV ? `  (key: ${ADMIN_KEY})` : ''}`);
+  console.log(`Login codes: ${smsOn ? 'MSG91 SMS' : 'shown on screen (test mode)'} | Payments: ${rzpOn ? 'Razorpay' : DEV ? 'simulated' : 'OFF'} | WhatsApp: ${waOn ? 'automatic' : 'owner taps Send'}`);
+});

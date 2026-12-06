@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Navera Fresh · Owner</title>
+<style>
+:root{--green:#2f5d3a;--green2:#e6efe3;--cream:#f8f6f0;--ink:#1f2a22;--mute:#6b766d;--line:#e7e3d6;--red:#b3402f;--amber:#8a6200}
+*{box-sizing:border-box;margin:0}
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--cream);color:var(--ink);padding:0 0 40px}
+#app{max-width:760px;margin:0 auto;padding:0 14px}
+h1{font-size:20px;color:var(--green);padding:16px 0 4px}
+.muted{color:var(--mute);font-size:14px}
+.tabs{display:flex;gap:6px;overflow:auto;padding:10px 0;position:sticky;top:0;background:var(--cream);z-index:2}
+.tabs button,.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+.tabs button.on{background:var(--green);color:#fff;border-color:var(--green)}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:10px 0}
+.big{font-size:32px;font-weight:800;color:var(--green);line-height:1.1}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sp{justify-content:space-between}
+.btn{border:0;border-radius:10px;padding:9px 14px;font:inherit;font-size:14px;font-weight:700;background:var(--green);color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+.btn.g{background:var(--green2);color:var(--green)}
+.badge{font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:var(--green2);color:var(--green)}
+.badge.o{background:#f7ecd0;color:var(--amber)}.badge.r{background:#f6e3df;color:var(--red)}
+input,select{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;max-width:100%}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px 4px;border-top:1px solid var(--line);font-size:15px}th{font-size:13px;color:var(--mute);border:0}
+td.n,th.n{text-align:right}
+h3{margin:18px 0 4px;font-size:16px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;display:none}
+@media print{.tabs,.btn,input,h1 .muted{display:none}body{background:#fff}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+const inr = n => '₹' + Number(n).toLocaleString('en-IN');
+const D = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const T = iso => new Date(iso).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const S = {
+  key: localStorage.nv_admin || '',
+  tab: 'batch',
+  date: '',
+  data: null,
+  stats: null
+};
+
+async function adm(p, m = 'GET', b) {
+  const r = await fetch('/api/admin' + p, { method: m, headers: { 'content-type': 'application/json', 'x-admin-key': S.key }, body: b ? JSON.stringify(b) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { S.key = ''; localStorage.removeItem('nv_admin'); render(); throw new Error('Wrong owner key'); }
+  if (!r.ok) throw new Error(j.error || 'Failed');
+  return j;
+}
+function toast(t) { const e = document.getElementById('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 2800); }
+const v = id => document.getElementById(id)?.value;
+
+async function go(tab) {
+  S.tab = tab;
+  try {
+    if (!S.date) { const s = await (await fetch('/api/slots?community_id=1')).json(); S.date = s[0]?.date || new Date().toISOString().slice(0, 10); }
+    S.stats = await adm('/stats');
+    S.data = tab === 'batch' ? await adm('/production?date=' + S.date)
+      : tab === 'deliver' ? await adm('/delivery?date=' + S.date)
+      : tab === 'msgs' ? await adm('/messages')
+      : tab === 'dues' ? await adm('/dues')
+      : tab === 'trust' ? await adm('/trust')
+      : await adm('/settings');
+  } catch (e) { toast(e.message); S.data = null; }
+  render();
+}
+
+const dateBar = () => `<div class="row" style="margin:6px 0"><span class="muted">Delivery day</span><input type="date" id="date" value="${S.date}"><button class="btn g" data-a="setdate">Show</button></div>`;
+
+function batchView(p) {
+  const k = p.rows.filter(r => r.kind === 'paneer'), other = p.rows.filter(r => r.kind !== 'paneer');
+  return dateBar() + `<div class="card"><div class="muted">${D(p.date)} · ${p.orders} order${p.orders === 1 ? '' : 's'}</div>
+    <div class="big">${p.paneer_kg} kg</div><div style="font-weight:700">paneer to make</div>
+    <p style="margin-top:6px">Start with about <b>${p.milk_litres} litres</b> of milk <span class="muted">(yield ${p.yield_kg_per_litre} kg per litre, ${p.buffer_pct}% buffer included)</span></p>
+    <div class="row" style="margin-top:10px"><button class="btn" data-a="batchmade">Mark whole batch as made</button><span class="muted">Tells every customer their order is freshly made.</span></div>
+    <p style="margin-top:8px">${p.locked ? '<span class="badge">Final: orders are closed</span>' : `<span class="badge o">Projected: orders open until ${T(p.cutoff)}</span>`}</p></div>
+    <div class="card"><b>Packs to pack</b><table><tr><th>Product</th><th class="n">Packs</th><th class="n">From repeat plans</th></tr>
+    ${k.concat(other).map(r => `<tr><td>${esc(r.name)} ${esc(r.label)}</td><td class="n"><b>${r.packs}</b></td><td class="n">${r.from_subs}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No orders for this day yet.</td></tr>'}</table></div>
+    <p class="muted">Repeat plans count toward the batch before the cutoff, so you can plan early. Skips and pauses are already taken out.</p>`;
+}
+
+function deliverView(rows) {
+  const groups = {}; rows.forEach(r => (groups[r.community] ||= []).push(r));
+  return dateBar() + `<div class="row"><button class="btn g" onclick="print()">Print list</button><span class="muted">${rows.length} deliveries · to collect ${inr(rows.filter(r => !r.paid).reduce((s, r) => s + r.total, 0))}</span></div>`
+    + (Object.entries(groups).map(([c, os]) => `<h3>${esc(c)} <span class="muted">(${os.length})</span></h3>` + os.map(o => `<div class="card"><div class="row sp"><b>${esc(o.flat)} · ${esc(o.name)}</b>
+      <span class="badge ${o.status === 'delivered' ? '' : 'o'}">${{ placed: 'Confirmed', sourced: 'Milk sourced', made: 'Made', out: 'Out for delivery', delivered: 'Delivered' }[o.status] || o.status}</span></div>
+      <div style="margin:4px 0">${esc(o.items)}</div>
+      <div class="row sp"><span>${o.paid ? '<span class="badge">Paid</span>' : `<span class="badge r">Collect ${inr(o.total)}</span>`} <span class="muted">#${o.id}</span></span>
+      <span class="row">${o.status === 'placed' ? `<button class="btn g" data-a="stage" data-id="${o.id}" data-st="sourced">Milk sourced</button>` : ''}${['placed', 'sourced'].includes(o.status) ? `<button class="btn g" data-a="stage" data-id="${o.id}" data-st="made">Made</button>` : ''}${['placed', 'sourced', 'made'].includes(o.status) ? `<button class="btn g" data-a="stage" data-id="${o.id}" data-st="out">Out for delivery</button>` : ''}${o.status !== 'delivered' ? `<button class="btn" data-a="stage" data-id="${o.id}" data-st="delivered">Delivered</button>` : ''}${!o.paid ? `<button class="btn g" data-a="paid" data-id="${o.id}">Mark paid</button>` : ''}
+      <a class="btn g" href="https://wa.me/91${o.phone}" target="_blank">WhatsApp</a><a class="btn g" href="tel:${o.phone}">Call</a></span></div></div>`).join('')).join('') || '<div class="card muted">No deliveries for this day.</div>');
+}
+
+const msgsView = ms => `<p class="muted" style="margin:8px 0">Tap Send to open WhatsApp with the message ready, then tap Done.</p>`
+  + (ms.map(m => `<div class="card"><div class="muted">+91 ${m.phone}</div><div style="margin:4px 0 8px">${esc(m.text)}</div>
+    <div class="row"><a class="btn" href="${m.link}" target="_blank">Send on WhatsApp</a><button class="btn g" data-a="sent" data-id="${m.id}">Done</button></div></div>`).join('') || '<div class="card muted">All caught up. No messages waiting.</div>');
+
+const duesView = ds => `<div class="card"><b>To collect: ${inr(ds.reduce((s, d) => s + d.total, 0))}</b><div class="muted">Delivered, not yet paid</div></div>`
+  + (ds.map(d => `<div class="card"><div class="row sp"><b>${esc(d.flat)} · ${esc(d.name)}</b><b>${inr(d.total)}</b></div><div class="muted">#${d.id} · ${D(d.date)}</div>
+    <div class="row" style="margin-top:8px"><button class="btn" data-a="paid" data-id="${d.id}">Mark paid</button><a class="btn g" href="https://wa.me/91${d.phone}?text=${encodeURIComponent('Hi ' + d.name + ', a gentle reminder for Navera Fresh order #' + d.id + ' (' + inr(d.total) + '). You can pay by UPI. Thank you!')}" target="_blank">Remind</a></div></div>`).join('') || '<div class="card muted">Nobody owes anything.</div>');
+
+const trustView = d => `<div class="card"><b>Farm story</b><p class="muted">Shown on the customer app's "Our farm" page. Only write what is true and certified.</p>
+  <textarea id="t_story" rows="5" style="width:100%;margin-top:6px;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:10px">${esc(d.story)}</textarea>
+  <b style="display:block;margin-top:10px">Licences and certificates (one per line)</b>
+  <textarea id="t_certs" rows="3" style="width:100%;margin-top:6px;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:10px">${esc(d.certs)}</textarea>
+  <p class="muted">Add an organic certificate line here only once you hold one (NPOP or PGS-India).</p>
+  <button class="btn" style="margin-top:8px" data-a="savetrust">Save</button></div>
+  <div class="card"><b>Customer reviews</b>${d.reviews.map(r => `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div class="row sp"><span><b>${esc(r.name)}</b> ${'★'.repeat(r.rating)}</span>
+    <button class="btn g" data-a="review" data-id="${r.id}" data-on="${r.approved ? 0 : 1}">${r.approved ? 'Hide' : 'Show'}</button></div><div>${esc(r.text)}</div></div>`).join('') || '<p class="muted">No reviews yet.</p>'}</div>`;
+
+function setupView(d) {
+  const s = d.settings;
+  return `<div class="card"><b>Batch settings</b>
+    <div class="row" style="margin-top:8px"><label>Paneer yield (kg per litre of milk) <input id="s_y" type="number" step="0.01" value="${s.yield_kg_per_litre}"></label>
+    <label>Extra buffer % <input id="s_b" type="number" value="${s.buffer_pct}"></label>
+    <label>Order cutoff (hour, IST, day before) <input id="s_c" type="number" min="0" max="23" value="${s.cutoff_hour}"></label>
+    <label>Repeat-plan saving % <input id="s_d" type="number" min="0" max="50" value="${s.sub_discount_pct}"></label>
+    <label>Referral bonus ₹ (each side) <input id="s_r" type="number" min="0" value="${s.referral_bonus}"></label>
+    <label>Remind repeat customers this many hours before cutoff <input id="s_h" type="number" min="1" max="72" value="${s.reminder_hours}"></label></div>
+    <p class="muted" style="margin:6px 0">Measure your real yield over a few batches and update it here. This drives the kg and litres on the Batch tab.</p>
+    <button class="btn" data-a="savesettings">Save</button></div>
+  <div class="card"><b>Products and prices</b><table>${d.variants.map(x => `<tr><td>${esc(x.name)} ${esc(x.label)}</td>
+    <td><input type="number" style="width:90px" id="p${x.id}" value="${x.price}"></td>
+    <td><label><input type="checkbox" id="a${x.id}" ${x.active ? 'checked' : ''}> on sale</label></td>
+    <td><button class="btn g" data-a="saveprice" data-id="${x.id}">Save</button></td></tr>`).join('')}</table>
+    <p class="muted" style="margin-top:6px">Ghee prices are placeholders until you set the real ones.</p></div>
+  <div class="card"><b>Communities and delivery days</b>${d.communities.map(c => { const days = c.days.split(',').map(Number); return `<div style="border-top:1px solid var(--line);padding:8px 0;margin-top:8px">
+    <div class="row sp"><b>${esc(c.name)}</b><label><input type="checkbox" id="ca${c.id}" ${c.active ? 'checked' : ''} data-a="comm" data-id="${c.id}"> delivering</label></div>
+    <div class="row">${DAYS.map((n, i) => `<label><input type="checkbox" class="cd${c.id}" value="${i}" ${days.includes(i) ? 'checked' : ''} data-a="comm" data-id="${c.id}"> ${n}</label>`).join('')}</div></div>`; }).join('')}
+    <div class="row" style="margin-top:12px"><input id="newc" placeholder="New community name"><button class="btn" data-a="addcomm">Add community</button></div></div>
+  <div class="card"><b>Add money to a customer's wallet</b><p class="muted">Use after a customer pays you by UPI.</p>
+    <div class="row" style="margin-top:8px"><input id="w_p" placeholder="Mobile number"><input id="w_a" type="number" placeholder="Amount ₹" style="width:120px"><button class="btn" data-a="addwallet">Add</button></div></div>`;
+}
+
+function render() {
+  const app = document.getElementById('app');
+  if (!S.key) { app.innerHTML = `<h1>Navera Fresh · Owner</h1><div class="card"><p>Enter your owner key</p><div class="row" style="margin-top:8px"><input id="key" type="password" placeholder="Owner key"><button class="btn" data-a="login">Open</button></div></div>`; return; }
+  const view = !S.data ? '' : { batch: batchView, deliver: deliverView, msgs: msgsView, dues: duesView, trust: trustView, setup: setupView }[S.tab](S.data);
+  const statsHtml = S.stats ? `
+<div class="row">
+  <div class="card" style="flex:1">
+    <div class="muted">Orders Today</div>
+    <div class="big">${S.stats.orders_today}</div>
+  </div>
+
+  <div class="card" style="flex:1">
+    <div class="muted">Revenue Today</div>
+    <div class="big">${inr(S.stats.revenue_today)}</div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="card" style="flex:1">
+    <div class="muted">Active Plans</div>
+    <div class="big">${S.stats.active_subscribers}</div>
+  </div>
+
+  <div class="card" style="flex:1">
+    <div class="muted">Pending Deliveries</div>
+    <div class="big">${S.stats.pending_deliveries}</div>
+  </div>
+</div>
+` : '';
+  app.innerHTML = `<h1>Navera Fresh · Owner</h1><div class="tabs">${[['batch', 'Batch'], ['deliver', 'Deliveries'], ['msgs', 'Messages'], ['dues', 'Payments due'], ['trust', 'Trust'], ['setup', 'Setup']].map(([t, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${l}</button>`).join('')}</div>${statsHtml}${view}`;
+}
+
+const act = {
+  login() { S.key = v('key'); localStorage.nv_admin = S.key; go('batch'); },
+  tab(d) { go(d.t); },
+  setdate() { S.date = v('date'); go(S.tab); },
+  async stage(d) { await adm('/orders/' + d.id, 'POST', { stage: d.st }); toast('Updated. The customer is messaged.'); go(S.tab); },
+  async batchmade() { if (!confirm('Mark every order for this day as made and message customers?')) return; const r = await adm('/batch/made', 'POST', { date: S.date }); toast(r.n + ' orders marked as made'); go('batch'); },
+  async savetrust() { await adm('/trust', 'PUT', { story: v('t_story'), certs: v('t_certs') }); toast('Saved'); },
+  async review(d) { await adm('/reviews/' + d.id, 'POST', { approved: d.on === '1' }); go('trust'); },
+  async paid(d) { await adm('/orders/' + d.id, 'POST', { paid: true }); go(S.tab); },
+  async sent(d) { await adm(`/messages/${d.id}/sent`, 'POST'); go('msgs'); },
+  async savesettings() { await adm('/settings', 'PUT', { yield_kg_per_litre: v('s_y'), buffer_pct: v('s_b'), cutoff_hour: v('s_c'), sub_discount_pct: v('s_d'), referral_bonus: v('s_r'), reminder_hours: v('s_h') }); toast('Saved'); },
+  async saveprice(d) { await adm('/variants/' + d.id, 'PUT', { price: +v('p' + d.id), active: document.getElementById('a' + d.id).checked ? 1 : 0 }); toast('Saved'); },
+  async comm(d) {
+    const days = [...document.querySelectorAll('.cd' + d.id)].filter(x => x.checked).map(x => x.value).join(',');
+    await adm('/communities/' + d.id, 'PUT', { days, active: document.getElementById('ca' + d.id).checked ? 1 : 0 }); toast('Saved');
+  },
+  async addcomm() { if (!v('newc')?.trim()) return; await adm('/communities', 'POST', { name: v('newc') }); go('setup'); },
+  async addwallet() { const r = await adm('/wallet', 'POST', { phone: v('w_p'), amount: +v('w_a') }); toast('New balance ' + inr(r.balance)); },
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]'); if (!el || el.tagName === 'INPUT' && el.type === 'checkbox' && el.dataset.a === 'comm') return;
+  e.preventDefault?.(); Promise.resolve(act[el.dataset.a]?.(el.dataset)).catch(err => toast(err.message));
+});
+document.addEventListener('change', e => { const el = e.target; if (el.dataset?.a === 'comm') Promise.resolve(act.comm(el.dataset)).catch(err => toast(err.message)); });
+S.key ? go('batch') : render();
+</script>
+</body>
+</html>

@@ -1,0 +1,288 @@
+// End-to-end check of the money, batch and provider logic. Run: npm test
+// Razorpay, MSG91 and WhatsApp are replaced by a local mock server, so no keys or internet are needed.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const mock = { otps: {}, wa: [], rzp: [], n: 0 };
+const mockSrv = http.createServer((req, res) => {
+  let s = ''; req.on('data', d => s += d); req.on('end', () => {
+    const u = new URL(req.url, 'http://x'), send = (st, o) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (u.pathname === '/sms/otp') { mock.otps[u.searchParams.get('mobile').slice(2)] = u.searchParams.get('otp'); return send(200, { type: 'success' }); }
+    if (u.pathname === '/rzp/orders') { const b = JSON.parse(s); mock.rzp.push({ ...b, auth: req.headers.authorization }); return send(200, { id: 'order_T' + (++mock.n), amount: b.amount }); }
+    if (u.pathname === '/wa/111/messages') {
+      const b = JSON.parse(s);
+      if (b.to === '919876500009') return send(400, { error: 'blocked number' }); // simulates a send failure
+      mock.wa.push({ to: b.to, text: b.template.components[0].parameters[0].text, tpl: b.template.name, auth: req.headers.authorization }); return send(200, { ok: 1 });
+    }
+    send(404, {});
+  });
+}).listen(0);
+await new Promise(r => mockSrv.on('listening', r));
+const M = `http://localhost:${mockSrv.address().port}`;
+Object.assign(process.env, { DB: ':memory:', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', MSG91_BASE: M + '/sms',
+  RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'sec', RAZORPAY_WEBHOOK_SECRET: 'whsec', RAZORPAY_BASE: M + '/rzp',
+  WHATSAPP_TOKEN: 'wat', WHATSAPP_PHONE_ID: '111', WHATSAPP_TEMPLATE: 'navera_update', WHATSAPP_BASE: M + '/wa' });
+const { start, clock } = await import('./server.js');
+
+const IST = t => Date.parse(t + '+05:30');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+clock.now = () => IST('2026-11-26T11:00:00'); // Thursday morning
+const srv = await start(0);
+const base = `http://localhost:${srv.address().port}`;
+const call = async (m, p, b, h = {}, raw) => {
+  const r = await fetch(base + '/api' + p, { method: m, headers: { 'content-type': 'application/json', ...h }, body: raw ?? (b ? JSON.stringify(b) : undefined) });
+  return { s: r.status, j: await r.json() };
+};
+const admin = { 'x-admin-key': 'navera-admin' };
+const signup = async (phone, name, ref) => {
+  const o = await call('POST', '/otp', { phone });
+  assert.equal(o.s, 200); assert.equal(o.j.dev_code, undefined); // real SMS path: code is never sent to the browser
+  const { j } = await call('POST', '/login', { phone, code: mock.otps[phone], name, ref });
+  const h = { authorization: 'Bearer ' + j.token };
+  assert.equal((await call('PUT', '/me', { community_id: 1, flat: 'A-101' }, h)).s, 200);
+  return { h, me: j.me };
+};
+const items = (a, b) => [{ variant_id: 1, qty: a }, { variant_id: 2, qty: b }].filter(i => i.qty); // 200g, 500g
+const bal = async h => (await call('GET', '/me', null, h)).j.balance;
+
+// ---- login by SMS: wrong codes lock the code, requests are rate limited ----
+const rl = '9876599999';
+for (let i = 0; i < 3; i++) assert.equal((await call('POST', '/otp', { phone: rl })).s, 200);
+assert.equal((await call('POST', '/otp', { phone: rl })).s, 429);
+for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/login', { phone: rl, code: '000000', name: 'X Y' })).s, 400);
+assert.equal((await call('POST', '/login', { phone: rl, code: mock.otps[rl], name: 'X Y' })).s, 400); // code burned after 5 wrong tries
+
+// ---- catalog + slots: Sat 28, Sun 29, Mon 30 are open on Thursday ----
+const cat = (await call('GET', '/catalog')).j;
+assert.equal(cat.products[0].variants[1].price, 400);
+assert.equal(cat.pay_mode, 'razorpay');
+assert.equal(cat.sub_discount_pct, 5);
+const sl = (await call('GET', '/slots?community_id=1')).j;
+assert.deepEqual(sl.slice(0, 3).map(s => s.date), ['2026-11-28', '2026-11-29', '2026-11-30']);
+
+// ---- Customer A: one-time order, 1 x 200g + 2 x 500g, pay on delivery (no discount for one-time) ----
+const A = await signup('9876543210', 'Asha Raman');
+assert.equal((await call('POST', '/orders', { date: '2026-11-28', items: items(1, 2), pay: 'cod' })).s, 401); // not signed in
+const ordA = await call('POST', '/orders', { date: '2026-11-28', items: items(1, 2), pay: 'cod' }, A.h);
+assert.equal(ordA.j.total, 165 + 800);
+assert.equal((await call('POST', '/orders', { date: '2026-11-27', items: items(1, 0), pay: 'cod' }, A.h)).s, 409); // Friday is not a delivery day
+
+// ---- Customer B: weekly repeat plan on Saturdays, 1 x 500g, paying from wallet, 5% repeat saving ----
+const B = await signup('9876500001', 'Bala');
+assert.equal((await call('POST', '/orders', { date: '2026-11-28', items: items(0, 1), pay: 'wallet' }, B.h)).s, 402); // empty wallet
+assert.equal((await call('POST', '/admin/wallet', { phone: '9876500001', amount: 1000 }, admin)).j.balance, 1000);
+const sub = (await call('POST', '/subs', { date: '2026-11-28', items: items(0, 1), every: 1, pay: 'wallet' }, B.h)).j;
+const so = (await call('GET', '/subs', null, B.h)).j[0];
+assert.equal(so.full_price, 400); assert.equal(so.saving, 20); assert.equal(so.per_delivery, 380);
+
+// ---- batch calculator before cutoff: 3 x 500g + 1 x 200g = 1.7 kg paneer ----
+let p = (await call('GET', '/admin/production?date=2026-11-28', null, admin)).j;
+assert.equal(p.locked, false);
+assert.equal(p.paneer_kg, 1.7);
+assert.equal(p.milk_litres, +(1.7 / 0.16 * 1.05).toFixed(1)); // 11.2 L with 5% buffer
+assert.equal(p.rows.find(r => r.label === '500 g').from_subs, 1);
+
+// B skips this Saturday: batch drops to 1.2 kg
+assert.equal((await call('POST', `/subs/${sub.id}/skip`, { date: '2026-11-28' }, B.h)).s, 200);
+p = (await call('GET', '/admin/production?date=2026-11-28', null, admin)).j;
+assert.equal(p.paneer_kg, 1.2);
+assert.equal((await call('POST', `/subs/${sub.id}/skip`, { date: '2026-11-29' }, B.h)).s, 400); // not a plan day
+assert.equal(await bal(B.h), 1000); // nothing charged yet
+
+// ---- Friday 7 pm: Saturday is locked ----
+clock.now = () => IST('2026-11-27T19:00:00');
+assert.equal((await call('POST', '/orders', { date: '2026-11-28', items: items(1, 0), pay: 'cod' }, A.h)).s, 409);
+assert.equal((await call('POST', `/subs/${sub.id}/skip`, { date: '2026-11-28', undo: true }, B.h)).s, 409); // too late to change
+p = (await call('GET', '/admin/production?date=2026-11-28', null, admin)).j;
+assert.equal(p.locked, true);
+assert.equal(p.paneer_kg, 1.2); // final: only A's order, B's skip honoured
+
+// ---- following Friday 7 pm: B's plan becomes a real 5 Dec order, paid from wallet at the discounted price ----
+clock.now = () => IST('2026-12-04T19:00:00');
+p = (await call('GET', '/admin/production?date=2026-12-05', null, admin)).j;
+assert.equal(p.paneer_kg, 0.5);
+assert.equal(await bal(B.h), 620); // 1000 - 380
+const bo = (await call('GET', '/orders', null, B.h)).j[0];
+assert.equal(bo.paid, 1); assert.equal(bo.discount, 20); assert.equal(bo.total, 380);
+await call('GET', '/admin/production?date=2026-12-05', null, admin); // calling again must not double charge
+assert.equal(await bal(B.h), 620);
+
+// ---- order stages: made > out > delivered, with customer messages; cannot go backwards ----
+const d = (await call('GET', '/admin/delivery?date=2026-11-28', null, admin)).j;
+assert.equal(d.length, 1);
+assert.equal((await call('POST', '/admin/batch/made', { date: '2026-11-28' }, admin)).j.n, 1);
+assert.equal((await call('GET', '/orders', null, A.h)).j.find(o => o.id === d[0].id).status, 'made');
+await call('POST', `/admin/orders/${d[0].id}`, { stage: 'out' }, admin);
+await call('POST', `/admin/orders/${d[0].id}`, { stage: 'made' }, admin); // ignored
+assert.equal((await call('GET', '/orders', null, A.h)).j.find(o => o.id === d[0].id).status, 'out');
+assert.equal((await call('POST', '/admin/orders/' + d[0].id, { stage: 'bogus' }, admin)).s, 400);
+await call('POST', `/admin/orders/${d[0].id}`, { delivered: true }, admin);
+const ad = (await call('GET', '/orders', null, A.h)).j.find(o => o.id === d[0].id);
+assert.equal(ad.status, 'delivered'); assert.ok(ad.made_at && ad.out_at && ad.delivered_at);
+assert.equal((await call('GET', '/admin/dues', null, admin)).j.length, 1);
+await call('POST', `/admin/orders/${d[0].id}`, { paid: true }, admin);
+assert.equal((await call('GET', '/admin/dues', null, admin)).j.length, 0);
+
+// ---- WhatsApp: messages went out automatically through the template API ----
+await sleep(300);
+assert.ok(mock.wa.some(m => m.to === '919876543210' && m.text.includes('freshly made')));
+assert.ok(mock.wa.some(m => m.to === '919876543210' && m.text.includes('delivered')));
+assert.ok(mock.wa.every(m => m.tpl === 'navera_update' && m.auth === 'Bearer wat'));
+assert.ok(mock.wa.some(m => m.to === '919876500001' && m.text.includes('locked in')));
+assert.equal((await call('GET', '/admin/messages', null, admin)).j.length, 0); // nothing waiting
+// a failed send stays in the owner's outbox
+clock.now = () => IST('2026-11-26T12:00:00');
+const W = await signup('9876500009', 'Wilma');
+assert.equal((await call('POST', '/orders', { date: '2026-11-29', items: items(1, 0), pay: 'cod' }, W.h)).s, 200);
+await sleep(300);
+assert.ok((await call('GET', '/admin/messages', null, admin)).j.some(m => m.phone === '9876500009' && m.text.includes('confirmed')));
+
+// ---- reviews + trust page ----
+assert.equal((await call('POST', '/reviews', { order_id: bo.id, rating: 5 }, B.h)).s, 409); // B's order is not delivered
+assert.equal((await call('POST', '/reviews', { order_id: d[0].id, rating: 6 }, A.h)).s, 400);
+assert.equal((await call('POST', '/reviews', { order_id: d[0].id, rating: 4, text: 'Very fresh' }, A.h)).s, 200);
+assert.equal((await call('POST', '/reviews', { order_id: d[0].id, rating: 5 }, A.h)).s, 409); // one review per order
+let t = (await call('GET', '/trust')).j;
+assert.equal(t.count, 1); assert.equal(t.avg, 4); assert.equal(t.reviews[0].name, 'Asha'); // first name only
+assert.ok(t.certs[0].startsWith('FSSAI'));
+await call('PUT', '/admin/trust', { story: 'Our farm story', certs: 'FSSAI Lic. No. 1\nOrganic cert 2' }, admin);
+const hide = (await call('GET', '/admin/trust', null, admin)).j.reviews[0];
+await call('POST', `/admin/reviews/${hide.id}`, { approved: false }, admin);
+t = (await call('GET', '/trust')).j;
+assert.equal(t.count, 0); assert.equal(t.story, 'Our farm story'); assert.equal(t.certs.length, 2);
+
+// ---- referral: both sides get the bonus when the new customer's first order is delivered ----
+const refCode = A.me.ref_code;
+assert.match(refCode, /^[0-9A-F]{6}$/);
+clock.now = () => IST('2026-11-26T12:00:00');
+const Dd = await signup('9876500003', 'Devi', refCode.toLowerCase());
+const od = (await call('POST', '/orders', { date: '2026-11-29', items: items(1, 0), pay: 'cod' }, Dd.h)).j;
+const before = await bal(A.h);
+await call('POST', `/admin/orders/${od.id}`, { delivered: true }, admin);
+assert.equal(await bal(Dd.h), 50); assert.equal(await bal(A.h), before + 50);
+const od2 = (await call('POST', '/orders', { date: '2026-11-30', items: items(1, 0), pay: 'cod' }, Dd.h)).j;
+await call('POST', `/admin/orders/${od2.id}`, { delivered: true }, admin); // second delivery: no second bonus
+assert.equal(await bal(Dd.h), 50);
+
+// ---- Razorpay: order created server-side, signature verified, credited exactly once ----
+const C = await signup('9876500002', 'Chitra');
+assert.equal((await call('POST', '/pay/create', { amount: 10 }, C.h)).s, 400); // below minimum
+const pc = (await call('POST', '/pay/create', { amount: 500 }, C.h)).j;
+assert.equal(pc.amount, 50000); assert.equal(pc.key, 'rzp_test_x'); assert.equal(mock.rzp[0].amount, 50000);
+assert.equal(mock.rzp[0].auth, 'Basic ' + Buffer.from('rzp_test_x:sec').toString('base64'));
+const sig = (o, pay) => crypto.createHmac('sha256', 'sec').update(`${o}|${pay}`).digest('hex');
+assert.equal((await call('POST', '/pay/verify', { razorpay_order_id: pc.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: 'fake' }, C.h)).s, 400);
+assert.equal(await bal(C.h), 0);
+assert.equal((await call('POST', '/pay/verify', { razorpay_order_id: pc.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: sig(pc.order_id, 'pay_1') }, A.h)).s, 404); // someone else's payment
+assert.equal((await call('POST', '/pay/verify', { razorpay_order_id: pc.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: sig(pc.order_id, 'pay_1') }, C.h)).j.balance, 500);
+await call('POST', '/pay/verify', { razorpay_order_id: pc.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: sig(pc.order_id, 'pay_1') }, C.h); // replay
+assert.equal(await bal(C.h), 500);
+// webhook for a customer who closed the page after paying; also safe if it arrives twice
+const pc2 = (await call('POST', '/pay/create', { amount: 200 }, C.h)).j;
+const hook = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_2', order_id: pc2.order_id } } } });
+const hs = crypto.createHmac('sha256', 'whsec').update(hook).digest('hex');
+assert.equal((await call('POST', '/pay/webhook', null, { 'x-razorpay-signature': 'bad' }, hook)).s, 401);
+assert.equal(await bal(C.h), 500);
+assert.equal((await call('POST', '/pay/webhook', null, { 'x-razorpay-signature': hs }, hook)).s, 200);
+assert.equal((await call('POST', '/pay/webhook', null, { 'x-razorpay-signature': hs }, hook)).s, 200);
+assert.equal(await bal(C.h), 700);
+assert.equal((await call('POST', '/wallet/topup', { amount: 500 }, C.h)).s, 403); // test top-up is off once Razorpay is on
+
+// ---- cancel before cutoff refunds the wallet; admin routes need the key ----
+const oc = (await call('POST', '/orders', { date: '2026-11-29', items: items(0, 1), pay: 'wallet' }, C.h)).j;
+assert.equal(await bal(C.h), 300);
+assert.equal((await call('POST', `/orders/${oc.id}/cancel`, {}, C.h)).s, 200);
+assert.equal(await bal(C.h), 700);
+assert.equal((await call('GET', '/admin/production?date=2026-11-28')).s, 401);
+
+// ---- Task 1: profile fields are validated, saved and returned; referral numbers for the Refer & Earn page ----
+const P = C.h;
+const put = b => call('PUT', '/me', b, P);
+assert.equal((await put({ email: 'not-an-email' })).s, 400);
+assert.equal((await put({ gender: 'robot' })).s, 400);
+assert.equal((await put({ dob: '2999-01-01' })).s, 400);   // future
+assert.equal((await put({ dob: '2026-02-31' })).s, 400);   // not a real date
+assert.equal((await put({ family: 0 })).s, 400);
+assert.equal((await put({ family: 21 })).s, 400);
+assert.equal((await put({ name: 'A' })).s, 400);
+const saved = (await put({ name: 'Chitra Devi', email: 'chitra@example.com', gender: 'female', dob: '1995-06-15', family: 4, flat: 'C-12' })).j;
+assert.deepEqual([saved.name, saved.email, saved.gender, saved.dob, saved.family, saved.flat], ['Chitra Devi', 'chitra@example.com', 'female', '1995-06-15', 4, 'C-12']);
+assert.equal((await call('GET', '/me', null, P)).j.dob, '1995-06-15'); // persisted
+assert.equal((await put({ email: '' })).j.email, '');               // can be cleared
+assert.equal((await put({ name: 'Chitra Devi' })).j.family, 4);       // fields not sent are kept
+const rf = (await call('GET', '/referrals', null, A.h)).j;           // Asha referred Devi, whose first order was delivered
+assert.equal(rf.code, A.me.ref_code); assert.equal(rf.joined, 1); assert.equal(rf.pending, 0); assert.equal(rf.earned, 50);
+const E = await signup('9876500004', 'Esha', A.me.ref_code);        // joined, no delivery yet
+const rf2 = (await call('GET', '/referrals', null, A.h)).j;
+assert.equal(rf2.joined, 2); assert.equal(rf2.pending, 1);
+assert.equal((await call('GET', '/referrals')).s, 401);
+
+// ---- feedback round: subscription actions, safe retries, order detail, wallet labels, reminders, notification choices ----
+const { sendReminders } = await import('./server.js');
+clock.now = () => IST('2026-11-26T12:00:00');
+const F = await signup('9876500005', 'Farah');
+const fs1 = (await call('POST', '/subs', { date: '2026-11-29', items: items(1, 0), every: 1, pay: 'cod' }, F.h)).j;
+const patch = (b, id = fs1.id) => call('PATCH', `/subs/${id}`, b, F.h);
+assert.equal((await patch({ action: 'pause', days: 0 })).s, 400);
+const paused = (await patch({ action: 'pause', days: 14 })).j;
+assert.equal(paused.paused_until, '2026-12-10');
+assert.ok(paused.upcoming.slice(0, 2).every(u => u.paused)); // 29 Nov and 6 Dec are paused, 13 Dec is not
+assert.equal(paused.next_delivery, '2026-12-13');
+assert.equal((await patch({ action: 'resume' })).j.paused_until, null);
+const upd = (await patch({ action: 'items', items: items(2, 1) })).j;
+assert.equal(upd.items.length, 2); assert.equal(upd.change_from, '2026-11-29'); // changes reach the first delivery not yet locked
+assert.equal((await patch({ action: 'items', items: [] })).s, 400);
+assert.equal((await patch({ action: 'nonsense' })).s, 400);
+assert.equal((await call('PATCH', `/subs/${fs1.id}`, { action: 'pause', days: 7 }, A.h)).s, 404); // not someone else's plan
+assert.equal((await call('PUT', `/subs/${fs1.id}`, { pay: 'wallet' }, F.h)).j.pay_method, 'wallet');
+assert.equal((await call('POST', `/subs/${fs1.id}/skip`, { date: '2026-11-29' }, F.h)).j.upcoming[0].skipped, true);
+assert.equal((await call('POST', `/subs/${fs1.id}/skip`, { date: '2026-11-29', undo: true }, F.h)).j.upcoming[0].skipped, false);
+
+// reminders: one message per delivery, a day before the cutoff, only if the customer wants them
+const remMsgs = () => mock.wa.filter(m => m.to === '919876500005' && m.text.includes('coming up'));
+clock.now = () => IST('2026-11-28T17:00:00'); // cutoff for 29 Nov is 28 Nov 6 pm; a reminder is due from 27 Nov 6 pm
+sendReminders(); sendReminders(); await sleep(300);
+assert.equal(remMsgs().length, 1); // not sent twice
+assert.ok(remMsgs()[0].text.includes('Sun, 29 Nov'));
+const F2 = await signup('9876500006', 'Fiona');
+await call('POST', '/subs', { date: '2026-11-29', items: items(1, 0), every: 1, pay: 'cod' }, F2.h);
+assert.equal((await call('PUT', '/me/notifications', { sub_reminders: false }, F2.h)).j.notif.sub_reminders, false);
+sendReminders(); await sleep(300);
+assert.ok(!mock.wa.some(m => m.to === '919876500006' && m.text.includes('coming up'))); // opted out
+assert.equal((await call('PATCH', `/subs/${fs1.id}`, { action: 'cancel' }, F.h)).s, 200);
+assert.equal((await call('GET', '/subs', null, F.h)).j.length, 0);
+
+// the same checkout sent twice (double tap, bad connection) creates one order
+clock.now = () => IST('2026-11-26T12:00:00');
+const G = await signup('9876500007', 'Gita');
+const o1 = await call('POST', '/orders', { date: '2026-11-29', items: items(1, 0), pay: 'cod', client_ref: 'abc-1' }, G.h);
+const o2 = await call('POST', '/orders', { date: '2026-11-29', items: items(1, 0), pay: 'cod', client_ref: 'abc-1' }, G.h);
+assert.equal(o1.j.id, o2.j.id); assert.equal((await call('GET', '/orders', null, G.h)).j.length, 1);
+// online payment confirmed twice (verify retried) also gives one order
+const pcG = (await call('POST', '/orders/pay/create', { date: '2026-11-29', items: items(1, 0) }, G.h)).j;
+assert.equal(pcG.amount, 16500);
+const vb = { date: '2026-11-29', items: items(1, 0), razorpay_order_id: pcG.order_id, razorpay_payment_id: 'pay_9', razorpay_signature: sig(pcG.order_id, 'pay_9') };
+const v1 = await call('POST', '/orders/pay/verify', vb, G.h), v2 = await call('POST', '/orders/pay/verify', vb, G.h);
+assert.equal(v1.s, 200); assert.equal(v1.j.id, v2.j.id);
+assert.equal((await call('POST', '/orders/pay/verify', { ...vb, razorpay_signature: 'bad' }, G.h)).s, 400);
+assert.equal((await call('GET', '/orders', null, G.h)).j.length, 2);
+
+// order detail: lines, cutoff and cancellation eligibility; wallet shows what each entry is
+const gl = (await call('GET', '/orders', null, G.h)).j;
+assert.deepEqual(gl[0].detail.map(l => [l.name, l.label, l.qty, l.price, l.kind]), [['Fresh Paneer', '200 g', 1, 165, 'paneer']]);
+assert.equal(gl[0].cutoff, new Date(IST('2026-11-28T18:00:00')).toISOString());
+assert.equal(gl[0].can_cancel, true);
+const wc = (await call('GET', '/wallet', null, C.h)).j; // Chitra: top-ups, an order paid from wallet, and its refund
+assert.ok(wc.tx.some(t => t.kind === 'added')); assert.ok(wc.tx.some(t => t.kind === 'refund' && t.order_id === oc.id)); assert.ok(wc.tx.some(t => t.kind === 'order' && t.order_id === oc.id));
+const wd = (await call('GET', '/wallet', null, Dd.h)).j; // Devi got a referral welcome bonus
+assert.equal(wd.promo_received, 50); assert.ok(wd.tx.some(t => t.kind === 'promo'));
+assert.equal((await call('GET', '/me', null, G.h)).j.notif.offers, true);
+
+// farm page photos come from public/farm (none by default); the story text is the reviewed wording
+const tr = (await call('GET', '/trust')).j;
+assert.deepEqual(tr.images, []);
+
+srv.close(); mockSrv.close();
+console.log('all checks passed');
+process.exit(0);
