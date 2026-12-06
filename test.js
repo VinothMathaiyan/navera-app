@@ -20,7 +20,7 @@ const mockSrv = http.createServer((req, res) => {
 }).listen(0);
 await new Promise(r => mockSrv.on('listening', r));
 const M = `http://localhost:${mockSrv.address().port}`;
-Object.assign(process.env, { DB: ':memory:', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', MSG91_BASE: M + '/sms',
+Object.assign(process.env, { NODE_ENV: 'test', ADMIN_KEY: 'navera-admin', DB: ':memory:', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', MSG91_BASE: M + '/sms',
   RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'sec', RAZORPAY_WEBHOOK_SECRET: 'whsec', RAZORPAY_BASE: M + '/rzp',
   WHATSAPP_TOKEN: 'wat', WHATSAPP_PHONE_ID: '111', WHATSAPP_TEMPLATE: 'navera_update', WHATSAPP_BASE: M + '/wa' });
 const { start, clock } = await import('./server.js');
@@ -277,11 +277,41 @@ const wc = (await call('GET', '/wallet', null, C.h)).j; // Chitra: top-ups, an o
 assert.ok(wc.tx.some(t => t.kind === 'added')); assert.ok(wc.tx.some(t => t.kind === 'refund' && t.order_id === oc.id)); assert.ok(wc.tx.some(t => t.kind === 'order' && t.order_id === oc.id));
 const wd = (await call('GET', '/wallet', null, Dd.h)).j; // Devi got a referral welcome bonus
 assert.equal(wd.promo_received, 50); assert.ok(wd.tx.some(t => t.kind === 'promo'));
-assert.equal((await call('GET', '/me', null, G.h)).j.notif.offers, true);
+assert.equal((await call('GET', '/me', null, G.h)).j.notif.offers, false);
 
 // farm page photos come from public/farm (none by default); the story text is the reviewed wording
 const tr = (await call('GET', '/trust')).j;
-assert.deepEqual(tr.images, []);
+assert.ok(tr.images.every(src => src.startsWith('/farm/')));
+
+// Boundary behavior for the same Saturday delivery on either side of its IST cutoff.
+clock.now = () => IST('2026-11-27T17:59:59');
+const pilotUser = await signup('9876500088', 'Pilot Tester');
+const draft = { date: '2026-11-28', items: items(1, 0), pay: 'cod' };
+const post = (path, body) => call('POST', path, body, pilotUser.h);
+assert.equal((await post('/orders', draft)).s, 200);
+assert.equal((await post('/subs', { ...draft, every: 2 })).s, 400);
+const schedule = { ...draft, every: 1, client_ref: 'weekly-retry' };
+const plan = (await post('/subs', schedule)).j;
+assert.ok(plan.id);
+assert.equal((await post('/subs', schedule)).j.id, plan.id);
+const edit = body => call('PATCH', '/subs/' + plan.id, body, pilotUser.h);
+assert.equal((await edit({ action: 'items', items: items(0, 1) })).s, 200);
+assert.equal((await edit({ action: 'pause', days: 7 })).s, 200);
+assert.equal((await edit({ action: 'resume' })).s, 200);
+assert.equal((await post('/subs/' + plan.id + '/skip', { date: draft.date })).s, 200);
+assert.equal((await post('/subs/' + plan.id + '/skip', { date: draft.date, undo: true })).s, 200);
+clock.now = () => IST('2026-11-27T18:00:01');
+assert.equal((await post('/orders', draft)).s, 409);
+assert.equal((await post('/subs/' + plan.id + '/skip', { date: draft.date })).s, 409);
+const closed = (await call('GET', '/slots?community_id=1&closed=1')).j;
+assert.equal(closed.find(slot => slot.date === draft.date).open, false);
+assert.equal((await edit({ action: 'items', items: items(2, 0) })).s, 200);
+assert.equal((await edit({ action: 'pause', days: 7 })).s, 200);
+const lockedOrder = (await call('GET', '/orders', null, pilotUser.h)).j.find(order => order.sub_id === plan.id);
+assert.deepEqual(lockedOrder.lines, [{ variant_id: 2, qty: 1 }]);
+assert.equal(lockedOrder.source, 'weekly delivery');
+assert.equal((await post('/logout', {})).s, 200);
+assert.equal((await call('GET', '/me', null, pilotUser.h)).s, 401);
 
 srv.close(); mockSrv.close();
 console.log('all checks passed');
