@@ -322,10 +322,12 @@ body:has(.order-dialog){overflow:hidden}
   .noprint{display:none!important}
 }
 </style>
+<link rel="stylesheet" href="/wallet.css">
 </head>
 <body>
 <div id="app"></div>
 <div id="toast" role="status"></div>
+<script src="/wallet.js"></script>
 <script>
 const WA_NUM = '916385911104', WA_SHOW = '+91 63859 11104';
 const waLink = t => `https://wa.me/${WA_NUM}${t ? '?text=' + encodeURIComponent(t) : ''}`;
@@ -382,6 +384,7 @@ function go(tab, sub = null) {
   S.detail = S.invoice = S.review = S.confirmOrder = null;
   S.tab = tab; S.sub = sub; S.sheet = false; S.prodInfo = null;
   if (sub) { history.pushState({ tab, sub }, ''); }
+  if (isWalletPage(sub)) openWalletPage();
   if (sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
   if (sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
   render(); scrollTo(0, 0);
@@ -397,6 +400,15 @@ function openOrderLayer(key, value) {
 }
 let orderReturnFocus = null;
 window.addEventListener('popstate', ({state}) => {
+  if (isWalletPage(S.sub) || isWalletPage(state?.sub)) {
+    S.sub = state?.sub || null;
+    if (isWalletPage(S.sub) && S.me) {
+      S.tab = 'account';
+      if (S.wallet?.flow && !state?.walletFlow) { S.wallet.flow = null; render(); document.getElementById('wallet-add')?.focus(); return; }
+      openWalletPage();
+    } else S.wallet = null;
+    render(); return;
+  }
   if (S.sheet || S.done) {
     S.sheet = false; S.done = null;
     if (!state?.orderLayer) S.detail = null;
@@ -428,9 +440,9 @@ async function load() {
 }
 async function refresh() {
   S.me = await api('/me');
-  const [slots, subs, orders, wallet] = await Promise.all([
-    S.me.community_id ? api('/slots?community_id=' + S.me.community_id) : [], api('/subs'), api('/orders'), api('/wallet')]);
-  Object.assign(S, { slots, subs, orders, wallet });
+  const [slots, subs, orders] = await Promise.all([
+    S.me.community_id ? api('/slots?community_id=' + S.me.community_id) : [], api('/subs'), api('/orders')]);
+  Object.assign(S, { slots, subs, orders });
   if (!S.co.date || !slots.some(s => s.date === S.co.date)) S.co.date = slots[0]?.date || null;
 }
 const cartItems = () => Object.entries(S.cart).filter(([, q]) => q > 0).map(([id, qty]) => ({ variant_id: +id, qty }));
@@ -438,7 +450,6 @@ const variant = id => { for (const p of S.cat.products) for (const v of p.varian
 const cartTotal = () => cartItems().reduce((s, i) => s + variant(i.variant_id).price * i.qty, 0);
 const cartCount = () => cartItems().reduce((s, i) => s + i.qty, 0);
 const commName = () => (S.cat.communities.find(c => c.id === ME().community_id)?.name || '').replace(/Villupuram/gi, 'Viluppuram');
-const nextNeed = () => Math.max(0, ...S.subs.filter(s => !s.paused_until).map(s => s.per_delivery));
 
 function wordmark() {
   return `<div class="logo" style="display:flex;align-items:center;gap:10px;">
@@ -790,7 +801,7 @@ const starName = n => n === 1 ? '1 star' : `${n} stars`;
 function orderCard(o) {
   const delivered = o.status === 'delivered', past = isPastOrder(o);
   const items = (o.detail || []).map(l => `${l.qty} × ${l.name} ${l.label}`).join(', ') || o.items;
-  const refund = o.status === 'cancelled' && o.pay_method !== 'cod';
+  const refund = o.status === 'cancelled' && o.pay_method === 'wallet';
   const cancelInfo = o.can_cancel ? `<div class="pill-note" style="margin:2px 0 8px">You can cancel until ${T(o.cutoff)}.</div><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel order</button>`
     : (['placed', 'sourced', 'made', 'out'].includes(o.status) ? `<div class="pill-note" style="margin:2px 0">${o.sub_id ? 'Repeat orders can be skipped from Subscribe until the cutoff.' : 'Cancellation is closed because preparation has started. Message us if something is wrong.'}</div>` : '');
   return `<section class="card order-card"><div class="pb">
@@ -855,26 +866,6 @@ function invoiceSheet() {
     <div class="row noprint" style="margin-top:14px"><button class="btn sm" onclick="window.print()">Print / Save as PDF</button><button class="btn ghost sm" data-a="closeinvoice">Close</button></div></div></div>`;
 }
 
-// ---------- wallet ----------
-function walletView() {
-  const need = nextNeed(), low = need && S.wallet.balance < need, pm = S.cat.pay_mode, promo = S.wallet.promo_received || 0;
-  const badge = k => k === 'promo' ? '<span class="badge o">Promotional credit</span>' : k === 'refund' ? '<span class="badge">Refund</span>' : k === 'added' ? '<span class="badge">Money added</span>' : '';
-  return `<div style="height:14px"></div><section class="card"><div class="pb"><div class="muted">Wallet balance</div><div class="bal">${inr(S.wallet.balance)}</div>
-    ${promo ? `<div class="pill-note" style="margin-bottom:6px">Includes referral and welcome credits you received: ${inr(promo)} in total. These are promotional, not money you added.</div>` : ''}
-    <p class="muted">The wallet is optional. You can always pay for an order directly with UPI or on delivery.</p>
-    ${low ? `<div class="err">Your next repeat delivery needs ${inr(need)}. Add money so it is paid automatically.</div>` : ''}
-    <div class="sec">Add money</div>
-    ${pm === 'off' ? '<p class="muted">Online payment is not switched on yet. Message us on WhatsApp to add money.</p>' : `
-     <div class="row">${[200, 500, 1000, 2000].map(n => `<button class="chip" data-a="addmoney" data-n="${n}">+ ${inr(n)}</button>`).join('')}</div>
-    <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="amt" inputmode="numeric" placeholder="Other amount" style="margin:0"><button class="btn" data-a="addmoney" style="white-space:nowrap">Add</button></div>
-    <div class="err" id="err"></div>`}</div></section>
-  <section class="card"><div class="pb"><h3>Transaction History</h3>${S.wallet.tx.map(t => {
-    const link = t.order_id && S.orders.some(o => o.id === t.order_id);
-    const ref = t.kind === 'refund' ? `Credited to wallet · Ref. order #${t.order_id}` : t.kind === 'order' ? `Order payment · Ref. order #${t.order_id}` : '';
-    return `<div class="line" style="border-top:1px solid var(--nv-border);${link ? 'cursor:pointer' : ''}" ${link ? `data-a="openorder" data-o="${t.order_id}"` : ''}><span style="min-width:0">${esc(t.note)} ${badge(t.kind)}<div class="muted">${TS(t.ts)}${ref ? ' · ' + ref : ''}</div>${link ? '<div class="lnk-sm" style="margin-top:2px">View order ›</div>' : ''}</span><b style="color:${t.amount > 0 ? 'var(--nv-green-700)' : 'var(--nv-text)'}">${t.amount > 0 ? '+' : ''}${inr(t.amount)}</b></div>`;
-  }).join('') || '<p class="muted" style="margin-top:6px">No transactions yet.</p>'}</div></section>`;
-}
-
 // ---------- Our farm & promise ----------
 // Photos: drop image files in public/farm and they show here. Until then a placeholder keeps the space.
 function farmView() {
@@ -936,7 +927,7 @@ function termsView() {
     <h3>How ordering works</h3>
     <div class="sec">Made to order</div><p class="muted">Paneer is prepared only after your order is confirmed and delivered fresh on your chosen day.</p>
     <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day (6:00 PM the day before delivery). After that, preparation has started.</p>
-    <div class="sec">Cancellation and refunds</div><p class="muted">You can cancel an upcoming order before the cutoff. If you had already paid, the amount is credited to your Navera Wallet and shown in Transaction History.</p>
+    <div class="sec">Cancellation and refunds</div><p class="muted">You can cancel an upcoming order before the cutoff. If you paid from your wallet, the amount is returned to your wallet and shown in its history.</p>
     <div class="sec">Payments</div><p class="muted">Pay by UPI or online, pay on delivery, or use the optional Navera Wallet. You never need to add money to the wallet to place an order.</p>
     <div class="sec">Subscriptions</div><p class="muted">${pct ? `Subscribers save ${pct}% on every delivery. ` : ''}You can skip, pause or cancel any time before the cutoff. A delivery that is already being prepared will still arrive.</p>
     <p class="muted" style="margin-top:14px">For our full terms of use and privacy policy, please <a href="${waLink('Hi Navera, please share your terms and privacy policy.')}" target="_blank" rel="noopener">message us</a>.</p>
@@ -1059,7 +1050,7 @@ function confirmSheet() {
   const {kind, id} = S.confirmOrder, cancel = kind === 'cancel';
   return `<div class="sheet-bg"><section class="sheet order-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <h2 id="confirm-title">${cancel ? `Cancel order #${id}?` : 'Replace your cart?'}</h2>
-    <p>${cancel ? 'Cancel this order? If you already paid, the amount goes back to your wallet.' : 'The items from this order will replace the items in your cart.'}</p>
+    <p>${cancel ? 'Cancel this order? Wallet payments are returned to your wallet.' : 'The items from this order will replace the items in your cart.'}</p>
     <div class="row">${cancel ? '<button class="btn" data-a="keeporder">Keep order</button><button class="btn warn" data-a="confirmcancel">Cancel order</button>' : '<button class="btn" data-a="replacecart">Replace</button><button class="btn ghost" data-a="keeporder">Keep my cart</button>'}</div>
   </section></div>`;
 }
@@ -1076,7 +1067,7 @@ function waBtn() {
   return `<a class="wabtn" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_SVG}</a>`;
 }
 const topBtns = withCart => `<div class="hbtns">${waBtn()}${withCart ? cartBtn() : ''}</div>`;
-const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView], wallet: ['Wallet', walletView],
+const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView],
   addresses: ['Saved addresses', addressesView], notifications: ['Notification preferences', notifView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
 function render() {
   const app = document.getElementById('app');
@@ -1089,6 +1080,7 @@ function render() {
   if (S.sheet) { app.innerHTML = checkoutPage(); return; }
   if (S.detail) { app.innerHTML = orderDetailSheet(); renderOrderOverlay(app); return; }
   if (S.prodInfo) { app.innerHTML = productDetailPage(); return; }
+  if (!guest && S.tab === 'account' && isWalletPage(S.sub)) { renderWallet(app); return; }
   if (!guest && S.tab === 'account' && SUBPAGES[S.sub]) {
     const [title, view] = SUBPAGES[S.sub];
     app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${title}</h1>${topBtns(true)}</div>${view()}<div style="height:88px"></div>`;
@@ -1116,6 +1108,7 @@ function openCheckout(replace = false) {
   S.sheet = true; history[replace ? 'replaceState' : 'pushState']({ co: 1 }, ''); render(); scrollTo(0, 0);
 }
 const act = {
+  ...walletActions,
   async otp() { try { S.phone = val('phone'); const r = await api('/otp', 'POST', { phone: S.phone }); S.devCode = r.dev_code || ''; S.step = 2; render(); } catch (e) { fail(e); } },
   back() { S.step = 1; render(); },
   async login() {
@@ -1252,17 +1245,7 @@ const act = {
     const cur = S.me.notif?.[d.k] !== false;
     try { S.me = await api('/me/notifications', 'PUT', { [d.k]: !cur }); render(); } catch (e) { toast(e.message); }
   },
-  async addmoney(d) {
-    try {
-      const a = +(d.n || val('amt'));
-      const r = await api('/pay/create', 'POST', { amount: a });
-      if (r.test) { await api('/wallet/topup', 'POST', { amount: a }); await refresh(); render(); return toast('Added ' + inr(a) + ' to your wallet'); }
-      await loadRazorpay();
-      new Razorpay({ key: r.key, order_id: r.order_id, amount: r.amount, currency: 'INR', name: 'Navera Fresh', description: 'Add money to wallet',
-        prefill: { name: S.me.name, contact: S.me.phone }, theme: { color: '#2F5D3A' },
-        handler: async resp => { try { await api('/pay/verify', 'POST', resp); await refresh(); render(); toast('Money added to your wallet'); } catch (e) { toast('Payment received. Your wallet will update shortly.'); } } }).open();
-    } catch (e) { fail(e); }
-  },
+
   rate(d) { openOrderLayer('review', {order_id:+d.o, rating:+d.n || 0, text:''}); },
   star(d) {
     const r = S.review;
