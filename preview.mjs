@@ -5,7 +5,8 @@ for (const k of Object.keys(process.env)) {
 }
 Object.assign(process.env,{NODE_ENV:'test', NAVERA_PILOT:'1', DB:':memory:', ADMIN_KEY:randomUUID()});
 const hosted = process.argv.includes('--codespaces');
-const { start } = await import('./server.js');
+const { start, seedReviewExample } = await import('./server.js');
+seedReviewExample();
 const server = await start(hosted ? 3000 : 0, '127.0.0.1');
 const url='http://127.0.0.1:'+server.address().port+'/';
 console.log('Navera Fresh customer preview: '+url);

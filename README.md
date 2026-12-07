@@ -18,6 +18,15 @@ Use a fictional Indian mobile number such as `+91 98765 12345`. Select **Send co
 
 The verification field supports one-time-code suggestions. On supported HTTPS browsers the live SMS flow also requests WebOTP with the customer's consent. The SMS provider template must end with a line such as `@your-app-domain.example #123456`, using the actual sign-in hostname and the issued code. The preview uses an on-screen code.
 
+## Test pack prices and accessibility in the customer preview
+
+- Open each product photo with Enter. Paneer lists 200 g for ₹165 and 500 g for ₹400. Ghee lists 250 ml for ₹350 and 500 ml for ₹680. Each size has its own quantity control.
+- Add two 500 g paneer packs. Open **View cart** with Space and check the ₹800 total. Remove one to see ₹400. Try the same controls on a phone.
+- With a screen reader on, activate the empty cart or submit an empty mobile number. Listen for the cart message or validation error.
+- To test a delivered order, sign in with **9000000001** and the code shown in the preview. Choose **Orders → Delivered**. The demo customer has one delivered ghee order each time the preview server starts.
+- Open **View details** and **Invoice**. Check that the sheet title is announced, Tab stays in the sheet, and Escape closes it and returns focus to the order. The ghee tracker has four stages.
+- Open **Rate**. Use Tab to reach the rating group and the arrow keys to select a rating. At three stars, the first three are filled and the last two are outlined. Submit the review and listen for confirmation.
+
 ## Run it (test mode, no keys needed)
 ```
 npm start          # customer app: http://localhost:3000   owner dashboard: http://localhost:3000/admin

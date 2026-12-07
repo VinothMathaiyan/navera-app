@@ -702,6 +702,18 @@ async function handle(req, res) {
   }
 }
 
+// Only the offline preview launcher creates this example in its fresh in-memory database.
+export function seedReviewExample() {
+  if (!previewCredit || smsOn || waOn) throw new Error('Sample orders require the offline customer preview');
+  const phone = '9000000001', name = 'Preview Customer';
+  const community = one('select id from communities where active=1 order by id limit 1');
+  const pack = one("select v.id from variants v join products p on p.id=v.product_id where p.kind='ghee' and v.active=1 order by v.id limit 1");
+  const userId = run('insert into users(phone,name,community_id,flat,ref_code) values(?,?,?,?,?)',
+    phone, name, community.id, 'Demo flat', newRef()).lastInsertRowid;
+  const orderId = createOrder({ id: userId }, today(), [{ variant_id: pack.id, qty: 1 }], 'cod');
+  setStage({ id: orderId, user_id: userId, name, phone, status: 'placed' }, 'delivered');
+}
+
 export const start = (port = ENV.PORT || 3000, host) => new Promise((resolve, reject) => {
   const server = http.createServer(handle);
   server.once('error', reject);
