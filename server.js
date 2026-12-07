@@ -11,13 +11,15 @@ import { DatabaseSync } from 'node:sqlite';
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const ENV = process.env;
 const DEV = ENV.NODE_ENV !== 'production';
-const ADMIN_KEY = ENV.ADMIN_KEY || 'navera-admin';
+const pilot = ENV.NAVERA_PILOT === '1';
+const ADMIN_KEY = ENV.ADMIN_KEY || (ENV.NODE_ENV === 'test' ? 'navera-admin' : '');
 
 // Providers switch on when their keys are present. Nothing else changes.
 const MSG91 = { key: ENV.MSG91_AUTH_KEY, tpl: ENV.MSG91_TEMPLATE_ID, base: ENV.MSG91_BASE || 'https://control.msg91.com/api/v5' };
 const RZP = { id: ENV.RAZORPAY_KEY_ID, secret: ENV.RAZORPAY_KEY_SECRET, hook: ENV.RAZORPAY_WEBHOOK_SECRET, base: ENV.RAZORPAY_BASE || 'https://api.razorpay.com/v1' };
 const WA = { token: ENV.WHATSAPP_TOKEN, id: ENV.WHATSAPP_PHONE_ID, tpl: ENV.WHATSAPP_TEMPLATE, lang: ENV.WHATSAPP_LANG || 'en', base: ENV.WHATSAPP_BASE || 'https://graph.facebook.com/v21.0' };
 const smsOn = !!(MSG91.key && MSG91.tpl), rzpOn = !!(RZP.id && RZP.secret), waOn = !!(WA.token && WA.id && WA.tpl);
+const previewCredit = pilot && ENV.NODE_ENV === 'test' && ENV.DB === ':memory:' && !rzpOn;
 if (!DEV) {
   if (!ENV.ADMIN_KEY) throw new Error('Set ADMIN_KEY before running in production');
   if (!smsOn) throw new Error('Set MSG91_AUTH_KEY and MSG91_TEMPLATE_ID before running in production: customers log in with an SMS code');
@@ -54,10 +56,12 @@ for (const [t, c, d] of [
   ['orders', 'sourced_at', 'int'], ['orders', 'made_at', 'int'], ['orders', 'out_at', 'int'],
   ['orders', 'discount', 'int default 0'], ['otps', 'tries', 'int default 0'],
   ['users', 'email', 'text'], ['users', 'gender', 'text'], ['users', 'dob', 'text'], ['users', 'family', 'int'],
-  ['orders', 'client_ref', 'text'], ['users', 'notif', 'text']
+  ['orders', 'source', 'text'], ['subs', 'client_ref', 'text'], ['users', 'token_expires', 'int'], ['orders', 'client_ref', 'text'], ['users', 'notif', 'text']
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
 try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
+
+db.exec('create unique index if not exists sub_client_ref on subs(user_id, client_ref) where client_ref is not null');
 
 // ---------- helpers ----------
 class HttpError extends Error { constructor(s, m) { super(m); this.status = s; } }
@@ -123,13 +127,13 @@ const itemsText = oid => q(`select oi.qty, v.label, p.name from order_items oi j
   join products p on p.id=v.product_id where oi.order_id=?`, oid).map(r => `${r.qty} × ${r.name} ${r.label}`).join(', ');
 
 // ---------- delivery days ----------
-function slots(cid, n = 4) {
+function slots(cid, n = 4, includeClosed = false) {
   const c = one('select days from communities where id=? and active=1', cid);
   if (!c) return [];
   const days = c.days.split(',').map(Number), out = [];
   for (let i = 0; i < 40 && out.length < n; i++) {
     const d = addDays(today(), i);
-    if (days.includes(dow(d)) && isOpen(d)) out.push({ date: d, cutoff: new Date(cutoffTs(d)).toISOString() });
+    if (days.includes(dow(d)) && (includeClosed || isOpen(d))) out.push({ date: d, open: isOpen(d), cutoff: new Date(cutoffTs(d)).toISOString() });
   }
   return out;
 }
@@ -156,8 +160,8 @@ function createOrder(u, date, items, pay, subId = null) {
       else if (subId) pay = 'cod'; // repeat orders fall back to pay-on-delivery
       else bad('Not enough wallet balance', 402);
     }
-    const id = run('insert into orders(user_id,date,total,discount,pay_method,paid,sub_id,created_at) values(?,?,?,?,?,?,?,?)',
-      u.id, date, total, discount, pay, paid, subId, clock.now()).lastInsertRowid;
+    const id = run('insert into orders(user_id,date,total,discount,pay_method,paid,sub_id,created_at,source) values(?,?,?,?,?,?,?,?,?)',
+      u.id, date, total, discount, pay, paid, subId, clock.now(), subId ? 'weekly delivery' : 'app').lastInsertRowid;
     for (const r of rows) run('insert into order_items values(?,?,?,?)', id, r.id, r.qty, r.price);
     if (paid) wallet(u.id, -total, `Order #${id}`);
     return id;
@@ -175,9 +179,10 @@ function dueSubs(date) {
 }
 
 // Repeat plans turn into real orders only once the cutoff has passed, so customers can edit until then.
-function materialise(date) {
+function materialise(date, planId = null) {
   if (isOpen(date)) return;
   for (const s of dueSubs(date)) {
+    if (planId !== null && s.id !== planId) continue;
     try {
       const u = one('select * from users where id=?', s.user_id);
       const items = q('select variant_id, qty from sub_items where sub_id=?', s.id);
@@ -245,15 +250,21 @@ const routes = [];
 const R = (m, p, auth, h) => routes.push([m, new RegExp('^' + p + '$'), auth, h]);
 const meOut = u => ({ id: u.id, name: u.name, phone: u.phone, community_id: u.community_id, flat: u.flat, ref_code: u.ref_code, balance: balance(u.id),
   email: u.email || '', gender: u.gender || '', dob: u.dob || '', family: u.family || 1, notif: notifOf(u) });
-const notifOf = u => { let n = {}; try { n = JSON.parse(u.notif || '{}'); } catch { /* ignore */ } return { sub_reminders: n.sub_reminders !== false, offers: n.offers !== false }; };
-const normPhone = p => { const d = String(p || '').replace(/\D/g, '').slice(-10); return /^[6-9]\d{9}$/.test(d) ? d : null; };
+const notifOf = u => { let n = {}; try { n = JSON.parse(u.notif || '{}'); } catch { /* ignore */ } return { sub_reminders: n.sub_reminders !== false, offers: n.offers === true }; };
+function normPhone(value) {
+  const compact = String(value ?? '').trim().replace(/[\s()-]/g, '');
+  return /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/.exec(compact)?.[1] ?? null;
+}
 const ready = u => { if (!u.community_id || !u.flat) bad('Add your delivery address first (Account tab)'); };
 
 // ---- login by SMS code ----
 const otpLog = new Map();
+const resendSeconds = 30;
 function otpLimit(phone) { // 3 codes per phone per 10 minutes
   const now = clock.now(), a = (otpLog.get(phone) || []).filter(t => now - t < 600e3);
   if (a.length >= 3) bad('Too many codes requested. Please try again in a few minutes.', 429);
+  const remaining = Math.ceil((a.at(-1) + resendSeconds * 1000 - now) / 1000);
+  if (remaining > 0) bad(`You can request another code in ${remaining}s.`, 429);
   a.push(now); otpLog.set(phone, a);
 }
 async function sendOtp(phone, code) {
@@ -265,12 +276,16 @@ async function sendOtp(phone, code) {
   if (!r.ok || j.type !== 'success') throw new Error(`sms ${r.status} ${JSON.stringify(j)}`);
 }
 
+R('POST', '/api/logout', 'user', c => {
+  run('update users set token=null, token_expires=null where id=? and token=?', c.u.id, c.u.token);
+  return { ok: true };
+});
 R('GET', '/api/catalog', null, () => ({
-  dev: DEV, pay_mode: rzpOn ? 'razorpay' : DEV ? 'test' : 'off', sub_discount_pct: setting('sub_discount_pct'), referral_bonus: setting('referral_bonus'),
+  dev: DEV, pilot, sms_autofill: smsOn, preview_credit: previewCredit, pay_mode: pilot ? 'off' : rzpOn ? 'razorpay' : DEV ? 'test' : 'off', sub_discount_pct: setting('sub_discount_pct'), referral_bonus: setting('referral_bonus'),
   products: q('select * from products').map(p => ({ ...p, variants: q('select id,label,price from variants where product_id=? and active=1', p.id) })),
   communities: q('select id,name,days from communities where active=1 order by name'),
 }));
-R('GET', '/api/slots', null, c => slots(Number(c.q.get('community_id'))));
+R('GET', '/api/slots', null, c => slots(Number(c.q.get('community_id')), 4, c.q.get('closed') === '1'));
 R('GET', '/api/trust', null, () => {
   const agg = one('select count(*) n, avg(rating) a from reviews where approved=1');
   const farmDir = path.join(ROOT, 'public', 'farm'); // drop photos in public/farm and they appear on the Our Farm page
@@ -286,27 +301,28 @@ R('POST', '/api/otp', null, async c => {
   const code = String(crypto.randomInt(100000, 1000000));
   run('insert or replace into otps(phone,code,exp,tries) values(?,?,?,0)', phone, code, clock.now() + 600e3);
   try { await sendOtp(phone, code); } catch (e) { console.error('OTP send failed:', e.message); bad('Could not send the code. Please try again.', 502); }
-  return { ok: true, dev_code: DEV && !smsOn ? code : undefined };
+  return { ok: true, phone, resend_seconds: resendSeconds, dev_code: DEV && !smsOn ? code : undefined };
 });
 R('POST', '/api/login', null, c => {
   const phone = normPhone(c.b.phone) || bad('Enter a valid 10-digit mobile number');
   const otp = one('select * from otps where phone=?', phone);
-  if (!otp || otp.exp < clock.now()) bad('Wrong or expired code');
+  if (!otp || otp.exp <= clock.now()) bad('Your code has expired. Request a new code.');
   if (otp.code !== String(c.b.code)) {
     if (otp.tries >= 4) run('delete from otps where phone=?', phone); else run('update otps set tries=tries+1 where phone=?', phone);
-    bad('Wrong or expired code');
+    bad(otp.tries >= 4 ? 'Request a new code to continue.' : 'Incorrect code. Check the six digits and try again.');
   }
-  run('delete from otps where phone=?', phone);
   let u = one('select * from users where phone=?', phone);
   if (!u) {
+    if (c.b.name === undefined) return { needs_name: true };
     const name = String(c.b.name || '').trim();
     if (name.length < 2) bad('Tell us your name');
     const referrer = c.b.ref ? one('select id from users where ref_code=?', String(c.b.ref).trim().toUpperCase()) : null;
     run('insert into users(phone,name,ref_code,referred_by) values(?,?,?,?)', phone, name, newRef(), referrer?.id ?? null);
     u = one('select * from users where phone=?', phone);
   }
+  run('delete from otps where phone=?', phone);
   const token = crypto.randomBytes(24).toString('hex');
-  run('update users set token=? where id=?', token, u.id);
+  run('update users set token=?, token_expires=? where id=?', token, clock.now() + 30 * 864e5, u.id);
   return { token, me: meOut(u) };
 });
 
@@ -401,17 +417,33 @@ R('GET', '/api/subs', 'user', c => q("select * from subs where user_id=? and sta
 R('POST', '/api/subs', 'user', c => {
   ready(c.u);
   const { date, items, every, pay } = c.b;
-  if (![1, 2, 4].includes(Number(every))) bad('Pick weekly, every 2 weeks, or every 4 weeks');
+  const ref = c.b.client_ref ? String(c.b.client_ref) : null;
+  const existing = ref && one('select id from subs where user_id=? and client_ref=?', c.u.id, ref);
+  if (existing) return existing;
+  if (Number(every) !== 1) bad('New repeat deliveries are weekly');
   if (!slots(c.u.community_id, 12).some(s => s.date === date)) bad('That delivery day is closed. Pick another.', 409);
   const rows = priceItems(items);
   const id = tx(() => {
-    const sid = run('insert into subs(user_id,start_date,every,pay_method) values(?,?,?,?)', c.u.id, date, Number(every), pay === 'wallet' ? 'wallet' : 'cod').lastInsertRowid;
+    const sid = run('insert into subs(user_id,start_date,every,pay_method,client_ref) values(?,?,?,?,?)', c.u.id, date, Number(every), pay === 'wallet' ? 'wallet' : 'cod', ref).lastInsertRowid;
     setSubItems(sid, rows); return sid;
   });
   return { id };
 });
+function preserveLockedDeliveries(plan) {
+  for (const date of [today(), addDays(today(), 1)]) {
+    if (!isDue(plan, date) || isOpen(date)) continue;
+    if (plan.status === 'paused' || isPaused(plan, date)) {
+      run('insert or ignore into skips values(?,?)', plan.id, date);
+    } else if (!one('select 1 from skips where sub_id=? and date=?', plan.id, date)) {
+      materialise(date, plan.id);
+      if (!one('select 1 from orders where sub_id=? and date=?', plan.id, date))
+        bad('This delivery is being prepared. Please try again later.', 409);
+    }
+  }
+}
 const patchSub = c => {
   const s = mySub(c);
+  preserveLockedDeliveries(s);
   const a = c.b.action;
   if (a === 'pause') { // pause for a chosen number of days, counted from today
     const days = Number(c.b.days);
@@ -420,7 +452,7 @@ const patchSub = c => {
   } else if (a === 'resume') run('update subs set paused_until=null where id=?', s.id);
   else if (a === 'cancel') run("update subs set status='cancelled', paused_until=null where id=?", s.id);
   else if (a === 'items') { const rows = priceItems(c.b.items); setSubItems(s.id, rows); }
-  else if (a === 'every') { if (![1, 2, 4].includes(Number(c.b.every))) bad('Invalid frequency'); run('update subs set every=? where id=?', Number(c.b.every), s.id); }
+  else if (a === 'every') { if (Number(c.b.every) !== 1) bad('Invalid frequency'); run('update subs set every=? where id=?', Number(c.b.every), s.id); }
   else bad('Unknown action');
   return subOut(one('select * from subs where id=?', s.id));
 };
@@ -428,8 +460,9 @@ R('PATCH', '/api/subs/(\\d+)', 'user', patchSub);
 R('PUT', '/api/subs/(\\d+)', 'user', c => {
   if (c.b.action) return patchSub(c);
   const s = mySub(c);
+  preserveLockedDeliveries(s);
   if (c.b.items) setSubItems(s.id, priceItems(c.b.items));
-  if (c.b.every !== undefined) { if (![1, 2, 4].includes(Number(c.b.every))) bad('Invalid frequency'); run('update subs set every=? where id=?', Number(c.b.every), s.id); }
+  if (c.b.every !== undefined) { if (Number(c.b.every) !== 1) bad('Invalid frequency'); run('update subs set every=? where id=?', Number(c.b.every), s.id); }
   if (c.b.pay !== undefined) run('update subs set pay_method=? where id=?', c.b.pay === 'wallet' ? 'wallet' : 'cod', s.id);
   if (c.b.status !== undefined) {
     if (!['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
@@ -629,7 +662,7 @@ export function sendReminders() {
 // ---------- server ----------
 const userFrom = req => {
   const t = (req.headers.authorization || '').replace('Bearer ', '');
-  return (t && one('select * from users where token=?', t)) || bad('Please sign in', 401);
+  return (t && one('select * from users where token=? and token_expires>?', t, clock.now())) || bad('Please sign in', 401);
 };
 const rawBody = req => new Promise((ok, no) => {
   let s = '';
@@ -641,12 +674,14 @@ const TYPES = { '.html': 'text/html', '.json': 'application/json', '.svg': 'imag
 
 function serve(p, res) {
   const f = path.normalize(path.join(ROOT, 'public', p === '/' ? 'index.html' : p === '/admin' ? 'admin.html' : p));
-  if (!f.startsWith(path.join(ROOT, 'public')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) bad('Not found', 404);
+  if (!f.startsWith(path.join(ROOT, 'public') + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) bad('Not found', 404);
   res.writeHead(200, { 'content-type': (TYPES[path.extname(f)] || 'text/plain') + '; charset=utf-8' });
   fs.createReadStream(f).pipe(res);
 }
 
 async function handle(req, res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
   try {
     const url = new URL(req.url, 'http://x');
     if (!url.pathname.startsWith('/api/')) return serve(url.pathname, res);
@@ -655,8 +690,11 @@ async function handle(req, res) {
     const raw = await rawBody(req);
     let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch { bad('Bad JSON'); }
     const c = { m: url.pathname.match(re), q: url.searchParams, b, raw, headers: req.headers };
-    if (auth === 'admin' && !safeEq(req.headers['x-admin-key'] || '', ADMIN_KEY)) bad('Owner key required', 401);
+    if (auth === 'admin' && (!ADMIN_KEY || !safeEq(req.headers['x-admin-key'] || '', ADMIN_KEY))) bad('Owner key required', 401);
     if (auth === 'user') c.u = userFrom(req);
+    if (pilot && (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/orders/pay/') ||
+        (url.pathname === '/api/wallet/topup' && !previewCredit) || b?.pay === 'upi'))
+      bad('Online payments are unavailable in the pilot. Use your wallet balance or pay on delivery.', 403);
     json(res, 200, await h(c));
   } catch (e) {
     if (!e.status) console.error(e);
@@ -664,9 +702,28 @@ async function handle(req, res) {
   }
 }
 
-export const start = (port = ENV.PORT || 3000) => new Promise(ok => { const s = http.createServer(handle).listen(port, () => ok(s)); });
+// Only the offline preview launcher creates this example in its fresh in-memory database.
+export function seedReviewExample() {
+  if (!previewCredit || smsOn || waOn) throw new Error('Sample orders require the offline customer preview');
+  const phone = '9000000001', name = 'Preview Customer';
+  const community = one('select id from communities where active=1 order by id limit 1');
+  const pack = one("select v.id from variants v join products p on p.id=v.product_id where p.kind='ghee' and v.active=1 order by v.id limit 1");
+  const userId = run('insert into users(phone,name,community_id,flat,ref_code) values(?,?,?,?,?)',
+    phone, name, community.id, 'Demo flat', newRef()).lastInsertRowid;
+  const orderId = createOrder({ id: userId }, today(), [{ variant_id: pack.id, qty: 1 }], 'cod');
+  setStage({ id: orderId, user_id: userId, name, phone, status: 'placed' }, 'delivered');
+}
+
+export const start = (port = ENV.PORT || 3000, host) => new Promise((resolve, reject) => {
+  const server = http.createServer(handle);
+  server.once('error', reject);
+  server.listen(port, host, () => {
+    server.removeListener('error', reject);
+    resolve(server);
+  });
+});
 if (process.argv[1] === fileURLToPath(import.meta.url)) setInterval(() => { try { sendReminders(); } catch (e) { console.error('reminders failed', e.message); } }, 10 * 60e3).unref();
 if (process.argv[1] === fileURLToPath(import.meta.url)) start().then(s => {
-  console.log(`Navera Fresh running: http://localhost:${s.address().port}  owner dashboard: /admin${DEV ? `  (key: ${ADMIN_KEY})` : ''}`);
+  console.log(`Navera Fresh running: http://localhost:${s.address().port}  owner dashboard: /admin`);
   console.log(`Login codes: ${smsOn ? 'MSG91 SMS' : 'shown on screen (test mode)'} | Payments: ${rzpOn ? 'Razorpay' : DEV ? 'simulated' : 'OFF'} | WhatsApp: ${waOn ? 'automatic' : 'owner taps Send'}`);
 });

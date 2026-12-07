@@ -6,7 +6,7 @@
 <title>Navera Fresh</title>
 <meta name="theme-color" content="#F7F5EF">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/icon.svg">
+<link rel="icon" type="image/webp" href="/navera-fresh-paneer.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lora:wght@600;700&display=swap" rel="stylesheet">
@@ -17,7 +17,7 @@
   --nv-green-700:#2F5D3A;
   --nv-green-100:#E6EFE5;
   --nv-brown-800:#4B2E1E;
-  --nv-gold-500:#C8962E;
+  --nv-gold-500:#795410;
 
   /* Surfaces */
   --nv-bg:#F7F5EF;
@@ -63,10 +63,9 @@ a{color:var(--nv-green-700)}
 
 /* Header & Wordmark */
 header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--nv-bg)}
-.logo{font-family:'Lora',Georgia,serif;font-size:20px;font-weight:700;letter-spacing:-.2px;line-height:1.1}
-.logo .w-navera{color:var(--nv-brown-800)}
-.logo .w-fresh{color:var(--nv-green-700)}
-.logo small{display:block;font-family:'Inter',sans-serif;font-size:12px;font-weight:500;color:var(--nv-text-muted);letter-spacing:0;margin-top:2px}
+.logo{display:inline-flex;flex-direction:column;align-items:center;gap:3px}
+.logo img{width:110px;height:58px;object-fit:cover;mix-blend-mode:multiply}
+.logo small{font:500 .75rem/1.25 Inter,sans-serif;color:var(--nv-text-muted)}
 .hchips{display:flex;gap:6px;align-items:center}
 .chip{border:1px solid var(--nv-border);background:var(--nv-card);border-radius:var(--r-pill);padding:8px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;color:var(--nv-text);display:inline-flex;align-items:center;gap:5px;transition:background .15s,border-color .15s}
 .chip.on{background:var(--nv-green-700);border-color:var(--nv-green-700);color:#fff}
@@ -104,18 +103,19 @@ header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:sp
 
 /* Stepper */
 .step,.qty{display:inline-flex;align-items:center;gap:2px;background:var(--nv-green-100);border-radius:10px}
-.step button,.qty button{border:0;background:none;font-size:18px;width:32px;height:32px;color:var(--nv-green-700);font-weight:700;cursor:pointer}
+.step button,.qty button{border:0;background:none;font-size:20px;min-width:3rem;min-height:3rem;color:var(--nv-green-700);font-weight:700;cursor:pointer}
 .step span,.qty b{min-width:22px;text-align:center;font-weight:700;font-size:14px;color:var(--nv-text)}
 
 /* Bottom Nav */
 nav.bottom-nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;height:64px;background:var(--nv-card);border-top:1px solid var(--nv-border);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:4}
-nav.bottom-nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:inherit;font-size:12px;color:var(--nv-text-faint);cursor:pointer}
+nav.bottom-nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:inherit;font-size:.75rem;color:var(--nv-text-faint);cursor:pointer}
 nav.bottom-nav button.on{color:var(--nv-green-700);font-weight:600}
 
 /* Floating Cart Bar & Bottom Sheet */
-.bar{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;width:calc(100% - 32px);max-width:448px;background:var(--nv-green-900);color:#fff;border-radius:var(--r-card);padding:14px 16px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;box-shadow:var(--shadow);z-index:4}
-.sheet-bg{position:fixed;inset:0;background:rgba(31,42,33,.5);display:flex;align-items:flex-end;justify-content:center;z-index:6}
-.sheet{background:var(--nv-bg);width:100%;max-width:480px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 16px 28px}
+.bar{border:0;font:inherit;text-align:left;position:fixed;left:50%;transform:translateX(-50%);bottom:76px;width:calc(100% - 32px);max-width:448px;background:var(--nv-green-900);color:#fff;border-radius:var(--r-card);padding:14px 16px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;box-shadow:var(--shadow);z-index:4}
+.sheet{position:fixed;inset:auto 0 0;margin:0 auto;border:0;background:var(--nv-bg);color:var(--nv-text);width:100%;max-width:480px;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;padding:18px 16px 28px}
+.sheet::backdrop{background:rgba(31,42,33,.5)}
+body:has(.sheet[open]){overflow:hidden}
 .sheet h2{margin-bottom:10px}
 .sec{margin:16px 0 8px;font-weight:700;font-size:14px;color:var(--nv-text)}
 .row{display:flex;gap:8px;flex-wrap:wrap}
@@ -125,29 +125,37 @@ nav.bottom-nav button.on{color:var(--nv-green-700);font-weight:600}
 input,select,textarea{width:100%;font:inherit;font-size:15px;padding:12px 14px;border:1px solid var(--nv-border);border-radius:var(--r-btn);background:var(--nv-card);color:var(--nv-text);margin:6px 0}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);border-color:var(--nv-green-700)}
 .pad{padding:0 16px}
-.badge{font-size:12px;font-weight:600;border-radius:var(--r-pill);padding:3px 10px;background:var(--nv-green-100);color:var(--nv-green-700);white-space:nowrap}
+.badge{font-size:.75rem;font-weight:600;border-radius:var(--r-pill);padding:3px 10px;background:var(--nv-green-100);color:var(--nv-green-700);white-space:nowrap}
 .badge.o{background:#f7ecd0;color:#8a6200}
 .badge.r{background:#f8e8e5;color:var(--nv-danger)}
 .dates{margin-top:8px}
 .dates .line{align-items:center;border-top:1px solid var(--nv-border);padding:9px 0}
-#toast{position:fixed;bottom:144px;left:50%;transform:translateX(-50%);background:var(--nv-text);color:#fff;padding:10px 16px;border-radius:var(--r-btn);font-size:13.5px;font-weight:500;z-index:9;display:none;max-width:420px;text-align:center;box-shadow:var(--shadow)}
+#toast:not(:empty){position:fixed;bottom:144px;left:50%;transform:translateX(-50%);background:var(--nv-text);color:#fff;padding:10px 16px;border-radius:var(--r-btn);font-size:13.5px;font-weight:500;z-index:9;max-width:420px;text-align:center;box-shadow:var(--shadow)}
 .login{padding:56px 20px}
+.login label{display:block;font-weight:600;margin-top:12px}
 .err{color:var(--nv-danger);font-size:13px;margin-top:6px}
 .test{background:#f7ecd0;color:#6d4c00;border-radius:var(--r-btn);padding:10px 12px;font-size:13px;margin:8px 0}
 
 /* Order Tracker */
-.track{display:flex;margin:14px 0 6px}
-.track div{flex:1;text-align:center;font-size:11px;color:var(--nv-text-faint);position:relative}
-.track i{display:block;width:14px;height:14px;border-radius:50%;background:var(--nv-border);margin:0 auto 4px;position:relative;z-index:1}
-.track div:not(:last-child)::after{content:"";position:absolute;top:6px;left:50%;width:100%;height:2px;background:var(--nv-border)}
+.track{list-style:none;margin:14px 0 6px;padding:0}
+.track li{position:relative;display:grid;grid-template-columns:14px 1fr;column-gap:10px;align-items:baseline;padding:0 0 8px;font-size:.9375rem;line-height:1.45;color:var(--nv-text-muted)}
+.track li::before{content:"";width:12px;height:12px;border:2px solid var(--nv-text-muted);border-radius:50%;box-sizing:border-box;background:var(--nv-card);z-index:1}
+.track li:not(:last-child)::after{content:"";position:absolute;left:5px;top:.75em;bottom:-.75em;width:2px;background:var(--nv-border)}
 .track .done{color:var(--nv-text);font-weight:600}
-.track .done i{background:var(--nv-green-700)}
-.track .done::after{background:var(--nv-green-700)!important}
+.track .done::before,.track .done:not([aria-current])::after{background:var(--nv-green-700);border-color:var(--nv-green-700)}
+.track small{display:block;font-size:.875rem;font-weight:400}
 
 /* Wallet & Reviews */
 .bal{font-family:'Lora',Georgia,serif;font-size:34px;font-weight:700;color:var(--nv-green-700);margin:2px 0 6px}
-.stars button{border:0;background:none;font-size:30px;cursor:pointer;color:#d6d0c0;padding:0 2px}
-.stars button.on{color:var(--nv-gold-500)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.stars{border:0;padding:0;margin:0 0 12px}
+.stars legend,.sheet label[for="rtext"]{font-weight:600}
+.star-options{display:flex;flex-wrap:wrap}
+.star-options label{position:relative;display:grid;place-items:center;min-width:3rem;min-height:3rem;font:32px/1 system-ui;cursor:pointer;color:#59635c;border-radius:8px}
+.star-options span::before{content:"☆"}
+.star-options label:has(input:checked),.star-options label:has(~ label input:checked){color:var(--nv-gold-500)}
+.star-options input:checked + span::before,.star-options label:has(~ label input:checked) span::before{content:"★"}
+.star-options label:has(:focus-visible),button:focus-visible,a:focus-visible{outline:3px solid currentColor;outline-offset:-4px}
 .refer-banner{background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);box-shadow:var(--shadow);margin:0 16px 14px;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .quote{border-top:1px solid var(--nv-border);padding:12px 0}
 
@@ -222,8 +230,15 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 .rowcard{display:flex;gap:12px;align-items:center;justify-content:space-between}
 .subpromo{background:var(--nv-green-100);border-color:#d3e3d1;box-shadow:none}
 .subpromo b{color:var(--nv-green-900);font-size:16px}
-.pcard .pimg{background:linear-gradient(180deg,#EFEBDD,#F7F5EF);display:flex;align-items:center;justify-content:center;height:210px;cursor:pointer}
+.pcard .pimg{border:0;width:100%;padding:0;color:var(--nv-green-700);background:linear-gradient(180deg,#EFEBDD,#F7F5EF);display:flex;align-items:center;justify-content:center;height:210px;cursor:pointer}
 .pcard .pimg img{height:184px;width:auto;max-width:80%;object-fit:contain;filter:drop-shadow(0 8px 14px rgba(75,46,30,.18))}
+.product-photo{width:100%;height:210px;object-fit:contain;display:block;background:var(--nv-card);border-radius:var(--r-card);padding:12px;margin-bottom:16px}
+.product-facts{margin:16px 0}
+.product-facts dt{font-size:.9375rem;font-weight:700}
+.product-facts dd{font-size:1rem;margin:0}
+.product-packs{margin-top:18px}
+.vrow{gap:12px;flex-wrap:wrap}
+.vrow .vp2{margin-left:10px;white-space:nowrap}
 .pcard h3{font-size:19px}
 .lnk-sm{font-size:13px;font-weight:600;color:var(--nv-green-700);text-decoration:none;white-space:nowrap}
 .vrow .vl{font-weight:600}
@@ -240,8 +255,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 .citem .th{width:56px;height:56px;border-radius:12px;background:var(--nv-bg);display:flex;align-items:center;justify-content:center;flex:none}
 .citem .th img{width:44px;height:44px;object-fit:contain}
 .citem .nm{font-weight:600;font-size:14.5px}
-.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.seg button{min-height:42px;border-radius:10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--nv-border);background:var(--nv-card);color:var(--nv-text);padding:4px}
+.seg{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.seg button{min-height:42px;border-radius:10px;font:inherit;font-size:.75rem;font-weight:600;cursor:pointer;border:1px solid var(--nv-border);background:var(--nv-card);color:var(--nv-text);padding:4px}
 .seg button.on{background:var(--nv-green-700);border-color:var(--nv-green-700);color:#fff}
 .radio{display:flex;width:100%;align-items:center;gap:12px;border:1px solid var(--nv-border);background:var(--nv-card);border-radius:12px;padding:12px 14px;font:inherit;text-align:left;cursor:pointer;margin-top:8px;color:var(--nv-text)}
 .radio .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--nv-green-700);flex:none;position:relative}
@@ -268,7 +283,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 .switch span::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
 .switch input:checked+span{background:var(--nv-green-700)}
 .switch input:checked+span::after{transform:translateX(20px)}
-.sect-title{margin:18px 20px 0;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--nv-text-muted);text-transform:uppercase}
+.sect-title{margin:18px 20px 0;font-size:.75rem;font-weight:700;letter-spacing:.06em;color:var(--nv-text-muted);text-transform:uppercase}
 .gallery{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
 .gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px;background:var(--nv-green-100)}
 .gallery img:first-child:nth-last-child(odd){grid-column:1/-1;aspect-ratio:16/9}
@@ -282,16 +297,25 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 @media print{
   body{background:#fff}
   body *{visibility:hidden}
-  .invoice,.invoice *{visibility:visible}
-  .sheet-bg{position:static;background:none}
+  .sheet:has(.invoice),.invoice,.invoice *{visibility:visible}
+  .sheet::backdrop{background:none}
   .sheet{position:absolute;left:0;top:0;width:100%;max-width:none;max-height:none;overflow:visible;padding:0;border-radius:0}
   .noprint{display:none!important}
 }
+:root { color-scheme: light; }
+.chip,.seg button,.locline button,.page-header button { min-height:3rem; }
+.page-header button { min-width:3rem; }
+[data-a="qty"].btn { min-width:3rem; min-height:3rem; }
+.chip small { display:block; font-size:.75rem; }
+.chip.on,.seg button.on { outline:2px solid currentColor; outline-offset:-4px; }
+.contact .btn-secondary { border:1px solid currentColor; }
 </style>
 </head>
 <body>
 <div id="app"></div>
-<div id="toast"></div>
+<dialog id="order-sheet" class="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" role="status" aria-atomic="true"></div>
+<div id="cart-status" class="sr-only" role="status" aria-atomic="true"></div>
 <script>
 const WA_NUM = '916385911104', WA_SHOW = '+91 63859 11104';
 const waLink = t => `https://wa.me/${WA_NUM}${t ? '?text=' + encodeURIComponent(t) : ''}`;
@@ -328,25 +352,45 @@ const DL = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'long', day: 
 const TL = iso => new Date(iso).toLocaleString('en-IN', { weekday: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 const TS = ms => ms ? new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function loadCart() { try { return JSON.parse(sessionStorage.nv_cart || '{}'); } catch { return {}; } }
-function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } catch { /* private mode */ } }
-const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
+function loadCart() {
+  try {
+    const raw = localStorage.getItem('nv_cart') ?? sessionStorage.getItem('nv_cart');
+    const cart = JSON.parse(raw || '{}');
+    if (!cart || Array.isArray(cart) || typeof cart !== 'object') return {};
+    return Object.fromEntries(Object.entries(cart).filter(([id, qty]) =>
+      /^\d+$/.test(id) && Number.isInteger(qty) && qty > 0 && qty <= 50));
+  } catch { return {}; }
+}
+function saveCart() {
+  try {
+    localStorage.setItem('nv_cart', JSON.stringify(S.cart));
+    sessionStorage.removeItem('nv_cart');
+  } catch { /* Storage may be disabled. */ }
+}
+const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', notif: {} };
 const ME = () => S.me || GUEST_ME;
-const S = { sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
-  sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', subFreq: 1, orderTab: 'upcoming', detail: null, invoice: null };
+const S = { sub: null, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
+  sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', returnToCheckout: false, orderTab: 'upcoming', detail: null, invoice: null };
 
 async function api(p, m = 'GET', b) {
-  const r = await fetch('/api' + p, { method: m, headers: { 'content-type': 'application/json', ...(S.token ? { authorization: 'Bearer ' + S.token } : {}) }, body: b ? JSON.stringify(b) : undefined });
+  let r;
+  try { r = await fetch('/api' + p, { signal: AbortSignal.timeout(20000), method: m, headers: { 'content-type': 'application/json', ...(S.token ? { authorization: 'Bearer ' + S.token } : {}) }, body: b ? JSON.stringify(b) : undefined }); }
+  catch { throw new Error('Could not reach Navera. Check your connection and try again.'); }
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401 && S.token) logout();
+  if (r.status === 401 && S.token) clearSession();
   if (!r.ok) throw new Error(j.error || 'Something went wrong');
   return j;
 }
-function toast(t) { const e = document.getElementById('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 3400); }
+function toast(message) {
+  const el = document.getElementById('toast');
+  el.replaceChildren(document.createTextNode(message));
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.replaceChildren(), 3400);
+}
 function go(tab, sub = null) {
   S.tab = tab; S.sub = sub; S.sheet = false; S.prodInfo = null;
   if (sub) { history.pushState({ tab, sub }, ''); }
-  if (sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
+  if (sub === 'profile') { S.dirty = !S.me.community_id; }
   if (sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
   render(); scrollTo(0, 0);
 }
@@ -354,22 +398,23 @@ window.addEventListener('popstate', () => {
   if (S.done) S.done = null; else if (S.sheet) S.sheet = false; else if (S.sub) S.sub = null; else return;
   render();
 });
-function logout() { S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
+function clearSession() { S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
 
 // ---------- data ----------
 async function load() {
   [S.cat, S.trust] = await Promise.all([api('/catalog'), api('/trust')]);
-  S.co.pay = S.cat.pay_mode !== 'off' ? 'upi' : 'cod'; // paying directly is the default; the wallet is optional
+  for (const id of Object.keys(S.cart)) if (!variant(id)) delete S.cart[id];
+  saveCart();
   if (!S.token) return render();
   await refresh();
-  if (!S.me.community_id) go('account', 'profile'); else render();
+  if (!S.me.community_id) { S.returnToCheckout = S.sheet; go('account', 'profile'); } else render();
 }
 async function refresh() {
   S.me = await api('/me');
   const [slots, subs, orders, wallet] = await Promise.all([
-    S.me.community_id ? api('/slots?community_id=' + S.me.community_id) : [], api('/subs'), api('/orders'), api('/wallet')]);
+    S.me.community_id ? api('/slots?closed=1&community_id=' + S.me.community_id) : [], api('/subs'), api('/orders'), api('/wallet')]);
   Object.assign(S, { slots, subs, orders, wallet });
-  if (!S.co.date || !slots.some(s => s.date === S.co.date)) S.co.date = slots[0]?.date || null;
+  if (!S.co.date || !slots.some(s => s.open && s.date === S.co.date)) S.co.date = slots.find(s => s.open)?.date || null;
 }
 const cartItems = () => Object.entries(S.cart).filter(([, q]) => q > 0).map(([id, qty]) => ({ variant_id: +id, qty }));
 const variant = id => { for (const p of S.cat.products) for (const v of p.variants) if (v.id == id) return { ...v, pname: p.name, kind: p.kind }; };
@@ -379,10 +424,7 @@ const commName = () => (S.cat.communities.find(c => c.id === ME().community_id)?
 const nextNeed = () => Math.max(0, ...S.subs.filter(s => !s.paused_until).map(s => s.per_delivery));
 
 function wordmark() {
-  return `<div class="logo" style="display:flex;align-items:center;gap:10px;">
-    <img src="/logo.png" alt="Navera Fresh" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:1.5px solid var(--nv-brown-800);flex-shrink:0;">
-    <div><span class="w-navera">Navera</span> <span class="w-fresh">Fresh</span><small>Prepared after your order</small></div>
-  </div>`;
+  return `<div class="logo"><img src="/navera-fresh-paneer.webp" alt="Navera Fresh Paneer"><small>Prepared after your order</small></div>`;
 }
 
 // ---------- views ----------
@@ -391,23 +433,30 @@ function loginView() {
   <h2 style="margin:28px 0 6px">${S.step === 1 ? 'Welcome' : 'Enter your code'}</h2>
   ${S.loginMsg && S.step === 1 ? `<p style="margin:0 0 8px;font-weight:600;color:var(--nv-green-700)">${esc(S.loginMsg)}</p>` : ''}
   ${S.step === 1 ? `<p class="muted">Fresh paneer and ghee at your door. Sign in with your mobile number.</p>
-    <input id="phone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" value="${esc(S.phone)}">
+    <label for="phone">Mobile number</label>
+    <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210" value="${esc(S.phone)}">
     <button class="btn full" style="margin-top:8px" data-a="otp">Send code</button>`
-  : `<p class="muted">We sent a 6-digit code to ${esc(S.phone)}.</p>
+  : `<p class="muted">Enter the 6-digit code for +91 ${esc(S.phone)}.</p>
     ${S.devCode ? `<div class="test">Test mode: your code is <b>${S.devCode}</b></div>` : ''}
-    <input id="code" inputmode="numeric" maxlength="6" placeholder="6-digit code">
-    <input id="name" placeholder="Your name (new customers)">
-    <input id="ref" placeholder="Referral code (optional)" maxlength="6" value="${esc(S.refPrefill.toUpperCase().slice(0, 6))}" style="text-transform:uppercase">
+    <label for="code">Verification code</label>
+    <input id="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="6 digits">
+    <div id="signup-name" hidden><label for="name">Your name</label>
+      <input id="name" autocomplete="name" maxlength="60" placeholder="Name for your delivery"></div>
+    <button type="button" class="btn ghost" id="resend" data-a="resend">Resend code</button>
     <button class="btn full" style="margin-top:8px" data-a="login">Continue</button>
     <p style="text-align:center;margin-top:14px"><a href="#" data-a="back" class="muted">Change number</a></p>`}
   <p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" class="muted">Continue browsing without signing in</a></p>
-  <div class="err" id="err"></div></div>`;
+  <div class="err" id="err" role="alert"></div></div>`;
 }
 
 function stepper(id) {
-  const q = S.cart[id] || 0;
-  return q ? `<span class="step"><button data-a="qty" data-id="${id}" data-d="-1" aria-label="Remove one">−</button><span>${q}</span><button data-a="qty" data-id="${id}" data-d="1" aria-label="Add one">+</button></span>`
-    : `<button class="btn ghost sm" data-a="qty" data-id="${id}" data-d="1">+ Add</button>`;
+  const v = variant(id), name = esc(v.pname + ' ' + v.label), q = S.cart[id] || 0;
+  if (!q) return `<button type="button" class="btn ghost sm" data-a="qty" data-id="${id}" data-d="1" aria-label="Add ${name}">+ Add</button>`;
+  return `<span class="step"><button type="button" data-a="qty" data-id="${id}" data-d="-1" aria-label="Remove one ${name}">−</button><span>${q}</span><button type="button" data-a="qty" data-id="${id}" data-d="1" aria-label="Add one ${name}">+</button></span>`;
+}
+
+function packRow(v) {
+  return `<div class="vrow"><div><span class="vl">${esc(v.label)}</span> <span class="vp2">${inr(v.price)}</span></div>${stepper(v.id)}</div>`;
 }
 
 // the cart is always in the top-right corner
@@ -418,36 +467,30 @@ function cartBtn() {
 
 // products are shown one under the other: large photo, pack sizes, one price per pack, one quantity control
 function productCard(p) {
-  const isP = p.kind === 'paneer';
   return `<section class="card pcard">
-    <div class="pimg" onclick="openProdInfo('${p.kind}')"><img src="/${p.kind}.png" alt="${esc(p.name)}"></div>
+    <button type="button" class="pimg" data-a="product" data-kind="${esc(p.kind)}" aria-label="View ${esc(p.name)} details"><img src="/${esc(p.kind)}.webp" alt=""></button>
     <div class="pb">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3>${esc(p.name)}</h3><a class="lnk-sm" href="#" onclick="openProdInfo('${p.kind}');return false">Product details ›</a></div>
-      <div class="muted" style="margin-top:2px">${isP ? 'Milk and lemon only. Made fresh after you order.' : 'Pure cow milk ghee, made in small batches.'}</div>
-      <div style="margin-top:8px">${p.variants.map(v => `<div class="vrow"><div><span class="vl">${esc(v.label)}</span> <span class="vp2" style="margin-left:10px">${inr(v.price)}</span></div>${stepper(v.id)}</div>`).join('')}</div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3>${esc(p.name)}</h3><a class="lnk-sm" href="#product-${esc(p.kind)}" data-a="product" data-kind="${esc(p.kind)}" aria-label="Product details for ${esc(p.name)}">Product details ›</a></div>
+      <div class="muted" style="margin-top:2px">${esc(p.descr)}</div>
+      <div style="margin-top:8px">${p.variants.map(packRow).join('')}</div>
     </div></section>`;
 }
 
 function shopView() {
-  const me = ME(), next = S.slots[0], pct = S.cat.sub_discount_pct, guest = !S.me;
-  const strip = guest
-    ? `<div class="strip"><small>Made fresh after you order</small><span class="big">Fresh paneer &amp; ghee at your door</span><div style="font-size:13.5px;opacity:.9">Browse freely. Sign in only when you check out.</div></div>`
-    : !me.community_id
-    ? `<div class="strip"><b>Where should we deliver?</b><div style="margin-top:4px;font-size:14px;opacity:.9">Add your address to see delivery days.</div><button class="btn sm" style="background:#fff;color:var(--nv-green-700);margin-top:12px" data-a="goto" data-t="account" data-s="profile">Add address</button></div>`
-    : next ? `<div class="strip"><small>Your next delivery</small><span class="big">${DL(next.date)}</span><div style="font-size:13.5px;opacity:.9">Order by ${TL(next.cutoff)}</div></div>`
-    : `<div class="strip"><b>No open delivery days right now</b><div style="margin-top:4px;font-size:14px;opacity:.9">Message us on WhatsApp and we will arrange one.</div></div>`;
+  const me = ME(), pct = S.cat.sub_discount_pct, guest = !S.me;
+  const strip = `<div class="strip"><button class="btn" data-a="goto" data-t="account" data-s="profile">Add delivery address</button></div>`;
   const loc = guest
-    ? `<div class="locline"><span>Delivery days depend on your community.</span><button data-a="signin">Sign in</button></div>`
+    ? `<div class="locline"><span>Prepared after your order.</span><button data-a="signin">Sign in</button></div>`
     : me.community_id ? `<div class="locline">${ICO['map-pin'](15)}<span>Delivering to ${esc(commName())}</span> · <button data-a="goto" data-t="account" data-s="profile">Change</button></div>` : '';
   const last = S.orders.find(o => o.status !== 'cancelled' && (o.lines || []).length);
   const again = last ? `<section class="card"><div class="pb rowcard">
       <div style="min-width:0"><b>Order again</b><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(last.items)}</div></div>
       <button class="btn sm" data-a="reorder" data-o="${last.id}">Reorder</button></div></section>` : '';
   const sub = pct ? `<section class="card subpromo"><div class="pb rowcard">
-      <div><b>Enjoy fresh paneer every week</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">Subscribe &amp; save ${pct}% · Skip or pause anytime</div></div>
-      <button class="btn sm" data-a="tab" data-t="subs">Subscribe</button></div></section>` : '';
-  return loc + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2>Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
-    + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
+      <div><b>Fresh Paneer, Every Week</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">Save ${pct}% · Skip or pause before the cutoff</div></div>
+      <button class="btn sm" data-a="tab" data-t="subs">Every Week</button></div></section>` : '';
+  return loc + again + (!guest && !me.community_id ? strip : '') + `<div class="pad" style="margin:4px 0 10px"><h2>Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
+    + sub + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
 }
 
 window.pickFreq = k => { if (k === 'once') S.co.mode = 'once'; else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
@@ -459,44 +502,45 @@ function checkoutPage() {
   const off = repeat ? Math.round(total * pct / 100) : 0, pay = total - off;
   const slot = S.slots.find(s => s.date === co.date);
   const lowWallet = co.pay === 'wallet' && bal < pay, noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
-  const opt = (k, title, sub) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" data-a="pay" data-p="${k}"><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
-  const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : repeat ? 'Start subscription' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
+  const opt = (k, title, sub) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" aria-pressed="${co.pay === k}" ${k === 'wallet' && bal < pay && !repeat ? 'disabled' : ''} data-a="pay" data-p="${k}"><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
+  const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : repeat ? 'Start weekly delivery' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
   return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1></div>
   <div class="cwrap">
     <div class="ccard"><h3>Your order</h3>${items.map(i => {
       const v = variant(i.variant_id);
-      return `<div class="citem"><div class="th"><img src="/${v.kind}.png" alt=""></div>
+      return `<div class="citem"><div class="th"><img src="/${v.kind}.webp" alt=""></div>
         <div style="flex:1;min-width:0"><div class="nm">${esc(v.pname)} · ${esc(v.label)}</div>
-          <div class="step" style="margin-top:4px"><button data-a="qty" data-id="${i.variant_id}" data-d="-1" aria-label="Remove one">−</button><span>${i.qty}</span><button data-a="qty" data-id="${i.variant_id}" data-d="1" aria-label="Add one">+</button></div></div>
+          ${stepper(i.variant_id)}</div>
         <b>${inr(v.price * i.qty)}</b></div>`;
     }).join('')}</div>
 
     <div class="ccard"><h3>How often?</h3>
-      <div class="seg">${[['once', 'Buy once'], ['1', 'Weekly'], ['2', 'Every 2 weeks'], ['4', 'Every 4 weeks']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
-      <p class="muted" style="margin-top:8px">${repeat ? `You save ${pct}% on every delivery. Skip, pause or cancel anytime before the cutoff.` : pct ? `Order just this once, or subscribe to save ${pct}% on every delivery.` : ''}</p>
+      <div class="seg">${[['once', 'Buy once'], ['1', 'Weekly']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" aria-pressed="${freqType === k}" onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
+      <p class="muted" style="margin-top:8px">${repeat ? `You save ${pct}% on every delivery. Skip, pause or cancel before the cutoff.` : pct ? `Order just this once, or order weekly to save ${pct}% on every delivery.` : ''}</p>
     </div>
 
     <div class="ccard"><h3>${repeat ? 'First delivery' : 'Delivery date'}</h3>
       ${guest ? '<p class="muted">Sign in to see the delivery days for your community.</p>'
-        : `<div class="row">${S.slots.map(s => `<button class="chip ${co.date === s.date ? 'on' : ''}" data-a="date" data-d="${s.date}">${D(s.date)}</button>`).join('') || '<span class="muted">No open days</span>'}</div>
+        : `<div class="row">${S.slots.map(s => `<button class="chip ${co.date === s.date ? 'on' : ''}" aria-pressed="${co.date === s.date}" ${s.open ? '' : 'disabled'} data-a="date" data-d="${s.date}">${D(s.date)}<small>${s.open ? 'Order by' : 'Closed at'} ${T(s.cutoff)} IST</small></button>`).join('') || '<span class="muted">No open days</span>'}</div>
       ${slot ? `<p class="muted" style="margin-top:8px">Order by ${T(slot.cutoff)}. Freshly prepared for your order.</p>` : ''}`}
     </div>
 
     ${guest ? '' : `<div class="ccard"><h3>Delivery address</h3>
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b>${esc(commName())}</b><div class="muted">${me.flat ? 'Flat ' + esc(me.flat) : ''}</div></div>
       <a href="#" data-a="goto" data-t="account" data-s="profile">${noAddr ? 'Add flat number' : 'Change ›'}</a></div>
-      ${noAddr ? '<div class="err">Add your flat number so we can deliver.</div>' : ''}</div>`}
+      ${noAddr ? '<div class="err" role="alert">Add your flat number so we can deliver.</div>' : ''}</div>`}
 
     <div class="ccard"><h3>Payment method</h3>
       ${onlineOk ? opt('upi', 'UPI / Online payment', 'Pay now. If it fails you can retry, we never place the order twice.') : ''}
       ${opt('cod', 'Pay on delivery', '')}
-      ${opt('wallet', 'Navera Wallet (optional)', `Balance ${inr(bal)}`)}
-      ${lowWallet ? `<div class="err">Your wallet balance is low for this order. ${repeat ? 'Repeat orders fall back to pay on delivery when the wallet runs out.' : 'Please choose another payment method above.'} <a href="#" data-a="goto" data-t="account" data-s="wallet">Add money</a></div>` : ''}
+      ${opt('wallet', 'Pay using Wallet', `Balance ${inr(bal)}`)}
+      ${!guest && !repeat && bal < pay ? `<p class="muted">Your balance is short by ${inr(pay - bal)}. <button class="lnk-sm" data-a="goto" data-t="account" data-s="wallet">Open Wallet</button></p>` : ''}
+      ${lowWallet ? `<div class="err" role="alert">Your wallet balance is low for this order. ${repeat ? 'Repeat orders fall back to pay on delivery when the wallet runs out.' : 'Please choose another payment method above.'} <a href="#" data-a="goto" data-t="account" data-s="wallet">Add money</a></div>` : ''}
     </div>
 
     <div class="ccard"><h3>Price summary</h3>
       <div class="sumline"><span>Product total</span><span>${inr(total)}</span></div>
-      ${off ? `<div class="sumline" style="color:var(--nv-green-700)"><span>Subscription saving (${pct}%)</span><span>−${inr(off)}</span></div>` : ''}
+      ${off ? `<div class="sumline" style="color:var(--nv-green-700)"><span>Weekly saving (${pct}%)</span><span>−${inr(off)}</span></div>` : ''}
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
       <div class="sumline tot"><span>Total payable</span><span>${inr(pay)}${repeat ? '<span class="pill-note"> / delivery</span>' : ''}</span></div>
     </div>
@@ -509,7 +553,7 @@ function donePage() {
   const d = S.done;
   return `<div style="padding:0 20px 190px;text-align:center">
     <div class="done-ico">${ICO.check(36)}</div>
-    <h2>${d.sub ? 'Subscription started' : 'Order confirmed'}</h2>
+    <h2>${d.sub ? 'Weekly delivery scheduled' : 'Order confirmed'}</h2>
     <p class="muted" style="margin-top:4px">${d.sub ? 'Plan' : 'Order'} ID <b style="color:var(--nv-text)">#${d.id}</b></p>
     <div class="card" style="margin:18px 0;text-align:left"><div class="pb">
       <div class="kv"><span>${d.sub ? 'First delivery' : 'Delivery date'}</span><b>${DL(d.date)}</b></div>
@@ -518,121 +562,22 @@ function donePage() {
       <div class="kv"><span>Payment</span><b>${d.pay === 'wallet' ? 'Wallet' : d.pay === 'upi' ? 'Paid online' : 'Pay on delivery'}</b></div></div></div>
     <p class="muted">We will message you on WhatsApp as your order is prepared.</p>
   </div>
-  <div class="ctabar"><button class="btn full" data-a="donego" data-t="${d.sub ? 'subs' : 'orders'}">${d.sub ? 'View subscription' : 'Track order'}</button>
+  <div class="ctabar"><button class="btn full" data-a="donego" data-t="${d.sub ? 'subs' : 'orders'}">${d.sub ? 'View weekly deliveries' : 'Track order'}</button>
     <button class="btn ghost full" style="margin-top:8px" data-a="donecl">Continue shopping</button></div>`;
 }
 
-window.openProdInfo = function(kind) { S.prodInfo = kind; window.scrollTo(0, 0); render(); };
-window.closeProdInfo = function() { S.prodInfo = null; render(); };
-
 function productDetailPage() {
-  const k = S.prodInfo;
-  const p = S.cat.products.find(x => x.kind === k);
+  const p = S.cat.products.find(item => item.kind === S.prodInfo);
   if (!p) return '';
-  const isPaneer = k === 'paneer';
-  const vList = p.variants || [];
-  const v0 = vList[0] || { label: '', price: 0 };
-
-  return `
-    <div style="padding-bottom:24px;">
-      <div class="page-header">
-        <button type="button" onclick="closeProdInfo()" aria-label="Back">${ICO['chevron-left'](24)}</button>
-        <h1>${esc(p.name)}</h1>
-        ${cartBtn()}
-      </div>
-
-      <div style="padding:16px;">
-        <div style="background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:20px 14px;display:flex;align-items:center;justify-content:center;margin-bottom:16px;box-shadow:var(--shadow);">
-          <img src="/${k}.png" alt="${esc(p.name)}" style="height:185px;width:auto;max-width:58%;object-fit:contain;z-index:2;">
-          <div style="position:relative;z-index:3;background:${isPaneer ? 'var(--nv-green-700)' : '#E2D810'};color:${isPaneer ? '#fff' : 'var(--nv-text)'};padding:16px 14px;border-radius:20px;transform:rotate(-8deg);margin-left:-8px;box-shadow:var(--shadow);min-width:120px;text-align:center;">
-            <div style="font-size:12px;font-weight:600;">${isPaneer ? 'Fresh Cow Paneer' : 'Pure Cow Ghee'}</div>
-            <div style="font-size:12px;opacity:0.9;margin:2px 0;">${esc(v0.label)}</div>
-            <div style="font-size:24px;font-weight:800;line-height:1.1;">${inr(v0.price)}</div>
-          </div>
-        </div>
-
-        <h2 style="margin-bottom:6px;">${isPaneer ? 'Fresh Cow Paneer' : 'Pure Cow Ghee'}</h2>
-        <p style="font-size:14px;color:var(--nv-text-muted);line-height:1.5;margin-bottom:12px;">
-          ${isPaneer
-            ? "Navera's Fresh Cow Paneer is traditionally prepared fresh only after your order using pure farm cow milk and lemon juice."
-            : "Navera's Pure Cow Ghee is traditionally made in small batches from pure cow milk."}
-        </p>
-        <ul style="font-size:14px;color:var(--nv-text);padding-left:18px;margin-bottom:16px;line-height:1.7;">
-          ${isPaneer ? `
-            <li>Available in 200g &amp; 500g packs</li>
-            <li>Made with Fresh Cow Milk &amp; Lemon Juice</li>
-            <li>No added Preservatives or Chemicals</li>
-            <li>Rich in Natural Protein (23g per 100g)</li>
-          ` : `
-            <li>Available in 250ml &amp; 500ml jars</li>
-            <li>Made with Fresh Cow Milk</li>
-            <li>No added Water &amp; Preservatives</li>
-            <li>Pure aroma &amp; granular texture</li>
-          `}
-        </ul>
-
-        <div style="display:flex;gap:8px;margin-bottom:16px;">
-          ${vList.map(v => `
-            <button type="button" data-a="qty" data-id="${v.id}" data-d="1" onclick="closeProdInfo()" class="btn" style="flex:1;padding:0 10px;">Add ${esc(v.label)} · ${inr(v.price)}</button>
-          `).join('')}
-        </div>
-
-        <div style="background:var(--nv-green-900);color:#fff;border-radius:var(--r-card);padding:14px 8px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center;margin-bottom:16px;">
-          <div style="border-right:1px solid rgba(255,255,255,0.2);padding-right:4px;">
-            <div style="display:flex;justify-content:center">${ICO.leaf(18)}</div>
-            <div style="font-size:10px;font-weight:600;line-height:1.25;margin-top:5px;">100%<br>NATURAL</div>
-          </div>
-          <div style="border-right:1px solid rgba(255,255,255,0.2);padding-right:4px;">
-            <div style="display:flex;justify-content:center">${ICO.droplet(18)}</div>
-            <div style="font-size:10px;font-weight:600;line-height:1.25;margin-top:5px;">MADE WITH<br>COW MILK</div>
-          </div>
-          <div style="border-right:1px solid rgba(255,255,255,0.2);padding-right:4px;">
-            <div style="display:flex;justify-content:center">${ICO.sparkles(18)}</div>
-            <div style="font-size:10px;font-weight:600;line-height:1.25;margin-top:5px;">NO PRESERVATIVES<br>OR CHEMICALS</div>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:center">${ICO.award(18)}</div>
-            <div style="font-size:10px;font-weight:600;line-height:1.25;margin-top:5px;">${isPaneer ? 'RICH IN<br>PROTEIN' : 'PURE<br>COW GHEE'}</div>
-          </div>
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1.2fr;gap:10px;margin-bottom:16px;">
-          <div style="background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:12px;">
-            <span class="badge" style="margin-bottom:8px;display:inline-block;">INGREDIENTS</span>
-            <div style="font-size:13.5px;font-weight:600;">${isPaneer ? 'Cow Milk &amp; Lemon Juice' : '100% Pure Cow Milk Fat'}</div>
-            <div class="muted" style="margin-top:8px;">
-              ${isPaneer ? 'Best within 7 days<br>Store refrigerated at 2–4°C' : 'Best within 6 months<br>Store in a cool, dry place'}
-            </div>
-          </div>
-          <div style="background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:12px;">
-            <div style="font-size:11px;font-weight:700;color:var(--nv-green-700);margin-bottom:6px;">NUTRITIONAL INFO (Per 100g)</div>
-            ${isPaneer ? `
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Energy</span><b>295 kcal</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Protein</span><b>23 g</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Total Fat</span><b>20.3 g</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Carbohydrates</span><b>1.4 g</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding-top:3px;"><span>Calcium</span><b>240 mg</b></div>
-            ` : `
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Energy</span><b>891.98 kcal</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Total Fat</span><b>98.5 g</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Saturated Fat</span><b>57 g</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Cholesterol</span><b>0.19 g</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Proteins</span><b>1.37 g</b></div>
-	      <div style="font-size:12px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Carbohydrates</span><b>0 g</b></div>
-              <div style="font-size:12px;display:flex;justify-content:space-between;padding-top:3px;"><span>Vitamin A</span><b>700 mcg</b></div>
-            `}
-          </div>
-        </div>
-
-        <h3 style="margin-bottom:6px;">Our Process</h3>
-        <p style="font-size:13.5px;color:var(--nv-text-muted);line-height:1.55;">
-          ${isPaneer
-            ? "Navera's Fresh Paneer is traditionally made to order—never pre-stocked. Once your order is received before 6:00 PM, fresh cow milk from cared farms is curdled with natural lemon juice, gently pressed, and vacuum-sealed so you receive soft, pure paneer the next delivery morning."
-            : "Navera's Pure Cow Ghee is traditionally made from pure cow milk. The cow milk is churned to separate the cream, after which the ghee is slowly simmered until golden, granular, and rich in natural aroma."}
-        </p>
-      </div>
-    </div>
-  `;
+  const paneer = p.kind === 'paneer';
+  return `<div class="page-header"><button type="button" data-a="closeproduct" aria-label="Back">${ICO['chevron-left'](24)}</button>
+    <h1 id="product-title" tabindex="-1">${esc(p.name)}</h1>${cartBtn()}</div>
+    <main class="pb"><img class="product-photo" src="/${esc(p.kind)}.webp" alt="${esc(p.name)}">
+      <dl class="product-facts"><dt>Ingredients</dt><dd>${paneer ? 'Cow milk and lemon juice' : 'Cow milk fat'}</dd>
+        ${paneer ? '<dt>Preparation</dt><dd>Made after you order.</dd>' : ''}</dl>
+      <section class="product-packs"><h2>Pack sizes and prices</h2>
+        ${p.variants.map(packRow).join('') || '<p class="muted">No packs available.</p>'}</section>
+    </main>`;
 }
 
 // ---------- subscriptions ----------
@@ -667,7 +612,7 @@ function subGroupCard(g) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${s0.every === 1 ? 'Every week' : `Every ${s0.every} weeks`} · ${new Date(s0.start_date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' })}</h3>
     ${paused ? `<span class="badge o">Paused till ${D(pausedUntil)}</span>` : '<span class="badge">Active</span>'}</div>
     ${g.flatMap(s => s.items.map(i => `<div class="vrow"><div>${esc(i.name)} ${esc(i.label)}<div class="muted">${inr(i.price)} each</div></div>
-      <span class="step"><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="-1" aria-label="Fewer">−</button><span>${i.qty}</span><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="1" aria-label="More">+</button></span></div>`)).join('')}
+      <span class="step"><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="-1" aria-label="Remove one ${esc(i.name)} ${esc(i.label)} from the plan">−</button><span>${i.qty}</span><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="1" aria-label="Add one ${esc(i.name)} ${esc(i.label)} to the plan">+</button></span></div>`)).join('')}
     ${change ? `<p class="pill-note" style="margin:0 0 6px">Quantity changes apply from ${D(change)}.</p>` : ''}
     ${save ? `<div class="line" style="color:var(--nv-green-700)"><span>You save ${S.cat.sub_discount_pct}% every delivery</span><span>−${inr(save)}</span></div>` : ''}
     <div class="line"><b>Per delivery</b><b>${inr(per)}</b></div>
@@ -682,22 +627,21 @@ function subGroupCard(g) {
 }
 
 function subsView() {
-  const pct = S.cat.sub_discount_pct, n = cartCount(), every = S.subFreq || 1;
+  const pct = S.cat.sub_discount_pct, n = cartCount();
   const regular = cartTotal(), mine = regular - Math.round(regular * pct / 100);
-  const hero = `<div class="subhero"><h2>${pct ? `Save ${pct}% on every delivery` : 'Fresh paneer, on repeat'}</h2><p style="color:var(--nv-green-900);font-size:14px;margin-top:2px">Skip, pause or cancel anytime.</p></div>`;
-  const start = `<section class="card"><div class="pb"><h3>Build your subscription</h3>
-    ${S.cat.products.map(p => `<div class="sec">${esc(p.name)}</div>${p.variants.map(v => `<div class="vrow"><div><span class="vl">${esc(v.label)}</span> <span class="vp2" style="margin-left:10px">${inr(v.price)}</span></div>${stepper(v.id)}</div>`).join('')}`).join('')}
-    <div class="sec">Delivery frequency</div>
-    <div class="seg" style="grid-template-columns:repeat(3,1fr)">${[[1, 'Every week'], [2, 'Every 2 weeks'], [4, 'Every 4 weeks']].map(([k, l]) => `<button type="button" class="${every === k ? 'on' : ''}" onclick="S.subFreq=${k};render()">${l}</button>`).join('')}</div>
+  const hero = `<div class="subhero"><h2>${pct ? `Save ${pct}% on every delivery` : 'Fresh paneer, on repeat'}</h2><p style="color:var(--nv-green-900);font-size:14px;margin-top:2px">Skip, pause or cancel before the cutoff.</p></div>`;
+  const start = `<section class="card"><div class="pb"><h3>Start a weekly delivery</h3>
+    ${S.cat.products.map(p => `<div class="sec">${esc(p.name)}</div>${p.variants.map(packRow).join('')}`).join('')}
+    <p class="muted">Delivered every week.</p>
     ${n ? `<div class="kv" style="margin-top:12px"><span class="muted">Regular price</span><span class="muted" style="text-decoration:line-through">${inr(regular)}</span></div>
-      <div class="kv"><b>Subscription price</b><b style="font-size:20px;color:var(--nv-green-700)">${inr(mine)}</b></div><div class="pill-note" style="margin-top:-4px">Per delivery · ${every === 1 ? 'weekly' : `every ${every} weeks`}</div>` : ''}
-    <button class="btn full" style="margin-top:12px" data-a="startsub" ${n ? '' : 'disabled'}>${n ? `Start subscription · ${n} item${n > 1 ? 's' : ''}` : 'Add a product to continue'}</button></div></section>`;
+      <div class="kv"><b>Weekly price</b><b style="font-size:20px;color:var(--nv-green-700)">${inr(mine)}</b></div><div class="pill-note" style="margin-top:-4px">Per delivery · weekly</div>` : ''}
+    <button class="btn full" style="margin-top:12px" data-a="startsub" ${n ? '' : 'disabled'}>${n ? `Start weekly delivery · ${n} item${n > 1 ? 's' : ''}` : 'Add a product to continue'}</button></div></section>`;
   if (!S.me) return hero + start;
   const groups = subGroups();
   const mineHtml = groups.length
-    ? `<div class="pad"><h2 style="margin:8px 0 10px">My subscriptions</h2></div>` + subCalendar() + groups.map(subGroupCard).join('') + '<p class="muted pad">Quantity changes apply from the next delivery that is not yet being prepared. Cancelling stops all deliveries that are not yet being prepared. We remind you before each delivery is processed.</p>'
-    : '<p class="muted pad">You have no subscriptions yet.</p>';
-  return hero + start + mineHtml;
+    ? `<div class="pad"><h2 style="margin:8px 0 10px">My weekly deliveries</h2></div>` + subCalendar() + groups.map(subGroupCard).join('') + '<p class="muted pad">Quantity changes apply from the next delivery that is not yet being prepared. Cancelling stops all deliveries that are not yet being prepared. We remind you before each delivery is processed.</p>'
+    : '<p class="muted pad">You have no weekly deliveries yet.</p>';
+  return groups.length ? mineHtml + start : hero + start;
 }
 
 // ---------- orders ----------
@@ -710,14 +654,17 @@ function tracker(o) {
   const ghee = isGheeOnly(o), steps = ghee ? STEPS_GHEE : STEPS_PANEER;
   const i = ghee ? [0, 0, 1, 2, 3][IDX[o.status] ?? 0] : IDX[o.status] ?? 0;
   const times = ghee ? [o.created_at, o.made_at, o.out_at, o.delivered_at] : [o.created_at, o.sourced_at, o.made_at, o.out_at, o.delivered_at];
-  return `<div class="track">${steps.map((l, k) => `<div class="${k <= i ? 'done' : ''}" style="font-size:10px;line-height:1.2"><i></i>${l}<br><span style="font-weight:400">${k <= i ? TS(times[k]) : ''}</span></div>`).join('')}</div>`;
+  return `<ol class="track" aria-label="Order progress">${steps.map((label, k) => {
+    const time = k <= i && times[k] ? TS(times[k]) : '';
+    return `<li class="${k <= i ? 'done' : ''}" ${k === i ? 'aria-current="step"' : ''}><span>${label}${time ? `<small>${time}</small>` : ''}</span></li>`;
+  }).join('')}</ol>`;
 }
 function orderCard(o) {
   const i = IDX[o.status] ?? 0, ghee = isGheeOnly(o);
   const label = o.status === 'cancelled' ? '' : ghee ? ['Confirmed', 'Confirmed', 'Packed', 'Out for delivery', 'Delivered'][i] : ['Confirmed', 'Milk sourced', 'Freshly made', 'Out for delivery', 'Delivered'][i];
   const refund = o.status === 'cancelled' && o.pay_method !== 'cod';
   const cancelInfo = o.can_cancel ? `<div class="pill-note" style="margin:2px 0 8px">You can cancel until ${T(o.cutoff)}.</div><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel order</button>`
-    : (['placed', 'sourced', 'made', 'out'].includes(o.status) ? `<div class="pill-note" style="margin:2px 0">${o.sub_id ? 'Repeat orders can be skipped from Subscribe until the cutoff.' : 'Cancellation is closed because preparation has started. Message us if something is wrong.'}</div>` : '');
+    : (['placed', 'sourced', 'made', 'out'].includes(o.status) ? `<div class="pill-note" style="margin:2px 0">${o.sub_id ? 'Repeat orders can be skipped from Every Week until the cutoff.' : 'Cancellation is closed because preparation has started. Message us if something is wrong.'}</div>` : '');
   return `<section class="card"><div class="pb"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>Order #${o.id}</b>
     ${o.status === 'cancelled' ? '<span class="badge r">Cancelled</span>' : `<span class="badge ${i === 4 ? '' : 'o'}">${label}</span>`}</div>
     <div class="muted" style="margin-top:2px">Delivery ${D(o.date)}</div>
@@ -751,14 +698,14 @@ function orderDetailSheet() {
   const o = S.orders.find(x => x.id === S.detail); if (!o) return '';
   const sum = o.total + (o.discount || 0), ghee = isGheeOnly(o), steps = ghee ? STEPS_GHEE : STEPS_PANEER;
   const times = ghee ? [o.created_at, o.made_at, o.out_at, o.delivered_at] : [o.created_at, o.sourced_at, o.made_at, o.out_at, o.delivered_at];
-  return `<div class="sheet-bg" data-a="closedetail"><div class="sheet"><h2>Order #${o.id}</h2>
+  return `<h2 id="sheet-title" tabindex="-1">Order #${o.id}</h2>
     <div class="kv"><span class="muted">Delivery date</span><b>${DL(o.date)}</b></div>
     <div class="kv"><span class="muted">Status</span><b>${o.status === 'cancelled' ? 'Cancelled' : steps[ghee ? [0, 0, 1, 2, 3][IDX[o.status]] : IDX[o.status]]}</b></div>
     <div class="kv"><span class="muted">Payment</span><b>${payText(o)}</b></div>
     <div class="kv"><span class="muted">Deliver to</span><b style="text-align:right">${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}</b></div>
     <div class="sec">Items</div>
     ${(o.detail || []).map(l => `<div class="kv"><span>${l.qty} × ${esc(l.name)} ${esc(l.label)}</span><span>${inr(l.price * l.qty)}</span></div>`).join('')}
-    ${o.discount ? `<div class="kv" style="color:var(--nv-green-700)"><span>Subscription saving</span><span>−${inr(o.discount)}</span></div>` : ''}
+    ${o.discount ? `<div class="kv" style="color:var(--nv-green-700)"><span>Weekly saving</span><span>−${inr(o.discount)}</span></div>` : ''}
     <div class="kv"><span>Delivery fee</span><span>Free</span></div>
     <div class="kv" style="font-weight:700;border-top:1px solid var(--nv-border)"><span>Total</span><span>${inr(o.total)}</span></div>
     ${o.status === 'cancelled' ? '' : `<div class="sec">Progress</div>${steps.map((l, k) => { const t = times[k]; return `<div class="kv"><span style="${t ? '' : 'color:var(--nv-text-faint)'}">${t ? '✓ ' : '○ '}${l}</span><span class="muted">${t ? TS(t) : ''}</span></div>`; }).join('')}`}
@@ -766,25 +713,25 @@ function orderDetailSheet() {
       ${o.status !== 'cancelled' ? `<button class="btn ghost sm" data-a="invoice" data-o="${o.id}">Invoice</button>` : ''}
       ${o.status === 'delivered' ? `<button class="btn sm" data-a="reorder" data-o="${o.id}">Order again</button>` : ''}
       <a class="btn ghost sm" style="text-decoration:none" href="${waLink(`Hi Navera, I need help with order #${o.id} (delivery ${D(o.date)}).`)}" target="_blank" rel="noopener">Help with this order</a></div>
-    <button class="btn full ghost" style="margin-top:12px" data-a="closedetail">Close</button></div></div>`;
+    <button class="btn full ghost" style="margin-top:12px" data-a="closedetail">Close</button>`;
 }
 function invoiceSheet() {
   const o = S.orders.find(x => x.id === S.invoice); if (!o) return '';
   const sum = o.total + (o.discount || 0), fssai = (S.trust.certs[0] || '').replace(/^FSSAI\s*/i, '');
-  return `<div class="sheet-bg" data-a="closeinvoice"><div class="sheet invoice"><h2>Navera Fresh</h2>
+  return `<div class="invoice"><h2 id="sheet-title" tabindex="-1">Invoice for order #${o.id}</h2>
     <div class="muted">${fssai ? 'FSSAI Lic. No. ' + esc(fssai) : ''}</div>
-    <div class="kv" style="margin-top:10px"><span><b>Invoice for order #${o.id}</b></span><span>${TS(o.created_at)}</span></div>
+    <div class="kv" style="margin-top:10px"><span><b>Navera Fresh</b></span><span>${TS(o.created_at)}</span></div>
     <div class="kv"><span class="muted">Customer</span><span>${esc(S.me.name)} · +91 ${esc(S.me.phone)}</span></div>
     <div class="kv"><span class="muted">Deliver to</span><span>${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}</span></div>
     <div class="kv"><span class="muted">Delivery date</span><span>${DL(o.date)}</span></div>
     <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody>
       ${(o.detail || []).map(l => `<tr><td>${esc(l.name)} ${esc(l.label)}<br><span class="muted">${inr(l.price)} each</span></td><td>${l.qty}</td><td>${inr(l.price * l.qty)}</td></tr>`).join('')}</tbody></table>
     <div class="kv"><span>Subtotal</span><span>${inr(sum)}</span></div>
-    ${o.discount ? `<div class="kv"><span>Subscription saving</span><span>−${inr(o.discount)}</span></div>` : ''}
+    ${o.discount ? `<div class="kv"><span>Weekly saving</span><span>−${inr(o.discount)}</span></div>` : ''}
     <div class="kv"><span>Delivery fee</span><span>Free</span></div>
     <div class="kv" style="font-weight:700;border-top:1px solid var(--nv-border)"><span>Total</span><span>${inr(o.total)}</span></div>
     <div class="kv"><span class="muted">Payment</span><span>${payText(o)}</span></div>
-    <div class="row noprint" style="margin-top:14px"><button class="btn sm" onclick="window.print()">Print / Save as PDF</button><button class="btn ghost sm" data-a="closeinvoice">Close</button></div></div></div>`;
+    <div class="row noprint" style="margin-top:14px"><button class="btn sm" onclick="window.print()">Print / Save as PDF</button><button class="btn ghost sm" data-a="closeinvoice">Close</button></div></div>`;
 }
 
 // ---------- wallet ----------
@@ -793,13 +740,15 @@ function walletView() {
   const badge = k => k === 'promo' ? '<span class="badge o">Promotional credit</span>' : k === 'refund' ? '<span class="badge">Refund</span>' : k === 'added' ? '<span class="badge">Money added</span>' : '';
   return `<div style="height:14px"></div><section class="card"><div class="pb"><div class="muted">Wallet balance</div><div class="bal">${inr(S.wallet.balance)}</div>
     ${promo ? `<div class="pill-note" style="margin-bottom:6px">Includes referral and welcome credits you received: ${inr(promo)} in total. These are promotional, not money you added.</div>` : ''}
-    <p class="muted">The wallet is optional. You can always pay for an order directly with UPI or on delivery.</p>
-    ${low ? `<div class="err">Your next repeat delivery needs ${inr(need)}. Add money so it is paid automatically.</div>` : ''}
-    <div class="sec">Add money</div>
-    ${pm === 'off' ? '<p class="muted">Online payment is not switched on yet. Message us on WhatsApp to add money.</p>' : `
+    <p class="muted">You can use your wallet balance or pay on delivery.</p>
+    ${low ? `<div class="err" role="alert">Your next repeat delivery needs ${inr(need)}. Add money so it is paid automatically.</div>` : ''}
+    <div class="sec">${S.cat.preview_credit ? 'Add test credit' : 'Add money'}</div>
+    ${S.cat.preview_credit ? '<p class="muted">Preview credit is simulated and resets when the preview closes.</p>' : ''}
+    ${pm === 'off' && !S.cat.preview_credit ? '<p class="muted">Online payment is not switched on yet. Message us on WhatsApp to add money.</p>' : `
      <div class="row">${[200, 500, 1000, 2000].map(n => `<button class="chip" data-a="addmoney" data-n="${n}">+ ${inr(n)}</button>`).join('')}</div>
     <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="amt" inputmode="numeric" placeholder="Other amount" style="margin:0"><button class="btn" data-a="addmoney" style="white-space:nowrap">Add</button></div>
-    <div class="err" id="err"></div>`}</div></section>
+    <div class="err" id="err" role="alert"></div>`}
+    ${S.returnToCheckout && cartCount() ? '<button class="btn full" data-a="backtocheckout">Return to checkout</button>' : ''}</div></section>
   <section class="card"><div class="pb"><h3>Transaction History</h3>${S.wallet.tx.map(t => {
     const link = t.order_id && S.orders.some(o => o.id === t.order_id);
     const ref = t.kind === 'refund' ? `Credited to wallet · Ref. order #${t.order_id}` : t.kind === 'order' ? `Order payment · Ref. order #${t.order_id}` : '';
@@ -842,22 +791,17 @@ function farmView() {
 
     ${showReviews ? `<section class="card"><div class="pb">
       <h3>★ ${t.avg} · ${t.count} reviews</h3>
-      ${t.reviews.map(r => `<div class="quote"><b>${esc(r.name)}</b> <span style="color:var(--nv-gold-500)">${'★'.repeat(r.rating)}</span>${r.text ? `<div style="margin-top:4px;font-size:14px">${esc(r.text)}</div>` : ''}</div>`).join('')}
+      ${t.reviews.map(r => `<div class="quote"><b>${esc(r.name)}</b> <span class="sr-only">${r.rating} out of 5 stars</span><span aria-hidden="true" style="color:var(--nv-gold-500)">${'★'.repeat(r.rating)}</span>${r.text ? `<div style="margin-top:4px;font-size:14px">${esc(r.text)}</div>` : ''}</div>`).join('')}
     </div></section>` : ''}
   </div>`;
 }
 
 function fssaiView() {
-  const certs = S.trust.certs && S.trust.certs.length ? S.trust.certs : ['Lic. No. 22426358000260'];
+  const certs = S.trust.certs || [];
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
     <div class="empty-icon">${ICO['shield-check'](26)}</div>
     <h3 style="text-align:center">FSSAI licensed</h3>
     ${certs.map(c => `<p style="text-align:center;font-size:18px;font-weight:700;color:var(--nv-green-700);margin:6px 0">${esc(String(c).replace(/^FSSAI\s*/i, ''))}</p>`).join('')}
-    <div class="sec" style="margin-top:16px">Food safety at Navera Fresh</div>
-    <div class="kv"><span>Paneer</span><span style="text-align:right">Made to order. Best within 7 days, store at 2–4°C.</span></div>
-    <div class="kv"><span>Ghee</span><span style="text-align:right">Best within 6 months, store in a cool, dry place.</span></div>
-    <div class="kv"><span>Ingredients</span><span style="text-align:right">Paneer: cow milk and lemon. Ghee: pure cow milk fat.</span></div>
-    <div class="kv"><span>Added</span><span style="text-align:right">No preservatives, starch or artificial ingredients.</span></div>
     <p style="margin-top:12px"><a href="#" data-a="goto" data-t="account" data-s="farm">How your paneer is made ›</a></p>
   </div></section></div>`;
 }
@@ -867,10 +811,10 @@ function termsView() {
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
     <h3>How ordering works</h3>
     <div class="sec">Made to order</div><p class="muted">Paneer is prepared only after your order is confirmed and delivered fresh on your chosen day.</p>
-    <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day (6:00 PM the day before delivery). After that, preparation has started.</p>
+    <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day. After that, preparation has started.</p>
     <div class="sec">Cancellation and refunds</div><p class="muted">You can cancel an upcoming order before the cutoff. If you had already paid, the amount is credited to your Navera Wallet and shown in Transaction History.</p>
-    <div class="sec">Payments</div><p class="muted">Pay by UPI or online, pay on delivery, or use the optional Navera Wallet. You never need to add money to the wallet to place an order.</p>
-    <div class="sec">Subscriptions</div><p class="muted">${pct ? `Subscribers save ${pct}% on every delivery. ` : ''}You can skip, pause or cancel any time before the cutoff. A delivery that is already being prepared will still arrive.</p>
+    <div class="sec">Payments</div><p class="muted">${S.cat.pilot ? 'Pay on delivery or use your wallet balance.' : 'Choose a payment method at checkout.'}</p>
+    <div class="sec">Weekly deliveries</div><p class="muted">${pct ? `Weekly orders save ${pct}% on every delivery. ` : ''}You can skip, pause or cancel before the cutoff. A delivery that is already being prepared will still arrive.</p>
     <p class="muted" style="margin-top:14px">For our full terms of use and privacy policy, please <a href="${waLink('Hi Navera, please share your terms and privacy policy.')}" target="_blank" rel="noopener">message us</a>.</p>
   </div></section></div>`;
 }
@@ -878,11 +822,10 @@ function termsView() {
 function notifView() {
   const n = S.me.notif || {};
   const row = (k, t, h, on, locked) => `<div class="line" style="border-top:1px solid var(--nv-border)"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div></div>
-    <label class="switch"><input type="checkbox" ${on ? 'checked' : ''} ${locked ? 'disabled' : `data-a="notif" data-k="${k}"`}><span></span></label></div>`;
+    ${locked ? '<span class="muted">Always on</span>' : `<label class="switch"><input aria-label="${t}" type="checkbox" ${on ? 'checked' : ''} data-a="notif" data-k="${k}"><span></span></label>`}</div>`;
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
-    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered. Always on so you never miss your order.', true, true)}
-    ${row('sub_reminders', 'Subscription reminders', 'A reminder before each repeat order is processed, so you can change or skip it.', n.sub_reminders !== false)}
-    ${row('offers', 'News and offers', 'Occasional updates from Navera Fresh.', n.offers !== false)}
+    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered. Updates about your order.', true, true)}
+    ${row('sub_reminders', 'Weekly delivery reminders', 'A reminder before each repeat order is processed, so you can change or skip it.', n.sub_reminders !== false)}
   </div></section></div>`;
 }
 
@@ -898,7 +841,7 @@ function addressesView() {
 
 // ---------- account ----------
 function accountView() {
-  const initial = (S.me.name || 'U').trim().charAt(0).toUpperCase(), bonus = S.cat?.referral_bonus || 50;
+  const initial = (S.me.name || 'U').trim().charAt(0).toUpperCase();
   const row = (ic, t, h, attrs) => `<button class="mrow" ${attrs}><span class="icon-circle">${ic}</span><span class="mtxt"><span class="mtitle">${t}</span><span class="mhelp">${h}</span></span><span class="chev">${ICO['chevron-right'](20)}</span></button>`;
   const go_ = s => `data-a="goto" data-t="account" data-s="${s}"`;
   return `<div class="ahead">
@@ -910,8 +853,7 @@ function accountView() {
   <div class="menu" style="margin-top:8px">
     ${row(ICO['map-pin'](20), 'Saved addresses', S.me.community_id ? `${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}` : 'Add your delivery address', go_('addresses'))}
     ${row(ICO.wallet(20), 'Wallet', `Balance ${inr(S.me.balance)}`, go_('wallet'))}
-    ${row(ICO.repeat(20), 'My subscriptions', 'Pause, skip or change your repeat orders', 'data-a="tab" data-t="subs"')}
-    ${row(ICO.gift(20), 'Refer &amp; earn', `Get ${inr(bonus)} for every friend`, go_('refer'))}
+    ${row(ICO.repeat(20), 'My weekly deliveries', 'Pause, skip or change your repeat orders', 'data-a="tab" data-t="subs"')}
     ${row(ICO.bell(20), 'Notification preferences', 'Order updates and reminders', go_('notifications'))}
   </div>
   <div class="sect-title">Help and information</div>
@@ -924,18 +866,13 @@ function accountView() {
   <div style="text-align:center;margin-top:24px"><button class="btn-text-danger" data-a="logout">Sign out</button></div>`;
 }
 
-const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 function profileView() {
   const m = S.me, comm = S.cat.communities.map(c => `<option value="${c.id}" ${c.id === m.community_id ? 'selected' : ''}>${esc(c.name.replace(/Villupuram/gi, 'Viluppuram'))}</option>`).join('');
-  return `<div class="field"><label>User Name *</label><input id="pname" value="${esc(m.name)}" maxlength="60"></div>
-  <div class="field"><label>Email Id</label><input id="pemail" type="email" inputmode="email" value="${esc(m.email)}" placeholder="you@example.com" maxlength="80"></div>
-  <div class="field"><label>Gender (optional)</label><div class="radios">${[['female', 'Female'], ['male', 'Male'], ['other', 'Other']].map(([v, l]) => `<label><input type="radio" name="pgender" value="${v}" ${m.gender === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
-  <div class="field"><label>Date of birth (optional)</label><input id="pdob" type="date" min="1900-01-01" max="${todayIST()}" value="${esc(m.dob)}"></div>
-  <div class="field"><label>No. of family members (optional)</label><div style="margin-top:6px"><span class="step"><button data-a="fam" data-d="-1" aria-label="Fewer">−</button><span id="famn">${S.fam}</span><button data-a="fam" data-d="1" aria-label="More">+</button></span></div></div>
-  <div class="field"><label>Apartment / Community Name</label><select id="pcomm"><option value="">Choose your community</option>${comm}</select>
+  return `<div class="field"><label for="pname">Name</label><input autocomplete="name" id="pname" value="${esc(m.name)}" maxlength="60"></div>
+  <div class="field"><label for="pcomm">Apartment / community</label><select id="pcomm"><option value="">Choose your community</option>${comm}</select>
     <p class="muted">Not listed? <a href="${waLink("Hi Navera, my community isn't on the list. Do you deliver to us?")}" target="_blank" rel="noopener">WhatsApp us</a></p></div>
-  <div class="field"><label>Flat Number</label><input id="pflat" value="${esc(m.flat || '')}" placeholder="e.g. B-204" maxlength="30"></div>
-  <div class="field"><button id="upd" class="btn full" style="margin-top:8px" data-a="saveprofile" ${S.dirty ? '' : 'disabled'}>Update</button><div class="err" id="err"></div></div>`;
+  <div class="field"><label for="pflat">Flat number</label><input id="pflat" value="${esc(m.flat || '')}" placeholder="e.g. B-204" maxlength="30"></div>
+  <div class="field"><button id="upd" class="btn full" style="margin-top:8px" data-a="saveprofile" ${S.dirty ? '' : 'disabled'}>Update</button><div class="err" id="err" role="alert"></div></div>`;
 }
 
 // 3.3 Contact Us
@@ -973,11 +910,59 @@ function referView() {
 
 function reviewSheet() {
   const r = S.review;
-  return `<div class="sheet-bg" data-a="closereview"><div class="sheet"><h2>Rate order #${r.order_id}</h2>
-  <div class="stars">${[1, 2, 3, 4, 5].map(n => `<button class="${r.rating >= n ? 'on' : ''}" data-a="star" data-n="${n}">★</button>`).join('')}</div>
-  <textarea id="rtext" rows="3" placeholder="How was it? (optional)">${esc(r.text)}</textarea>
-  <button class="btn full" data-a="sendreview" ${r.rating ? '' : 'disabled'}>Submit review</button><div class="err" id="err"></div></div></div>`;
+  return `<h2 id="sheet-title" tabindex="-1">Rate order #${r.order_id}</h2>
+    <fieldset class="stars"><legend>Your rating</legend><div class="star-options">
+      ${[1, 2, 3, 4, 5].map(n => `<label><input class="sr-only" type="radio" name="rating" value="${n}" aria-label="${n} ${n === 1 ? 'star' : 'stars'} out of 5" ${n === r.rating ? 'checked' : ''}><span aria-hidden="true"></span></label>`).join('')}
+    </div></fieldset>
+    <label for="rtext">Review (optional)</label><textarea id="rtext" rows="3"></textarea>
+    <div class="row"><button class="btn" data-a="sendreview" ${r.rating ? '' : 'disabled'}>Submit review</button>
+      <button class="btn ghost" data-a="closereview">Close</button></div>
+    <div class="err" id="err" role="alert"></div>`;
 }
+
+const orderSheet = document.getElementById('order-sheet');
+let sheetReturnAction = 'detail';
+function syncOrderSheet() {
+  const kind = S.review ? 'review' : S.invoice ? 'invoice' : S.detail ? 'detail' : '';
+  const id = S.review?.order_id || S.invoice || S.detail;
+  if (kind && S.me && S.tab === 'orders' && !S.sheet && !S.done && !S.loginOpen) {
+    const key = kind + '-' + id;
+    if (orderSheet.open && orderSheet.dataset.key === key) return;
+    const content = {review: reviewSheet, invoice: invoiceSheet, detail: orderDetailSheet}[kind]();
+    if (content) {
+      orderSheet.innerHTML = content;
+      orderSheet.dataset.key = key;
+      orderSheet.dataset.order = id;
+      orderSheet.dataset.close = 'close' + kind;
+      if (!orderSheet.open) orderSheet.showModal();
+      orderSheet.scrollTop = 0;
+      document.getElementById('sheet-title').focus();
+      return;
+    }
+  }
+  if (!orderSheet.open) return;
+  orderSheet.close();
+  orderSheet.replaceChildren();
+  const order = orderSheet.dataset.order;
+  const opener = document.querySelector(`[data-a="${sheetReturnAction}"][data-o="${order}"]`) ||
+    document.querySelector(`[data-a="detail"][data-o="${order}"]`);
+  opener?.focus();
+}
+
+orderSheet.addEventListener('cancel', event => {
+  event.preventDefault();
+  act[orderSheet.dataset.close]();
+});
+orderSheet.addEventListener('click', event => {
+  if (event.target !== orderSheet) return;
+  const r = orderSheet.getBoundingClientRect();
+  if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) act[orderSheet.dataset.close]();
+});
+orderSheet.addEventListener('change', event => {
+  if (event.target.name !== 'rating') return;
+  S.review.rating = Number(event.target.value);
+  orderSheet.querySelector('[data-a="sendreview"]').disabled = false;
+});
 
 function fab(bottom) {
   return `<a class="fab-whatsapp" data-bottom="${bottom}" style="bottom:${bottom}px" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_SVG}</a>`;
@@ -985,26 +970,30 @@ function fab(bottom) {
 const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView], wallet: ['Wallet', walletView],
   addresses: ['Saved addresses', addressesView], notifications: ['Notification preferences', notifView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
 function render() {
+  renderPage();
+  syncOrderSheet();
+}
+function renderPage() {
   const app = document.getElementById('app');
   if (!S.cat) return;
-  if (S.loginOpen) { app.innerHTML = loginView() + fab(24); return; }
+  if (S.loginOpen) { app.innerHTML = loginView(); updateResend(); return; }
   if (S.token && !S.me) return; // still signing in
   const guest = !S.me, n = cartCount();
   if (S.sheet && !n) S.sheet = false;
   if (S.done) { app.innerHTML = donePage() + fab(172); return; }
-  if (S.sheet) { app.innerHTML = checkoutPage() + fab(104); return; }
+  if (S.sheet) { app.innerHTML = checkoutPage(); return; }
   if (S.prodInfo) { app.innerHTML = productDetailPage() + fab(24); return; }
   if (!guest && S.tab === 'account' && SUBPAGES[S.sub]) {
     const [title, view] = SUBPAGES[S.sub];
-    app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${title}</h1>${cartBtn()}</div>${view()}<div style="height:88px"></div>${fab(24)}`;
+    app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${title}</h1></div>${view()}<div style="height:88px"></div>`;
     return;
   }
   const body = { shop: shopView, subs: subsView, orders: ordersView, account: accountView }[S.tab]();
   app.innerHTML = `<header>${wordmark()}${cartBtn()}</header>
   ${body}
-  ${n && S.tab === 'shop' ? `<div class="bar" data-a="open"><span>${n} item${n > 1 ? 's' : ''} · ${inr(cartTotal())}</span><b>View cart ›</b></div>` : ''}
-  <nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['subs', 'repeat', 'Subscribe'], ['orders', 'package', 'Orders'], ['account', 'user', 'Account']].map(([t, ic, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>
-  ${S.review ? reviewSheet() : ''}${S.detail ? orderDetailSheet() : ''}${S.invoice ? invoiceSheet() : ''}${fab(n && S.tab === 'shop' ? 152 : 92)}`;
+  ${n && S.tab === 'shop' ? `<button type="button" class="bar" data-a="open"><span>${n} item${n > 1 ? 's' : ''} · ${inr(cartTotal())}</span><b>View cart ›</b></button>` : ''}
+  <nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['subs', 'repeat', 'Every Week'], ['orders', 'package', 'Orders'], ['account', 'user', 'Account']].map(([t, ic, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>
+  ${fab(n && S.tab === 'shop' ? 152 : 92)}`;
 }
 
 // ---------- actions ----------
@@ -1019,22 +1008,113 @@ function openCheckout() {
   if (!cartCount()) return toast('Your cart is empty');
   S.sheet = true; history.pushState({ co: 1 }, ''); render(); scrollTo(0, 0);
 }
+let resendAfter = 0;
+function updateResend() {
+  clearTimeout(updateResend.timer);
+  const button = document.getElementById('resend');
+  if (!button) return;
+  const seconds = Math.ceil((resendAfter - performance.now()) / 1000);
+  button.disabled = seconds > 0;
+  button.textContent = seconds > 0 ? `Resend in ${seconds}s` : 'Resend code';
+  if (seconds > 0) updateResend.timer = setTimeout(updateResend, 500);
+}
+let smsController;
+function stopSmsAutofill() {
+  smsController?.abort();
+  smsController = undefined;
+}
+
+let productTrigger = 'button';
 const act = {
-  async otp() { try { S.phone = val('phone'); const r = await api('/otp', 'POST', { phone: S.phone }); S.devCode = r.dev_code || ''; S.step = 2; render(); } catch (e) { fail(e); } },
-  back() { S.step = 1; render(); },
+  async otp() {
+    const phoneField = document.getElementById('phone');
+    const phone = phoneField ? phoneField.value.trim() : S.phone;
+    const button = phoneField ? document.querySelector('[data-a="otp"]') : document.getElementById('resend');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    stopSmsAutofill();
+    const controller = new AbortController();
+    smsController = controller;
+    const autofill = S.cat.sms_autofill && window.isSecureContext && 'OTPCredential' in window
+      ? navigator.credentials.get({ otp: { transport: ['sms'] }, signal: controller.signal }).catch(() => null)
+      : null;
+    try {
+      const r = await api('/otp', 'POST', { phone });
+      if (controller.signal.aborted) return;
+      S.phone = r.phone;
+      S.devCode = r.dev_code || '';
+      resendAfter = performance.now() + r.resend_seconds * 1000;
+      S.step = 2;
+      render();
+      const field = document.getElementById('code');
+      field.focus();
+      const credential = await autofill;
+      if (credential && !controller.signal.aborted && field.isConnected && !field.value) field.value = credential.code;
+    } catch (e) {
+      if (!controller.signal.aborted) { stopSmsAutofill(); fail(e); }
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+  },
+  resend() { if (performance.now() >= resendAfter) return act.otp(); },
+  back() { stopSmsAutofill(); S.step = 1; render(); },
   async login() {
-    try { const r = await api('/login', 'POST', { phone: S.phone, code: val('code'), name: val('name'), ref: val('ref') }); S.token = r.token; localStorage.nv_token = r.token; S.loginOpen = false; S.loginMsg = ''; S.step = 1; await load(); }
-    catch (e) { fail(e); }
+    const button = document.querySelector('[data-a="login"]');
+    if (!button || button.disabled) return;
+    const nameField = document.getElementById('signup-name');
+    const code = val('code');
+    if (!/^\d{6}$/.test(code)) return fail(new Error('Enter the six-digit code.'));
+    button.disabled = true;
+    try {
+      const body = { phone: S.phone, code };
+      if (!nameField.hidden) body.name = val('name');
+      const r = await api('/login', 'POST', body);
+      if (!button.isConnected) return;
+      if (r.needs_name) {
+        nameField.hidden = false;
+        document.getElementById('err').textContent = '';
+        document.getElementById('name').focus();
+        return;
+      }
+      stopSmsAutofill();
+      S.token = r.token; localStorage.nv_token = r.token;
+      S.loginOpen = false; S.loginMsg = ''; S.step = 1; await load();
+    } catch (e) { if (button.isConnected || !S.loginOpen) fail(e); }
+    finally { if (button.isConnected) button.disabled = false; }
   },
   signin() { S.loginOpen = true; S.loginMsg = ''; S.step = 1; render(); },
-  browse() { S.loginOpen = false; S.loginMsg = ''; S.step = 1; render(); },
+  browse() { stopSmsAutofill(); S.loginOpen = false; S.loginMsg = ''; S.step = 1; render(); },
   async tab(d) {
     if (!S.me && !['shop', 'subs'].includes(d.t)) { S.loginOpen = true; S.step = 1; S.loginMsg = d.t === 'orders' ? 'Sign in to see your orders.' : 'Sign in to open your account.'; return render(); }
     go(d.t); if (S.me) await refresh().then(render).catch(() => {});
   },
-  goto(d) { go(d.t, d.s || null); },
+  goto(d) { S.returnToCheckout = S.sheet && ['profile', 'wallet'].includes(d.s); go(d.t, d.s || null); },
   back2() { if (history.state?.sub) history.back(); else { S.sub = null; render(); } },
-  qty(d) { S.cart[d.id] = Math.max(0, Math.min(50, (S.cart[d.id] || 0) + +d.d)); saveCart(); if (S.sheet && !cartCount()) { S.sheet = false; toast('Your cart is empty'); } render(); },
+  product(d, button) {
+    productTrigger = button.tagName.toLowerCase();
+    S.prodInfo = d.kind;
+    render(); scrollTo(0, 0);
+    document.getElementById('product-title').focus();
+  },
+  closeproduct() {
+    const kind = S.prodInfo;
+    S.prodInfo = null; render();
+    document.querySelector(`${productTrigger}[data-kind="${CSS.escape(kind)}"]`)?.focus();
+  },
+  qty(d) {
+    const v = variant(d.id);
+    S.cart[d.id] = Math.max(0, Math.min(50, (S.cart[d.id] || 0) + Number(d.d)));
+    saveCart();
+    const emptyCheckout = S.sheet && !cartCount();
+    if (emptyCheckout) S.sheet = false;
+    render();
+    const selector = `[data-a="qty"][data-id="${d.id}"]`;
+    const next = document.querySelector(selector + `[data-d="${d.d}"]`) ||
+      document.querySelector(selector) || document.querySelector('[data-a="qty"]');
+    next?.focus({preventScroll: true});
+    if (emptyCheckout) toast('Your cart is empty');
+    else document.getElementById('cart-status').textContent = `${v.pname} ${v.label}, quantity ${S.cart[d.id]}.`;
+  },
   open() { openCheckout(); },
   closeco() { if (history.state?.co) history.back(); else { S.sheet = false; render(); } },
   close() { S.sheet = false; render(); },
@@ -1081,7 +1161,7 @@ const act = {
 
   donecl() { S.done = null; go('shop'); },
   async donego(d) { S.done = null; go(d.t); await refresh().then(render).catch(() => {}); },
-  startsub() { S.co.mode = 'repeat'; S.co.every = S.subFreq || 1; if (S.co.pay === 'upi') S.co.pay = 'cod'; openCheckout(); },
+  startsub() { S.co.mode = 'repeat'; S.co.every = 1; if (S.co.pay === 'upi') S.co.pay = 'cod'; openCheckout(); },
   reorder(d) {
     const o = S.orders.find(x => x.id == d.o); S.cart = {}; S.detail = null;
     for (const l of o?.lines || []) if (variant(l.variant_id)) S.cart[l.variant_id] = l.qty;
@@ -1089,16 +1169,15 @@ const act = {
     if (!cartCount()) return toast('Those items are not available right now');
     S.co.mode = 'once'; openCheckout();
   },
-  fam(d) { S.fam = Math.max(1, Math.min(20, S.fam + +d.d)); document.getElementById('famn').textContent = S.fam; markDirty(); },
   async saveprofile() {
     try {
       const first = !S.me.community_id, comm = +document.getElementById('pcomm').value || 0;
-      const body = { name: val('pname'), email: val('pemail'), gender: document.querySelector('input[name=pgender]:checked')?.value || '', dob: val('pdob') || '', family: S.fam, flat: val('pflat') };
+      const body = { name: val('pname'), flat: val('pflat') };
       if (comm) body.community_id = comm;
-      if (first && (!comm || !body.flat)) throw new Error('Choose your community and enter your flat number');
+      if (!comm || !body.flat) throw new Error('Choose your community and enter your flat number');
       await api('/me', 'PUT', body); await refresh(); S.dirty = false;
       toast('Profile updated successfully');
-      if (first) { go('shop'); if (cartCount()) openCheckout(); } else render();
+      if (first || S.returnToCheckout) { S.returnToCheckout = false; go('shop'); if (cartCount()) openCheckout(); } else render();
     } catch (e) { fail(e); }
   },
   async copyref() {
@@ -1119,8 +1198,8 @@ const act = {
   async cancelsub(d) {
     const g = S.subs.filter(s => ids(d).includes(s.id));
     const locked = g.flatMap(s => s.upcoming.filter(u => u.locked && !u.skipped && !u.paused)).map(u => u.date).sort()[0];
-    if (!confirm(locked ? `Cancel this subscription? Your delivery on ${D(locked)} is already being prepared and will still arrive. Deliveries after that will stop.` : 'Cancel this subscription? All upcoming deliveries will stop.')) return;
-    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); await refresh(); render(); toast('Subscription cancelled'); } catch (e) { toast(e.message); }
+    if (!confirm(locked ? `Cancel this repeat plan? Your delivery on ${D(locked)} is already being prepared and will still arrive. Deliveries after that will stop.` : 'Cancel this repeat plan? All upcoming deliveries will stop.')) return;
+    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); await refresh(); render(); toast('Repeat plan cancelled'); } catch (e) { toast(e.message); }
   },
   async subqty(d) {
     const s = S.subs.find(x => x.id == d.s);
@@ -1141,9 +1220,14 @@ const act = {
     const cur = S.me.notif?.[d.k] !== false;
     try { S.me = await api('/me/notifications', 'PUT', { [d.k]: !cur }); render(); } catch (e) { toast(e.message); }
   },
+  backtocheckout() { S.returnToCheckout = false; go('shop'); openCheckout(); },
   async addmoney(d) {
     try {
       const a = +(d.n || val('amt'));
+      if (S.cat.preview_credit) {
+        await api('/wallet/topup', 'POST', { amount: a });
+        await refresh(); render(); return toast('Test credit added');
+      }
       const r = await api('/pay/create', 'POST', { amount: a });
       if (r.test) { await api('/wallet/topup', 'POST', { amount: a }); await refresh(); render(); return toast('Added ' + inr(a) + ' to your wallet'); }
       await loadRazorpay();
@@ -1152,19 +1236,18 @@ const act = {
         handler: async resp => { try { await api('/pay/verify', 'POST', resp); await refresh(); render(); toast('Money added to your wallet'); } catch (e) { toast('Payment received. Your wallet will update shortly.'); } } }).open();
     } catch (e) { fail(e); }
   },
-  rate(d) { S.review = { order_id: +d.o, rating: 0, text: '' }; S.detail = null; render(); },
-  star(d) { S.review.rating = +d.n; S.review.text = val('rtext') ?? S.review.text; render(); },
+  rate(d) { S.review = { order_id: +d.o, rating: 0 }; S.detail = null; render(); },
   closereview() { S.review = null; render(); },
   async sendreview() {
     try { await api('/reviews', 'POST', { order_id: S.review.order_id, rating: S.review.rating, text: val('rtext') }); S.review = null; S.trust = await api('/trust'); await refresh(); render(); toast('Thank you for your review'); }
     catch (e) { fail(e); }
   },
-  logout,
+  async logout() { try { await api('/logout', 'POST'); clearSession(); } catch (e) { toast(e.message); } },
 };
 // The WhatsApp button never sits on a control: when it comes to rest over a button, link or field it
 // slides to the other side or a little higher, so checkout buttons and quantity steppers always stay tappable.
 function placeFab() {
-  const f = document.querySelector('.fab-whatsapp'); if (!f || document.querySelector('.sheet-bg')) return;
+  const f = document.querySelector('.fab-whatsapp'); if (!f || orderSheet.open) return;
   const base = +f.dataset.bottom || 92, W = innerWidth, H = innerHeight, appW = Math.min(480, W), x0 = (W - appW) / 2;
   const hit = (cx, cy) => [[0, 0], [-19, 0], [19, 0], [0, -19], [0, 19]].some(([dx, dy]) => document.elementsFromPoint(cx + dx, cy + dy)
     .some(el => !f.contains(el) && el.matches('button,a,input,select,textarea,label,[data-a],.mrow,.chip,.step,.qty')));
@@ -1187,11 +1270,11 @@ document.addEventListener('input', e => { if (S.sub === 'profile' && e.target.cl
 document.addEventListener('change', e => { if (S.sub === 'profile' && e.target.closest('.field')) markDirty(); });
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
-  if (['close', 'closereview', 'closedetail', 'closeinvoice'].includes(el.dataset.a) && e.target !== el) return;
-  e.preventDefault(); act[el.dataset.a]?.(el.dataset);
+  if (!orderSheet.open && ['detail', 'invoice', 'rate', 'openorder'].includes(el.dataset.a)) sheetReturnAction = el.dataset.a;
+  e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
 });
-setInterval(() => { if (S.token && S.me && S.tab === 'orders' && !S.review) refresh().then(render).catch(() => {}); }, 30000);
-load().catch(e => { document.getElementById('app').innerHTML = `<p class="pad" style="padding-top:40px">${esc(e.message)}</p>`; });
+setInterval(() => { if (S.token && S.me && S.tab === 'orders' && !orderSheet.open) refresh().then(render).catch(() => {}); }, 30000);
+load().catch(e => { document.getElementById('app').innerHTML = `<p class="pad" role="alert" style="padding-top:40px">${esc(e.message)}</p>`; });
 </script>
 </body>
 </html>

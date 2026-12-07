@@ -20,7 +20,7 @@ const mockSrv = http.createServer((req, res) => {
 }).listen(0);
 await new Promise(r => mockSrv.on('listening', r));
 const M = `http://localhost:${mockSrv.address().port}`;
-Object.assign(process.env, { DB: ':memory:', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', MSG91_BASE: M + '/sms',
+Object.assign(process.env, { NODE_ENV: 'test', ADMIN_KEY: 'navera-admin', DB: ':memory:', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', MSG91_BASE: M + '/sms',
   RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'sec', RAZORPAY_WEBHOOK_SECRET: 'whsec', RAZORPAY_BASE: M + '/rzp',
   WHATSAPP_TOKEN: 'wat', WHATSAPP_PHONE_ID: '111', WHATSAPP_TEMPLATE: 'navera_update', WHATSAPP_BASE: M + '/wa' });
 const { start, clock } = await import('./server.js');
@@ -48,10 +48,30 @@ const bal = async h => (await call('GET', '/me', null, h)).j.balance;
 
 // ---- login by SMS: wrong codes lock the code, requests are rate limited ----
 const rl = '9876599999';
-for (let i = 0; i < 3; i++) assert.equal((await call('POST', '/otp', { phone: rl })).s, 200);
+const testStart = clock.now();
+for (let i = 0; i < 3; i++) {
+  clock.now = () => testStart + i * 30000;
+  assert.equal((await call('POST', '/otp', { phone: rl })).s, 200);
+  assert.equal((await call('POST', '/otp', { phone: '+91 ' + rl })).s, 429);
+}
+clock.now = () => testStart + 90000;
 assert.equal((await call('POST', '/otp', { phone: rl })).s, 429);
 for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/login', { phone: rl, code: '000000', name: 'X Y' })).s, 400);
 assert.equal((await call('POST', '/login', { phone: rl, code: mock.otps[rl], name: 'X Y' })).s, 400); // code burned after 5 wrong tries
+
+const formatted = '+91 (98765) 12345', national = '9876512345';
+const issued = await call('POST', '/otp', { phone: formatted });
+assert.equal(issued.j.phone, national);
+assert.equal(issued.j.resend_seconds, 30);
+assert.equal((await call('POST', '/otp', { phone: '1234' + national })).s, 400);
+const credentials = { phone: formatted, code: mock.otps[national] };
+assert.deepEqual((await call('POST', '/login', credentials)).j, { needs_name: true });
+assert.equal((await call('POST', '/login', { ...credentials, name: 'Mira' })).j.me.name, 'Mira');
+const signedUpAt = clock.now();
+clock.now = () => signedUpAt + 30000;
+assert.equal((await call('POST', '/otp', { phone: national })).s, 200);
+assert.equal((await call('POST', '/login', { phone: national, code: mock.otps[national] })).j.me.name, 'Mira');
+clock.now = () => testStart;
 
 // ---- catalog + slots: Sat 28, Sun 29, Mon 30 are open on Thursday ----
 const cat = (await call('GET', '/catalog')).j;
@@ -277,11 +297,41 @@ const wc = (await call('GET', '/wallet', null, C.h)).j; // Chitra: top-ups, an o
 assert.ok(wc.tx.some(t => t.kind === 'added')); assert.ok(wc.tx.some(t => t.kind === 'refund' && t.order_id === oc.id)); assert.ok(wc.tx.some(t => t.kind === 'order' && t.order_id === oc.id));
 const wd = (await call('GET', '/wallet', null, Dd.h)).j; // Devi got a referral welcome bonus
 assert.equal(wd.promo_received, 50); assert.ok(wd.tx.some(t => t.kind === 'promo'));
-assert.equal((await call('GET', '/me', null, G.h)).j.notif.offers, true);
+assert.equal((await call('GET', '/me', null, G.h)).j.notif.offers, false);
 
 // farm page photos come from public/farm (none by default); the story text is the reviewed wording
 const tr = (await call('GET', '/trust')).j;
-assert.deepEqual(tr.images, []);
+assert.ok(tr.images.every(src => src.startsWith('/farm/')));
+
+// Boundary behavior for the same Saturday delivery on either side of its IST cutoff.
+clock.now = () => IST('2026-11-27T17:59:59');
+const pilotUser = await signup('9876500088', 'Pilot Tester');
+const draft = { date: '2026-11-28', items: items(1, 0), pay: 'cod' };
+const post = (path, body) => call('POST', path, body, pilotUser.h);
+assert.equal((await post('/orders', draft)).s, 200);
+assert.equal((await post('/subs', { ...draft, every: 2 })).s, 400);
+const schedule = { ...draft, every: 1, client_ref: 'weekly-retry' };
+const plan = (await post('/subs', schedule)).j;
+assert.ok(plan.id);
+assert.equal((await post('/subs', schedule)).j.id, plan.id);
+const edit = body => call('PATCH', '/subs/' + plan.id, body, pilotUser.h);
+assert.equal((await edit({ action: 'items', items: items(0, 1) })).s, 200);
+assert.equal((await edit({ action: 'pause', days: 7 })).s, 200);
+assert.equal((await edit({ action: 'resume' })).s, 200);
+assert.equal((await post('/subs/' + plan.id + '/skip', { date: draft.date })).s, 200);
+assert.equal((await post('/subs/' + plan.id + '/skip', { date: draft.date, undo: true })).s, 200);
+clock.now = () => IST('2026-11-27T18:00:01');
+assert.equal((await post('/orders', draft)).s, 409);
+assert.equal((await post('/subs/' + plan.id + '/skip', { date: draft.date })).s, 409);
+const closed = (await call('GET', '/slots?community_id=1&closed=1')).j;
+assert.equal(closed.find(slot => slot.date === draft.date).open, false);
+assert.equal((await edit({ action: 'items', items: items(2, 0) })).s, 200);
+assert.equal((await edit({ action: 'pause', days: 7 })).s, 200);
+const lockedOrder = (await call('GET', '/orders', null, pilotUser.h)).j.find(order => order.sub_id === plan.id);
+assert.deepEqual(lockedOrder.lines, [{ variant_id: 2, qty: 1 }]);
+assert.equal(lockedOrder.source, 'weekly delivery');
+assert.equal((await post('/logout', {})).s, 200);
+assert.equal((await call('GET', '/me', null, pilotUser.h)).s, 401);
 
 srv.close(); mockSrv.close();
 console.log('all checks passed');

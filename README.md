@@ -1,19 +1,42 @@
 # Navera Fresh app
 
+## Open the customer preview in your browser
+
+[Launch the Navera customer preview on GitHub](https://codespaces.new/VinothMathaiyan/navera-app/tree/codex/customer-preview-wallet-logo)
+
+Choose **Create codespace**. The preview starts automatically. If the shop does not open, select **Ports** and click the globe beside **Navera customer preview** on port **3000**. For a returning session, resume your existing codespace from [Your codespaces](https://github.com/codespaces).
+
+Sign in with the test code shown on screen. Wallet uses simulated credit. Data resets when the preview server restarts.
+
 Ordering, repeat plans (subscribe and save), wallet with Razorpay, SMS login, WhatsApp updates,
 batch calculator, order tracking, farm/trust page, reviews, referrals and an owner dashboard,
 for paneer and ghee. No packages to install. Needs **Node 22.13 or newer**.
+
+## Try phone sign-in in the preview
+
+Use a fictional Indian mobile number such as `+91 98765 12345`. Select **Send code** and enter the six digits shown on screen. **Resend code** becomes available after 30 seconds. A new customer supplies their name after code verification. A returning customer signs in with the code alone. The preview resets its customer records whenever its server restarts, so try both flows in the same running session.
+
+The verification field supports one-time-code suggestions. On supported HTTPS browsers the live SMS flow also requests WebOTP with the customer's consent. The SMS provider template must end with a line such as `@your-app-domain.example #123456`, using the actual sign-in hostname and the issued code. The preview uses an on-screen code.
+
+## Test pack prices and accessibility in the customer preview
+
+- Open each product photo with Enter. Paneer lists 200 g for ₹165 and 500 g for ₹400. Ghee lists 250 ml for ₹350 and 500 ml for ₹680. Each size has its own quantity control.
+- Add two 500 g paneer packs. Open **View cart** with Space and check the ₹800 total. Remove one to see ₹400. Try the same controls on a phone.
+- With a screen reader on, activate the empty cart or submit an empty mobile number. Listen for the cart message or validation error.
+- To test a delivered order, sign in with **9000000001** and the code shown in the preview. Choose **Orders → Delivered**. The demo customer has one delivered ghee order each time the preview server starts.
+- Open **View details** and **Invoice**. Check that the sheet title is announced, Tab stays in the sheet, and Escape closes it and returns focus to the order. The ghee tracker has four stages.
+- Open **Rate**. Use Tab to reach the rating group and the arrow keys to select a rating. At three stars, the first three are filled and the last two are outlined. Submit the review and listen for confirmation.
 
 ## Run it (test mode, no keys needed)
 ```
 npm start          # customer app: http://localhost:3000   owner dashboard: http://localhost:3000/admin
 npm test           # full automatic check, using mock Razorpay / SMS / WhatsApp servers
 ```
-Test-mode owner key: `navera-admin`. Data is one file, `navera.db`. Back it up. To reset test data, stop the app and delete it.
+Set `ADMIN_KEY` to enable the owner dashboard. The mock suite supplies its own key. The customer preview launcher uses an in-memory database, limits access to this computer and sets `NAVERA_PILOT=1` for wallet and pay-on-delivery orders. Use Account → Wallet to add simulated credit. Online payments are disabled in the pilot. Data is one file, `navera.db`. Back it up. To reset test data, stop the app and delete it.
 
 ## How an order flows (same process as an Akshayakalpa-style subscription app)
 1. Customer signs in with an SMS code, saves address (community and flat).
-2. Picks paneer / ghee, then *Just once* or *Repeat* (weekly, 2 weeks, 4 weeks, with the repeat saving applied), picks a delivery day.
+2. Picks paneer / ghee, then *Just once* or *Repeat* (weekly, with the repeat saving applied), picks a delivery day.
 3. Pays from the **wallet** (topped up by UPI/card through Razorpay) or on delivery.
 4. Until the cutoff (6 PM the day before) the customer can skip, pause, edit or cancel. Repeat plans become real orders at the cutoff and are charged to the wallet automatically. If the wallet is short, that delivery switches to pay on delivery and the customer is told to top up.
 5. Owner dashboard **Batch** shows kg of paneer and litres of milk to prepare. One tap, *Mark whole batch as made*, messages every customer.
@@ -27,7 +50,7 @@ Test-mode owner key: `navera-admin`. Data is one file, `navera.db`. Back it up. 
 - **One checkout page**: items with quantity, buy once or repeat, only open delivery dates, saved address, payment (UPI / pay on delivery / optional wallet), price summary. Paying never needs a wallet top-up. Tapping twice or retrying a failed payment cannot create a second order.
 - **Browse before signing in**: the shop, product pages and cart work without an account; the SMS code is asked only at checkout (cart is kept).
 - **Order confirmation page** with order ID and delivery date.
-- **Subscribe**: build a plan with frequency and see regular vs subscription price. Plans with the same schedule are grouped, one consolidated delivery calendar with Skip / Undo before cutoff, pause for 1/2/4 weeks, change payment method, quantity changes show the date they start, cancel explains the impact, next payment date shown, fortnightly supported. A reminder message goes to the customer before each repeat order is processed (Owner > Setup > reminder hours, default 24).
+- **Subscribe**: build a plan with frequency and see regular vs subscription price. Plans with the same schedule are grouped, one consolidated delivery calendar with Skip / Undo before cutoff, pause for 1/2/4 weeks, change payment method, quantity changes show the date they start, cancel explains the impact, next payment date shown. A reminder message goes to the customer before each repeat order is processed (Owner > Setup > reminder hours, default 24).
 - **Orders**: Upcoming / Delivered / Cancelled, order ID, delivery date, items, payment status, total, cancellation eligibility, View details, Invoice (print or save as PDF), help for that order, Order again. Ghee-only orders use a shorter tracker without the milk-sourcing step.
 - **Wallet** (under Account): Transaction History with labels for money added, promotional credit, refunds and order payments; order rows open the order.
 - **Account**: saved addresses, wallet, subscriptions, refer & earn, notification preferences, help, our farm, FSSAI & food safety, terms & policies.
@@ -37,7 +60,7 @@ Test-mode owner key: `navera-admin`. Data is one file, `navera.db`. Back it up. 
 
 ## Account / About Us section (Task 1)
 Account tab > **Edit profile**, **Help & support**, **Refer & Earn**, plus a floating green WhatsApp icon on every screen.
-- **Edit Profile**: name, email, gender, date of birth (phone calendar), family members (+ / -), community, flat number. The Update button stays grey until something changes.
+- **Edit Profile**: name, community, flat number. The Update button stays grey until something changes.
 - **Help & support**: shows +91 63859 11104 (tap to call) and opens a direct WhatsApp chat with Navera.
 - **Refer & Earn**: unique code per customer, Tap to Copy, Share (phone share sheet) and Share on WhatsApp with a prefilled message and a link like `https://YOUR-DOMAIN/?ref=CODE`. Opening that link pre-fills the code on sign-up. The reward amount is Owner > Setup > Referral bonus (set 0 to hide the amount until the rules are final).
 - The contact number lives in one place: `WA_NUM` / `WA_SHOW` at the top of the script in `public/index.html`.
