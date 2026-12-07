@@ -62,11 +62,12 @@ a{color:var(--nv-green-700)}
 .muted{color:var(--nv-text-muted);font-size:14px}
 
 /* Header & Wordmark */
-header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--nv-bg)}
-.logo{font-family:'Lora',Georgia,serif;font-size:20px;font-weight:700;letter-spacing:-.2px;line-height:1.1}
+header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--nv-bg);border-bottom:1px solid var(--nv-border);position:sticky;top:0;z-index:3}
+.logo{font-family:'Lora',Georgia,serif;font-size:20px;font-weight:700;letter-spacing:-.2px;line-height:1.1;min-width:0;flex:1}
+.logo>div{min-width:0}
 .logo .w-navera{color:var(--nv-brown-800)}
 .logo .w-fresh{color:var(--nv-green-700)}
-.logo small{display:block;font-family:'Inter',sans-serif;font-size:12px;font-weight:500;color:var(--nv-text-muted);letter-spacing:0;margin-top:2px}
+.logo small{display:block;font-family:'Inter',sans-serif;font-size:12px;font-weight:500;color:var(--nv-text-muted);letter-spacing:0;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hchips{display:flex;gap:6px;align-items:center}
 .chip{border:1px solid var(--nv-border);background:var(--nv-card);border-radius:var(--r-pill);padding:8px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;color:var(--nv-text);display:inline-flex;align-items:center;gap:5px;transition:background .15s,border-color .15s}
 .chip.on{background:var(--nv-green-700);border-color:var(--nv-green-700);color:#fff}
@@ -131,7 +132,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 .dates{margin-top:8px}
 .dates .line{align-items:center;border-top:1px solid var(--nv-border);padding:9px 0}
 #toast{position:fixed;bottom:144px;left:50%;transform:translateX(-50%);background:var(--nv-text);color:#fff;padding:10px 16px;border-radius:var(--r-btn);font-size:13.5px;font-weight:500;z-index:9;display:none;max-width:420px;text-align:center;box-shadow:var(--shadow)}
-.login{padding:56px 20px}
+.login{padding:14px 20px 56px}
 .err{color:var(--nv-danger);font-size:13px;margin-top:6px}
 .test{background:#f7ecd0;color:#6d4c00;border-radius:var(--r-btn);padding:10px 12px;font-size:13px;margin:8px 0}
 
@@ -169,10 +170,15 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 .mrow .mhelp{font-size:13px;color:var(--nv-text-muted);display:block;margin-top:2px}
 .mrow .chev{color:var(--nv-text-faint);flex:none;display:flex;align-items:center}
 
-/* Floating WhatsApp Button */
-.fab-whatsapp{position:fixed;bottom:100px;right:max(16px,calc(50% - 224px));width:44px;height:44px;border-radius:50%;background:var(--nv-whatsapp);transition:opacity .2s;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow);z-index:4;text-decoration:none}
-.fab-whatsapp svg{width:22px;height:22px;fill:#fff}
-.fab-whatsapp.hide{opacity:0;pointer-events:none}
+/* WhatsApp help button. It lives in the top bar of every screen, next to the cart. The bar is solid and
+   sticky, so the button is always one tap away and can never sit on top of text, fields or buttons. */
+.hbtns{display:flex;align-items:center;gap:8px;flex:none}
+.wabtn{flex:none;width:44px;height:44px;border-radius:50%;background:var(--nv-whatsapp);display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.wabtn svg{width:22px;height:22px;fill:#fff}
+.page-header .hbtns{margin:0 -6px 0 auto;gap:4px}
+.page-header .hbtns .cartbtn{margin:0}
+.page-header .wabtn{background:transparent}
+.page-header .wabtn svg{width:24px;height:24px}
 
 /* Profile Form */
 .field{margin:14px 16px 0}
@@ -387,7 +393,8 @@ function wordmark() {
 
 // ---------- views ----------
 function loginView() {
-  return `<div class="login">${wordmark()}
+  return `<header>${wordmark()}${topBtns(false)}</header>
+  <div class="login">
   <h2 style="margin:28px 0 6px">${S.step === 1 ? 'Welcome' : 'Enter your code'}</h2>
   ${S.loginMsg && S.step === 1 ? `<p style="margin:0 0 8px;font-weight:600;color:var(--nv-green-700)">${esc(S.loginMsg)}</p>` : ''}
   ${S.step === 1 ? `<p class="muted">Fresh paneer and ghee at your door. Sign in with your mobile number.</p>
@@ -461,7 +468,7 @@ function checkoutPage() {
   const lowWallet = co.pay === 'wallet' && bal < pay, noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
   const opt = (k, title, sub) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" data-a="pay" data-p="${k}"><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : repeat ? 'Start subscription' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
-  return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1></div>
+  return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1>${topBtns(false)}</div>
   <div class="cwrap">
     <div class="ccard"><h3>Your order</h3>${items.map(i => {
       const v = variant(i.variant_id);
@@ -507,7 +514,8 @@ function checkoutPage() {
 
 function donePage() {
   const d = S.done;
-  return `<div style="padding:0 20px 190px;text-align:center">
+  return `<header>${wordmark()}${topBtns(false)}</header>
+  <div style="padding:0 20px 190px;text-align:center">
     <div class="done-ico">${ICO.check(36)}</div>
     <h2>${d.sub ? 'Subscription started' : 'Order confirmed'}</h2>
     <p class="muted" style="margin-top:4px">${d.sub ? 'Plan' : 'Order'} ID <b style="color:var(--nv-text)">#${d.id}</b></p>
@@ -538,7 +546,7 @@ function productDetailPage() {
       <div class="page-header">
         <button type="button" onclick="closeProdInfo()" aria-label="Back">${ICO['chevron-left'](24)}</button>
         <h1>${esc(p.name)}</h1>
-        ${cartBtn()}
+        ${topBtns(true)}
       </div>
 
       <div style="padding:16px;">
@@ -979,32 +987,34 @@ function reviewSheet() {
   <button class="btn full" data-a="sendreview" ${r.rating ? '' : 'disabled'}>Submit review</button><div class="err" id="err"></div></div></div>`;
 }
 
-function fab(bottom) {
-  return `<a class="fab-whatsapp" data-bottom="${bottom}" style="bottom:${bottom}px" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_SVG}</a>`;
+// WhatsApp help button + cart, shown together in the top bar of every screen (see .wabtn in the styles).
+function waBtn() {
+  return `<a class="wabtn" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_SVG}</a>`;
 }
+const topBtns = withCart => `<div class="hbtns">${waBtn()}${withCart ? cartBtn() : ''}</div>`;
 const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView], wallet: ['Wallet', walletView],
   addresses: ['Saved addresses', addressesView], notifications: ['Notification preferences', notifView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
 function render() {
   const app = document.getElementById('app');
   if (!S.cat) return;
-  if (S.loginOpen) { app.innerHTML = loginView() + fab(24); return; }
+  if (S.loginOpen) { app.innerHTML = loginView(); return; }
   if (S.token && !S.me) return; // still signing in
   const guest = !S.me, n = cartCount();
   if (S.sheet && !n) S.sheet = false;
-  if (S.done) { app.innerHTML = donePage() + fab(172); return; }
-  if (S.sheet) { app.innerHTML = checkoutPage() + fab(104); return; }
-  if (S.prodInfo) { app.innerHTML = productDetailPage() + fab(24); return; }
+  if (S.done) { app.innerHTML = donePage(); return; }
+  if (S.sheet) { app.innerHTML = checkoutPage(); return; }
+  if (S.prodInfo) { app.innerHTML = productDetailPage(); return; }
   if (!guest && S.tab === 'account' && SUBPAGES[S.sub]) {
     const [title, view] = SUBPAGES[S.sub];
-    app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${title}</h1>${cartBtn()}</div>${view()}<div style="height:88px"></div>${fab(24)}`;
+    app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${title}</h1>${topBtns(true)}</div>${view()}<div style="height:88px"></div>`;
     return;
   }
   const body = { shop: shopView, subs: subsView, orders: ordersView, account: accountView }[S.tab]();
-  app.innerHTML = `<header>${wordmark()}${cartBtn()}</header>
+  app.innerHTML = `<header>${wordmark()}${topBtns(true)}</header>
   ${body}
   ${n && S.tab === 'shop' ? `<div class="bar" data-a="open"><span>${n} item${n > 1 ? 's' : ''} · ${inr(cartTotal())}</span><b>View cart ›</b></div>` : ''}
   <nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['subs', 'repeat', 'Subscribe'], ['orders', 'package', 'Orders'], ['account', 'user', 'Account']].map(([t, ic, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>
-  ${S.review ? reviewSheet() : ''}${S.detail ? orderDetailSheet() : ''}${S.invoice ? invoiceSheet() : ''}${fab(n && S.tab === 'shop' ? 152 : 92)}`;
+  ${S.review ? reviewSheet() : ''}${S.detail ? orderDetailSheet() : ''}${S.invoice ? invoiceSheet() : ''}`;
 }
 
 // ---------- actions ----------
@@ -1161,27 +1171,6 @@ const act = {
   },
   logout,
 };
-// The WhatsApp button never sits on a control: when it comes to rest over a button, link or field it
-// slides to the other side or a little higher, so checkout buttons and quantity steppers always stay tappable.
-function placeFab() {
-  const f = document.querySelector('.fab-whatsapp'); if (!f || document.querySelector('.sheet-bg')) return;
-  const base = +f.dataset.bottom || 92, W = innerWidth, H = innerHeight, appW = Math.min(480, W), x0 = (W - appW) / 2;
-  const hit = (cx, cy) => [[0, 0], [-19, 0], [19, 0], [0, -19], [0, 19]].some(([dx, dy]) => document.elementsFromPoint(cx + dx, cy + dy)
-    .some(el => !f.contains(el) && el.matches('button,a,input,select,textarea,label,[data-a],.mrow,.chip,.step,.qty')));
-  for (const dy of [0, 60, 120, 180, -50]) for (const side of ['r', 'l']) {
-    const bottom = base + dy, cx = side === 'r' ? x0 + appW - 16 - 22 : x0 + 16 + 22, cy = H - bottom - 22;
-    if (cy < 90 || cy > H - 30) continue;
-    if (!hit(cx, cy) || (dy === -50 && side === 'l')) {
-      f.style.bottom = bottom + 'px';
-      if (side === 'r') { f.style.left = 'auto'; f.style.right = 'max(16px, calc(50% - 224px))'; } else { f.style.right = 'auto'; f.style.left = 'max(16px, calc(50% - 224px))'; }
-      return;
-    }
-  }
-}
-new MutationObserver(() => { clearTimeout(placeFab.t); placeFab.t = setTimeout(placeFab, 60); }).observe(document.getElementById('app'), { childList: true });
-addEventListener('resize', () => setTimeout(placeFab, 100));
-// the WhatsApp button fades while scrolling so it never sits on top of a button you are reaching for
-addEventListener('scroll', () => { const f = document.querySelector('.fab-whatsapp'); if (!f) return; f.classList.add('hide'); clearTimeout(act.fabT); act.fabT = setTimeout(() => { f.classList.remove('hide'); placeFab(); }, 700); }, { passive: true });
 function markDirty() { S.dirty = true; const b = document.getElementById('upd'); if (b) b.disabled = false; }
 document.addEventListener('input', e => { if (S.sub === 'profile' && e.target.closest('.field')) markDirty(); });
 document.addEventListener('change', e => { if (S.sub === 'profile' && e.target.closest('.field')) markDirty(); });
