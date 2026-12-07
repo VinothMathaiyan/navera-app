@@ -23,7 +23,7 @@ Test-mode owner key: `navera-admin`. Data is one file, `navera.db`. Back it up. 
 
 ## Latest round of changes (customer feedback of 2 December)
 - **Home**: products stacked one under the other with large photos, one price per pack and one quantity control; delivery banner, *Order again* and the subscribe benefit sit above them; a small FSSAI line links to Our farm & promise; sticky *View cart* bar. Referral moved to Account.
-- **Cart** is always the top-right icon. The WhatsApp button moves out of the way if it would sit on a button, stepper or field.
+- **Cart and WhatsApp help** are always the top-right icons, on every screen (login, shop, product, checkout, confirmation, account pages). They sit in the solid top bar, so they never cover text, steppers or buttons.
 - **One checkout page**: items with quantity, buy once or repeat, only open delivery dates, saved address, payment (UPI / pay on delivery / optional wallet), price summary. Paying never needs a wallet top-up. Tapping twice or retrying a failed payment cannot create a second order.
 - **Browse before signing in**: the shop, product pages and cart work without an account; the SMS code is asked only at checkout (cart is kept).
 - **Order confirmation page** with order ID and delivery date.
@@ -33,10 +33,10 @@ Test-mode owner key: `navera-admin`. Data is one file, `navera.db`. Back it up. 
 - **Account**: saved addresses, wallet, subscriptions, refer & earn, notification preferences, help, our farm, FSSAI & food safety, terms & policies.
 - **Our farm & promise**: photos appear automatically from files placed in `public/farm/` (jpg, png, webp). Text follows the reviewed wording.
 - Paneer 200 g price in the starting data is now ₹165 (matches the app screens). Your existing database keeps its own prices.
-- Business number is now **+91 63859 11104** (call and WhatsApp on Help & support and the floating WhatsApp button): one place, `WA_NUM` / `WA_SHOW` in `public/index.html`.
+- Business number is now **+91 63859 11104** (call and WhatsApp on Help & support and the WhatsApp button in the top bar): one place, `WA_NUM` / `WA_SHOW` in `public/index.html`.
 
 ## Account / About Us section (Task 1)
-Account tab > **Edit profile**, **Help & support**, **Refer & Earn**, plus a floating green WhatsApp icon on every screen.
+Account tab > **Edit profile**, **Help & support**, **Refer & Earn**, plus a green WhatsApp help icon in the top bar of every screen.
 - **Edit Profile**: name, email, gender, date of birth (phone calendar), family members (+ / -), community, flat number. The Update button stays grey until something changes.
 - **Help & support**: shows +91 63859 11104 (tap to call) and opens a direct WhatsApp chat with Navera.
 - **Refer & Earn**: unique code per customer, Tap to Copy, Share (phone share sheet) and Share on WhatsApp with a prefilled message and a link like `https://YOUR-DOMAIN/?ref=CODE`. Opening that link pre-fills the code on sign-up. The reward amount is Owner > Setup > Referral bonus (set 0 to hide the amount until the rules are final).
