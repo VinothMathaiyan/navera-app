@@ -20,7 +20,7 @@ const mockSrv = http.createServer((req, res) => {
 }).listen(0);
 await new Promise(r => mockSrv.on('listening', r));
 const M = `http://localhost:${mockSrv.address().port}`;
-Object.assign(process.env, { DB: ':memory:', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', MSG91_BASE: M + '/sms',
+Object.assign(process.env, { DB: ':memory:', ADMIN_KEY: 'navera-admin', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', MSG91_BASE: M + '/sms',
   RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'sec', RAZORPAY_WEBHOOK_SECRET: 'whsec', RAZORPAY_BASE: M + '/rzp',
   WHATSAPP_TOKEN: 'wat', WHATSAPP_PHONE_ID: '111', WHATSAPP_TEMPLATE: 'navera_update', WHATSAPP_BASE: M + '/wa' });
 const { start, clock } = await import('./server.js');

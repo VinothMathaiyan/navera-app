@@ -1,6 +1,6 @@
 # Navera Fresh app
 
-Ordering, repeat plans (subscribe and save), wallet with Razorpay, SMS login, WhatsApp updates,
+Ordering, repeat plans (subscribe and save), a local prototype wallet, SMS login, WhatsApp updates,
 batch calculator, order tracking, farm/trust page, reviews, referrals and an owner dashboard,
 for paneer and ghee. No packages to install. Needs **Node 22.13 or newer**.
 
@@ -9,7 +9,17 @@ for paneer and ghee. No packages to install. Needs **Node 22.13 or newer**.
 npm start          # customer app: http://localhost:3000   owner dashboard: http://localhost:3000/admin
 npm test           # full automatic check, using mock Razorpay / SMS / WhatsApp servers
 ```
-Test-mode owner key: `navera-admin`. Data is one file, `navera.db`. Back it up. To reset test data, stop the app and delete it.
+
+For the local Wallet simulator, run these commands from this folder in PowerShell.
+
+```powershell
+$env:WALLET_TEST_MODE = "true"
+$env:PORT = "55249"
+node server.js
+```
+
+Open the printed localhost address, sign in and choose **Account → Wallet**. Presets select an amount. Continue to the test provider and choose a simulated outcome. Only server-confirmed Success deposits a top-up. The simulator is off by default. Wallet orders deduct at placement.
+The local server prints its owner key at startup. Set `ADMIN_KEY` to keep the same key across restarts. Data is one file, `navera.db`. Back it up. To reset test data, stop the app and delete it.
 
 ## How an order flows (same process as an Akshayakalpa-style subscription app)
 1. Customer signs in with an SMS code, saves address (community and flat).
@@ -48,7 +58,7 @@ Copy `.env.example` to `.env` and fill in only what you have. The start-up line 
 
 | Service | What to do | Until then |
 |---|---|---|
-| **Razorpay** (wallet top-ups) | Create a Razorpay account, complete business KYC (PAN, bank). Put the key id and secret in `.env`. In the Razorpay dashboard add a webhook to `https://YOUR-DOMAIN/api/pay/webhook` (events `payment.captured`, `order.paid`) with the same secret. Test with the `rzp_test_` keys first. | Wallet top-up is simulated. Or the owner adds money after a UPI payment (Owner > Setup). |
+| **Wallet provider** | This local prototype uses the simulator described above. | With the simulator off, starting a top-up returns “Not configured”. |
 | **MSG91** (login SMS) | Create an OTP template and get it DLT-approved (required for SMS in India). Put the auth key and template id in `.env`. | Code is shown on screen (test mode only). The app refuses to start in production without it. |
 | **WhatsApp Business Cloud API** | Set up a WhatsApp Business account in Meta's developer dashboard, create one *Utility* template whose body is exactly `{{1}}`, wait for approval, then put the token, phone id and template name in `.env`. | Messages wait in Owner > Messages. One tap opens WhatsApp with the text ready. If an automatic send fails, the message also lands there. |
 

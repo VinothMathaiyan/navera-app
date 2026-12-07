@@ -7,11 +7,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { setupWallet } from './wallet.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const ENV = process.env;
 const DEV = ENV.NODE_ENV !== 'production';
-const ADMIN_KEY = ENV.ADMIN_KEY || 'navera-admin';
+const walletTestMode = DEV && ENV.WALLET_TEST_MODE === 'true';
+const ADMIN_KEY = ENV.ADMIN_KEY || crypto.randomBytes(24).toString('base64url');
 
 // Providers switch on when their keys are present. Nothing else changes.
 const MSG91 = { key: ENV.MSG91_AUTH_KEY, tpl: ENV.MSG91_TEMPLATE_ID, base: ENV.MSG91_BASE || 'https://control.msg91.com/api/v5' };
@@ -65,7 +67,7 @@ const bad = (m, s = 400) => { throw new HttpError(s, m); };
 const q = (sql, ...a) => db.prepare(sql).all(...a);
 const one = (sql, ...a) => db.prepare(sql).get(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
-const tx = fn => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+const tx = fn => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 const hmac = (secret, s) => crypto.createHmac('sha256', secret).update(s).digest('hex');
 const safeEq = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 
@@ -101,8 +103,9 @@ const fmt = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day
 const cutoffTs = d => Date.parse(addDays(d, -1)) - IST + setting('cutoff_hour') * 3600e3;
 const isOpen = d => clock.now() < cutoffTs(d);
 
-const balance = uid => one('select coalesce(sum(amount),0) b from wallet_tx where user_id=?', uid).b;
-const wallet = (uid, amount, note) => run('insert into wallet_tx(user_id,amount,note,ts) values(?,?,?,?)', uid, amount, note, clock.now());
+const walletStore = setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode: walletTestMode });
+const { balance } = walletStore;
+const adjustment = (uid, amount, note, orderId) => walletStore.append(uid, 'adjustment', amount, note, orderId);
 
 // ---------- WhatsApp ----------
 // Every message is stored. With WhatsApp Cloud API keys it is sent automatically; otherwise (or if sending fails)
@@ -159,7 +162,7 @@ function createOrder(u, date, items, pay, subId = null) {
     const id = run('insert into orders(user_id,date,total,discount,pay_method,paid,sub_id,created_at) values(?,?,?,?,?,?,?,?)',
       u.id, date, total, discount, pay, paid, subId, clock.now()).lastInsertRowid;
     for (const r of rows) run('insert into order_items values(?,?,?,?)', id, r.id, r.qty, r.price);
-    if (paid) wallet(u.id, -total, `Order #${id}`);
+    if (paid && total) walletStore.append(u.id, 'order_debit', -total, `Order #${id}`, id);
     return id;
   });
 }
@@ -236,7 +239,10 @@ function rewardReferral(uid) { // both sides get the bonus when the new customer
   const u = one('select * from users where id=?', uid), bonus = setting('referral_bonus');
   if (!u.referred_by || !bonus || one("select count(*) n from orders where user_id=? and status='delivered'", uid).n !== 1) return;
   const ref = one('select * from users where id=?', u.referred_by);
-  wallet(uid, bonus, 'Welcome bonus (referral)'); wallet(ref.id, bonus, `Referral bonus: ${u.name} received their first order`);
+  tx(() => {
+    adjustment(uid, bonus, 'Welcome bonus (referral)');
+    adjustment(ref.id, bonus, `Referral bonus: ${u.name} received their first order`);
+  });
   msg(ref.phone, `Hi ${ref.name}, ${u.name} just received their first Navera Fresh order, so ₹${bonus} has been added to your wallet. Thank you for spreading the word!`);
 }
 
@@ -331,7 +337,8 @@ R('PUT', '/api/me', 'user', c => {
 // Refer & Earn page numbers: what the customer earned, and friends who have joined but not had a first delivery yet.
 R('GET', '/api/referrals', 'user', c => ({
   code: c.u.ref_code, bonus: setting('referral_bonus'),
-  earned: one("select coalesce(sum(amount),0) a from wallet_tx where user_id=? and note like 'Referral bonus%'", c.u.id).a,
+  earned: one("select coalesce(sum(amount),0) a from wallet_ledger where customer=? and note like 'Referral bonus%'", c.u.id).a
+    + one("select coalesce(sum(amount),0) a from wallet_tx where user_id=? and note like 'Referral bonus%'", c.u.id).a,
   joined: one('select count(*) n from users where referred_by=?', c.u.id).n,
   pending: one("select count(*) n from users u where u.referred_by=? and not exists (select 1 from orders o where o.user_id=u.id and o.status='delivered')", c.u.id).n,
 }));
@@ -367,8 +374,12 @@ R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
   const o = one('select * from orders where id=? and user_id=?', c.m[1], c.u.id) || bad('Not found', 404);
   if (o.status !== 'placed' || o.sub_id || !isOpen(o.date)) bad('This order can no longer be cancelled. Message us on WhatsApp.', 409);
   tx(() => {
-    run("update orders set status='cancelled' where id=?", o.id);
-    if (o.paid) { wallet(c.u.id, o.total, `Refund order #${o.id}`); run('update orders set paid=0 where id=?', o.id); }
+    if (!run("update orders set status='cancelled' where id=? and status='placed'", o.id).changes)
+      bad('Order already changed', 409);
+    if (o.paid && o.pay_method === 'wallet') {
+      adjustment(c.u.id, o.total, `Refund order #${o.id}`, o.id);
+      run('update orders set paid=0 where id=?', o.id);
+    }
   });
   return { ok: true };
 });
@@ -483,25 +494,30 @@ R('POST', '/api/orders/pay/verify', 'user', c => {
 });
 
 
-// ---- wallet + Razorpay ----
+// Wallet screens use the summary, history and pending-attempt routes.
+walletStore.register(R);
+// Compatibility for the existing account API and signed local provider fixtures.
 const txKind = n => /^Referral bonus|^Welcome bonus/.test(n) ? 'promo' : /^Refund/.test(n) ? 'refund' : /^Order #/.test(n) ? 'order' : /^Added|^Top-up/.test(n) ? 'added' : 'other';
 R('GET', '/api/wallet', 'user', c => ({ balance: balance(c.u.id),
-  promo_received: one("select coalesce(sum(amount),0) a from wallet_tx where user_id=? and (note like 'Referral bonus%' or note like 'Welcome bonus%')", c.u.id).a,
-  tx: q('select id,amount,note,ts from wallet_tx where user_id=? order by id desc limit 50', c.u.id)
-    .map(t => ({ ...t, kind: txKind(t.note), order_id: +(t.note.match(/order #(\d+)/i)?.[1] || 0) || null })) }));
-const topupAmount = a => { a = Number(a); if (!Number.isInteger(a) || a < 50 || a > 20000) bad('Enter an amount between ₹50 and ₹20,000'); return a; };
+  promo_received: one("select coalesce(sum(amount),0) a from wallet_ledger where customer=? and (note like 'Referral bonus%' or note like 'Welcome bonus%')", c.u.id).a
+    + one("select coalesce(sum(amount),0) a from wallet_tx where user_id=? and (note like 'Referral bonus%' or note like 'Welcome bonus%')", c.u.id).a,
+  tx: q('select id,amount,note,created_at as ts,order_id from wallet_ledger where customer=? order by id desc limit 50', c.u.id)
+    .map(t => ({ ...t, kind: txKind(t.note) })) }));
+const localMockProvider = DEV && rzpOn && RZP.id.startsWith('rzp_test_')
+  && ['localhost','127.0.0.1','[::1]'].includes(new URL(RZP.base).hostname);
 function creditPayment(rzpOrder, rzpPayment) { // safe to call twice (browser confirm + webhook)
   return tx(() => {
     const p = one('select * from payments where rzp_order=?', rzpOrder);
     if (!p || p.status === 'paid') return false;
+    const topup = walletStore.newAttempt(p.user_id, p.amount, 'legacy:' + p.id, 'razorpay');
     run("update payments set status='paid', rzp_payment=? where id=?", rzpPayment, p.id);
-    wallet(p.user_id, p.amount, 'Added via Razorpay');
+    walletStore.settle(p.user_id, topup, 'succeeded');
     return true;
   });
 }
 R('POST', '/api/pay/create', 'user', async c => {
-  const a = topupAmount(c.b.amount);
-  if (!rzpOn) { if (DEV) return { test: true }; bad('Online payments are not switched on yet. Ask us on WhatsApp to add money.', 503); }
+  const a = walletStore.validateAmount(c.b.amount);
+  if (!localMockProvider) bad('Not configured', 503);
   const r = await fetch(RZP.base + '/orders', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Basic ' + Buffer.from(`${RZP.id}:${RZP.secret}`).toString('base64') },
     body: JSON.stringify({ amount: a * 100, currency: 'INR', receipt: `w${c.u.id}-${clock.now()}` }) });
   const j = await r.json().catch(() => ({}));
@@ -510,6 +526,7 @@ R('POST', '/api/pay/create', 'user', async c => {
   return { key: RZP.id, order_id: j.id, amount: a * 100 };
 });
 R('POST', '/api/pay/verify', 'user', c => {
+  if (!localMockProvider) bad('Not configured', 503);
   const { razorpay_order_id: o, razorpay_payment_id: p, razorpay_signature: s } = c.b;
   const pay = one('select * from payments where rzp_order=? and user_id=?', o, c.u.id) || bad('Unknown payment', 404);
   if (!rzpOn || !p || !s || !safeEq(hmac(RZP.secret, `${o}|${p}`), s)) bad('Payment could not be verified', 400);
@@ -518,17 +535,13 @@ R('POST', '/api/pay/verify', 'user', c => {
 });
 // Razorpay calls this if the customer closes the page after paying. Set the same secret in the Razorpay dashboard.
 R('POST', '/api/pay/webhook', null, c => {
+  if (!localMockProvider) bad('Not configured', 503);
   if (!RZP.hook || !safeEq(hmac(RZP.hook, c.raw), c.headers['x-razorpay-signature'] || '')) bad('Bad signature', 401);
   const e = c.b.payload?.payment?.entity;
   if (['payment.captured', 'order.paid'].includes(c.b.event) && e?.order_id) creditPayment(e.order_id, e.id);
   return { ok: true };
 });
-// Test-mode top-up when Razorpay keys are not set (local testing only).
-R('POST', '/api/wallet/topup', 'user', c => {
-  if (!DEV || rzpOn) bad('Use online payment to add money', 403);
-  wallet(c.u.id, topupAmount(c.b.amount), 'Top-up (test mode)');
-  return { balance: balance(c.u.id) };
-});
+R('POST', '/api/wallet/topup', 'user', () => bad('Direct wallet credits are disabled', 403));
 
 // ---------- owner ----------
 
@@ -582,7 +595,8 @@ R('POST', '/api/admin/wallet', 'admin', c => { // owner credits wallet after a c
   const u = one('select * from users where phone=?', normPhone(c.b.phone)) || bad('No customer with that number', 404);
   const a = Number(c.b.amount);
   if (!Number.isInteger(a) || a === 0) bad('Enter a whole-rupee amount');
-  wallet(u.id, a, c.b.note || 'Added by Navera'); return { balance: balance(u.id) };
+  if (balance(u.id) + a < 0) bad('Insufficient wallet balance');
+  adjustment(u.id, a, c.b.note || 'Added by Navera'); return { balance: balance(u.id) };
 });
 R('GET', '/api/admin/trust', 'admin', () => ({ story: content('story'), certs: content('certs'),
   reviews: q('select r.id, r.rating, r.text, r.approved, r.ts, u.name from reviews r join users u on u.id=r.user_id order by r.id desc limit 50') }));
@@ -637,7 +651,7 @@ const rawBody = req => new Promise((ok, no) => {
   req.on('end', () => ok(s));
 });
 const json = (res, st, o) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
-const TYPES = { '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+const TYPES = { '.html': 'text/html', '.json': 'application/json', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
 function serve(p, res) {
   const f = path.normalize(path.join(ROOT, 'public', p === '/' ? 'index.html' : p === '/admin' ? 'admin.html' : p));
@@ -654,7 +668,7 @@ async function handle(req, res) {
     const [, re, auth, h] = hit;
     const raw = await rawBody(req);
     let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch { bad('Bad JSON'); }
-    const c = { m: url.pathname.match(re), q: url.searchParams, b, raw, headers: req.headers };
+    const c = { m: url.pathname.match(re), q: url.searchParams, b, raw, headers: req.headers, remoteAddress: req.socket.remoteAddress };
     if (auth === 'admin' && !safeEq(req.headers['x-admin-key'] || '', ADMIN_KEY)) bad('Owner key required', 401);
     if (auth === 'user') c.u = userFrom(req);
     json(res, 200, await h(c));
@@ -664,7 +678,10 @@ async function handle(req, res) {
   }
 }
 
-export const start = (port = ENV.PORT || 3000) => new Promise(ok => { const s = http.createServer(handle).listen(port, () => ok(s)); });
+export const start = (port = ENV.PORT || 3000) => new Promise((ok, fail) => {
+  const options = walletTestMode && typeof port !== 'object' ? { port: Number(port), host: '127.0.0.1' } : port;
+  const s = http.createServer(handle).once('error', fail).listen(options, () => ok(s));
+});
 if (process.argv[1] === fileURLToPath(import.meta.url)) setInterval(() => { try { sendReminders(); } catch (e) { console.error('reminders failed', e.message); } }, 10 * 60e3).unref();
 if (process.argv[1] === fileURLToPath(import.meta.url)) start().then(s => {
   console.log(`Navera Fresh running: http://localhost:${s.address().port}  owner dashboard: /admin${DEV ? `  (key: ${ADMIN_KEY})` : ''}`);
