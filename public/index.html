@@ -6,7 +6,7 @@
 <title>Navera Fresh</title>
 <meta name="theme-color" content="#F7F5EF">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/icon.svg">
+<link rel="icon" type="image/webp" href="/navera-fresh-paneer.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lora:wght@600;700&display=swap" rel="stylesheet">
@@ -63,11 +63,9 @@ a{color:var(--nv-green-700)}
 
 /* Header & Wordmark */
 header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--nv-bg);border-bottom:1px solid var(--nv-border);position:sticky;top:0;z-index:3}
-.logo{font-family:'Lora',Georgia,serif;font-size:20px;font-weight:700;letter-spacing:-.2px;line-height:1.1;min-width:0;flex:1}
-.logo>div{min-width:0}
-.logo .w-navera{color:var(--nv-brown-800)}
-.logo .w-fresh{color:var(--nv-green-700)}
-.logo small{display:block;font-family:'Inter',sans-serif;font-size:12px;font-weight:500;color:var(--nv-text-muted);letter-spacing:0;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.logo{display:inline-flex;flex-direction:column;align-items:center;gap:3px}
+.logo img{width:110px;height:58px;object-fit:cover;mix-blend-mode:multiply}
+.logo small{font:500 .75rem/1.25 Inter,sans-serif;color:var(--nv-text-muted)}
 .hchips{display:flex;gap:6px;align-items:center}
 .chip{border:1px solid var(--nv-border);background:var(--nv-card);border-radius:var(--r-pill);padding:8px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;color:var(--nv-text);display:inline-flex;align-items:center;gap:5px;transition:background .15s,border-color .15s}
 .chip.on{background:var(--nv-green-700);border-color:var(--nv-green-700);color:#fff}
@@ -472,10 +470,7 @@ const cartCount = () => cartItems().reduce((s, i) => s + i.qty, 0);
 const commName = () => (S.cat.communities.find(c => c.id === ME().community_id)?.name || '').replace(/Villupuram/gi, 'Viluppuram');
 
 function wordmark() {
-  return `<div class="logo" style="display:flex;align-items:center;gap:10px;">
-    <img src="/logo.png" alt="Navera Fresh" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:1.5px solid var(--nv-brown-800);flex-shrink:0;">
-    <div><span class="w-navera">Navera</span> <span class="w-fresh">Fresh</span><small>Prepared after your order</small></div>
-  </div>`;
+  return `<div class="logo"><img src="/navera-fresh-paneer.webp" alt="Navera Fresh Paneer"><small>Prepared after your order</small></div>`;
 }
 
 // ---------- views ----------
@@ -519,7 +514,7 @@ function cartBtn() {
 function productCard(p) {
   const isP = p.kind === 'paneer';
   return `<section class="card pcard">
-    <div class="pimg" onclick="openProdInfo('${p.kind}')"><img src="/${p.kind}.png" alt="${esc(p.name)}"></div>
+    <div class="pimg" onclick="openProdInfo('${p.kind}')"><img src="/${p.kind}.webp" alt="${esc(p.name)}"></div>
     <div class="pb">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3>${esc(p.name)}</h3><a class="lnk-sm" href="#" onclick="openProdInfo('${p.kind}');return false">Product details ›</a></div>
       <div class="muted" style="margin-top:2px">${isP ? 'Milk and lemon only. Made fresh after you order.' : 'Pure cow milk ghee, made in small batches.'}</div>
@@ -568,7 +563,7 @@ function checkoutPage() {
   <div class="cwrap">
     <div class="ccard"><h3>Your order</h3>${items.map(i => {
       const v = variant(i.variant_id);
-      return `<div class="citem"><div class="th"><img src="/${v.kind}.png" alt=""></div>
+      return `<div class="citem"><div class="th"><img src="/${v.kind}.webp" alt=""></div>
         <div style="flex:1;min-width:0"><div class="nm">${esc(v.pname)} · ${esc(v.label)}</div>
           <div class="step" style="margin-top:4px"><button data-a="qty" data-id="${i.variant_id}" data-d="-1" aria-label="Remove one">−</button><span>${i.qty}</span><button data-a="qty" data-id="${i.variant_id}" data-d="1" aria-label="Add one">+</button></div></div>
         <b>${inr(v.price * i.qty)}</b></div>`;
@@ -647,7 +642,7 @@ function productDetailPage() {
 
       <div style="padding:16px;">
         <div style="background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:20px 14px;display:flex;align-items:center;justify-content:center;margin-bottom:16px;box-shadow:var(--shadow);">
-          <img src="/${k}.png" alt="${esc(p.name)}" style="height:185px;width:auto;max-width:58%;object-fit:contain;z-index:2;">
+          <img src="/${k}.webp" alt="${esc(p.name)}" style="height:185px;width:auto;max-width:58%;object-fit:contain;z-index:2;">
           <div style="position:relative;z-index:3;background:${isPaneer ? 'var(--nv-green-700)' : '#E2D810'};color:${isPaneer ? '#fff' : 'var(--nv-text)'};padding:16px 14px;border-radius:20px;transform:rotate(-8deg);margin-left:-8px;box-shadow:var(--shadow);min-width:120px;text-align:center;">
             <div style="font-size:12px;font-weight:600;">${isPaneer ? 'Fresh Cow Paneer' : 'Pure Cow Ghee'}</div>
             <div style="font-size:12px;opacity:0.9;margin:2px 0;">${esc(v0.label)}</div>
