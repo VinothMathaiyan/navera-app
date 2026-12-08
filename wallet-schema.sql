@@ -24,6 +24,15 @@ CREATE TABLE IF NOT EXISTS wallet_ledger (
     OR (entry_type = 'adjustment' AND topup_id IS NULL))
 ) STRICT;
 CREATE INDEX IF NOT EXISTS wallet_entries_customer ON wallet_ledger(customer, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS wallet_open_orders ON orders(user_id,total)
+  WHERE pay_method='wallet' AND paid=0 AND status NOT IN ('delivered','cancelled');
+CREATE TABLE IF NOT EXISTS wallet_debit_failures (
+  order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+  customer INTEGER NOT NULL REFERENCES users(id),
+  needed INTEGER NOT NULL,
+  balance INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+) STRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS wallet_order_debit_once ON wallet_ledger(order_id) WHERE entry_type = 'order_debit';
 CREATE TRIGGER IF NOT EXISTS wallet_no_update BEFORE UPDATE ON wallet_ledger
 BEGIN SELECT RAISE(ABORT, 'Wallet ledger is append-only'); END;

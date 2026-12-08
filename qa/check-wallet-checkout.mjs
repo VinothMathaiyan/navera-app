@@ -1,0 +1,148 @@
+// Run with Node 22.13+ and desktop Chrome. CHROME_PATH can override the executable.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const work = fs.mkdtempSync(path.join(os.tmpdir(),'navera-checkout-'));
+const out = fileURLToPath(new URL('./wallet-slice-2/',import.meta.url));
+fs.mkdirSync(out,{recursive:true});
+Object.assign(process.env,{DB:path.join(work,'wallet.db'),NODE_ENV:'test',WALLET_TEST_MODE:'true',
+  ADMIN_KEY:'local-browser-fixture',MSG91_AUTH_KEY:'',RAZORPAY_KEY_ID:'',WHATSAPP_TOKEN:''});
+const {start} = await import('../server.js');
+const server = await start({host:'127.0.0.1',port:0});
+const origin = 'http://127.0.0.1:'+server.address().port;
+const profile = path.join(work,'profile');
+const chrome = spawn(process.env.CHROME_PATH || path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),
+  ['--headless=new','--disable-gpu','--no-sandbox','--disable-extensions','--no-first-run','--no-proxy-server',
+    '--disable-background-networking','--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
+    '--user-data-dir='+profile,'--remote-debugging-port=0','about:blank'],{windowsHide:true,stdio:'ignore'});
+const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+async function wait(fn,label) {
+  let last;
+  for(let i=0;i<110;i++) {
+    try {const value=await fn();if(value)return value;} catch(e) {last=e;}
+    await sleep(100);
+  }
+  throw Error('Timed out waiting for '+label+(last?' ('+last.message+')':''));
+}
+let socket, token;
+const errors=[];
+async function api(route,body,method,owner=false) {
+  const res = await fetch(origin+'/api'+route,{method:method || (body?'POST':'GET'),
+    headers:{'content-type':'application/json',...(owner?{'x-admin-key':process.env.ADMIN_KEY}:{authorization:'Bearer '+(token||'')})},
+    body:body===undefined?undefined:JSON.stringify(body)});
+  const data=await res.json();assert.ok(res.ok,JSON.stringify(data));return data;
+}
+try {
+  const phone='9876507777', {dev_code}=await api('/otp',{phone});
+  ({token}=await api('/login',{phone,code:dev_code,name:'Wallet QA'}));await api('/me',{community_id:1,flat:'QA'},'PUT');
+  const debug=await wait(()=>fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0],'Chrome startup');
+  const target=await (await fetch('http://127.0.0.1:'+debug+'/json/new?about:blank',{method:'PUT'})).json();
+  socket=new WebSocket(target.webSocketDebuggerUrl);await new Promise(ok=>socket.onopen=ok);
+  let id=0;const calls=new Map(), apiRequests=new Set();
+  socket.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.id) {const [ok,no]=calls.get(m.id);calls.delete(m.id);m.error?no(Error(m.error.message)):ok(m.result);}
+    else if(m.method==='Network.requestWillBeSent' && m.params.request.url.startsWith(origin+'/api/')) apiRequests.add(m.params.requestId);
+    else if(['Network.loadingFinished','Network.loadingFailed'].includes(m.method)) apiRequests.delete(m.params.requestId);
+    else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  };
+  const cdp=(method,params={})=>new Promise((ok,no)=>{calls.set(++id,[ok,no]);socket.send(JSON.stringify({id,method,params}));});
+  const evaluate=async expression=>{
+    const r=await cdp('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
+    if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const until=async expression=>{
+    try {return await wait(()=>evaluate(expression),expression);}
+    catch(e) {
+      const state=await evaluate('({title:document.title, text:document.body.innerText.slice(0,330), tab:S.tab, sub:S.sub, sheet:S.sheet, cart:S.cart, checkoutWallet:S.wallet?.checkout})');
+      throw Error(e.message+' '+JSON.stringify({state,errors}));
+    }
+  };
+  const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
+  async function tap(selector) {
+    const sel=q(selector);await until('!!'+sel+' && !'+sel+'.disabled');
+    // A tab renders immediately and refreshes again when the customer's API requests finish.
+    await wait(()=>apiRequests.size===0,'customer requests to finish');
+    await evaluate('new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))');
+    const p=await evaluate('(()=>{const e='+sel+';e.scrollIntoView({block:"center"});const b=e.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;if(!e.contains(document.elementFromPoint(x,y)))throw Error("Control covered: "+e.outerHTML);return{x,y}})()');
+    for(const type of ['mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,...p,button:'left',clickCount:1});
+  }
+  async function shot(name,selector) {
+    await evaluate(selector?q(selector)+'.scrollIntoView({block:"center"})':'scrollTo(0,0)');
+    await sleep(100);assert.ok(await evaluate('innerWidth===360 && document.documentElement.scrollWidth===360'));
+    const {data}=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+    fs.writeFileSync(path.join(out,name+'.png'),Buffer.from(data,'base64'));console.log('Captured '+name);
+  }
+  await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Network.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
+  await cdp('Page.addScriptToEvaluateOnNewDocument',{source:'localStorage.nv_token='+JSON.stringify(token)});
+  await cdp('Page.navigate',{url:origin});await until('typeof S!=="undefined" && S.me?.flat==="QA"');
+  const a=name=>'[data-a="'+name+'"]', tab=t=>tap(a('tab')+'[data-t="'+t+'"]');
+  const title=()=>evaluate('document.querySelector("h1")?.textContent');
+  const wallet=async()=>{await tab('account');await tap('[data-s=wallet]');await until('!!document.querySelector("#wallet-amount")');};
+  const close=async()=>{await tap('dialog '+a('walletClose'));await until('!document.querySelector("dialog")');};
+  const checkout=async variant=>{
+    await tap('[data-a=qty][data-d="1"][data-id="'+variant+'"]');
+    await until('S.cart['+variant+']>0');await tap('.cartbtn');
+    await until('!!document.querySelector("[data-p=wallet]")');
+  };
+  const walletOpt='[data-p=wallet]', shortfall=a('walletShortfall');
+  const available=()=>api('/wallet/summary');
+  const topup=async(result)=>{
+    await tap('#wallet-add');await tap(a('walletContinue'));await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
+    await tap('[data-result="'+result+'"]');await until('S.wallet.flow && !S.wallet.flow.busy && S.wallet.flow.stage!=="provider"');await close();
+  };
+
+  await wallet();
+  assert.equal(await evaluate(q('#wallet-balance')+'.textContent'),'₹0');assert.equal(await evaluate('!!document.querySelector(".wallet-link,.wallet-reserved,.wallet-low")'),false);
+  assert.equal(await evaluate('getComputedStyle(document.getElementById("wallet-balance")).fontVariantNumeric'),'lining-nums tabular-nums');
+  await shot('01-zero-wallet');await topup('Success');await tap(a('back2'));await tab('shop');
+  await checkout(1);assert.ok(await evaluate(q('[data-p=upi]')+'.getAttribute("aria-pressed")==="true"'));
+  await tap(walletOpt);assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);await shot('02-checkout-wallet-available',walletOpt);
+  await tap(a('place'));await until('!!S.done && !S.busy');
+  const first=await evaluate('S.done.id');const s=await available();assert.deepEqual([s.balance,s.reserved,s.available],[500,165,335]);
+  await tap(a('donecl'));await wallet();await tap('.wallet-reserved summary');
+  assert.ok((await evaluate(q('.wallet-reserved')+'.innerText')).includes('₹165 reserved for upcoming wallet orders'));await shot('03-wallet-reserved');
+  await tap(a('back2'));await tab('shop');await checkout(2);
+  assert.ok(await evaluate(q(walletOpt)+'.disabled'));assert.equal(await evaluate(q(shortfall)+'.textContent'),'Add ₹65 to use wallet');
+  assert.ok(await evaluate('!document.querySelector("[data-p=cod]").disabled && !document.querySelector("[data-p=upi]").disabled'));
+  await shot('04-checkout-wallet-shortfall',shortfall);
+  const cart=await evaluate('JSON.stringify(S.cart)'),date=await evaluate('S.co.date');
+  await tap(shortfall);await until('!!document.querySelector("#wallet-amount")');
+  assert.equal(await evaluate(q('#wallet-amount')+'.value'),'65');await shot('05-exact-shortfall');
+  await topup('Success');await until('!!document.querySelector("[data-p=wallet]") && !document.querySelector("[data-p=wallet]").disabled');
+  assert.equal(await title(),'Checkout');assert.equal(await evaluate('JSON.stringify(S.cart)'),cart);assert.equal(await evaluate('S.co.date'),date);
+  assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet (₹400 available)Deducted after delivery.');
+  assert.equal(await evaluate(q(walletOpt)+'.getAttribute("aria-pressed")'),'false');await shot('06-return-to-checkout',walletOpt);
+  await tap(a('closeco'));await until('!S.sheet');
+  await api('/admin/orders/'+first,{delivered:true},'POST',true);
+  await api('/admin/wallet',{phone,amount:-300,note:'QA adjustment'},'POST',true);
+  // Isolated fixtures for pending, failed and expired payment attempts; expiry timing is outside this slice.
+  for(const [name,amount] of [['Pending',100],['Failed',125],['Expired',150]]) {
+    const attempt=await api('/wallet/topups',{idempotency_key:'qa-status-'+name,amount});
+    if(name==='Expired') {
+      const db=new DatabaseSync(process.env.DB);db.prepare("UPDATE wallet_topups SET status='expired' WHERE id=?").run(attempt.id);db.close();
+    } else await api('/wallet/topups/'+attempt.id+'/test-confirm',{outcome:name});
+  }
+  await tab('shop');await until('!!document.querySelector(".wallet-low")');await shot('07-home-low-balance');
+  await tab('orders');await until('!!document.querySelector(".orders-page .wallet-low")');await shot('08-orders-low-balance');
+  await wallet();
+  assert.ok(await evaluate('!!document.querySelector(".wallet-row-pending") && !!document.querySelector(".wallet-row-success") && !document.querySelector(".wallet-row-failed")'));
+  assert.ok(await evaluate(q('.wallet-link')+'.getBoundingClientRect().height>=44'));
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".wallet-row-pending .wallet-status")).color'),'rgb(133, 84, 0)');
+  await shot('09-recent-transactions','.wallet-heading');
+  await tap('[data-s=wallet-history]');await until('document.querySelectorAll(".wallet-row-failed").length===2');
+  assert.equal(await title(),'Wallet history');assert.ok(!(await evaluate('document.body.innerText')).includes('All transactions'));
+  const rows=await evaluate('[...document.querySelectorAll(".wallet-row-failed")].map(e=>[e.querySelector("strong").textContent,e.querySelector(".wallet-value").textContent,e.querySelector(".wallet-status").textContent,getComputedStyle(e.firstElementChild).color])');
+  assert.deepEqual(rows.map(r=>[r[0],r[2],r[3]]),Array(2).fill(['Added to wallet','Failed','rgb(95, 107, 97)']));
+  assert.deepEqual(rows.map(r=>r[1]).sort(),['₹125','₹150']);
+  await shot('10-history-failed-expired');assert.deepEqual(errors,[]);
+  console.log('PASS 360px checkout, shortfall round trip, history polish, banners and zero wallet. No uncaught page errors.');
+} finally {
+  socket?.close();chrome.kill();server.closeAllConnections();await new Promise(ok=>server.close(ok));
+}

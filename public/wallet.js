@@ -1,15 +1,16 @@
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
-const walletActive = w => S.wallet === w && S.me && isWalletPage(S.sub);
+const walletActive = w => S.wallet === w && S.me && (w.checkout ? S.sheet : isWalletPage(S.sub));
+const lowWalletNotice = low => low ? '<p class="wallet-low">Wallet is low, feel free to recharge.</p>' : '';
 async function fetchWalletPage(w) {
   const full = S.sub === 'wallet-history';
-  const [summary, page] = await Promise.all([api('/wallet/summary'), api('/wallet/history?limit=' + (full ? 20 : 5))]);
+  const [summary, page] = await Promise.all([api('/wallet/summary'), api(full ? '/wallet/history?limit=20' : '/wallet/history?view=recent&limit=5')]);
   if (!walletActive(w)) return;
-  Object.assign(w, { summary, entries: page.entries, next: page.next, error: '' });
-  S.me.balance = summary.balance;
+  Object.assign(w, { summary, entries: page.entries, hasTransactions: page.has_transactions, next: page.next, error: '' });
+  Object.assign(S.me, {balance:summary.balance, available:summary.available, reserved:summary.reserved, is_low:summary.is_low});
   if (w.amount === null) w.amount = String(summary.settings.recommended);
 }
-function openWalletPage() {
-  const w = S.wallet = { loading: true, amount: null, entries: [], next: null, error: '', flow: null };
+function openWalletPage(shortfall = null) {
+  const w = S.wallet = { checkout:shortfall !== null, loading:true, amount:shortfall === null ? null : String(shortfall), entries:[], next:null, error:'', flow:null };
   fetchWalletPage(w).catch(() => { w.error = 'Couldn’t load your wallet. Check your connection and try again.'; })
     .finally(() => { w.loading = false; if (walletActive(w)) render(); });
 }
@@ -38,19 +39,18 @@ document.addEventListener('input', event => {
   syncWalletAmount();
 });
 function walletEntry(row, w) {
-  const status = row.status === 'pending' ? 'Pending' : row.status === 'failed' ? 'Failed' : '';
+  const status = {pending:'Pending', failed:'Failed', expired:'Failed', succeeded:'Success'}[row.status] || '';
   const date = new Date(row.created_at).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
-  const amount = (status ? '' : row.amount < 0 ? '−' : '+') + inr(Math.abs(row.amount));
+  const amount = (status === 'Pending' || status === 'Failed' ? '' : row.amount < 0 ? '−' : '+') + inr(Math.abs(row.amount));
   const pending = row.status === 'pending' && w.summary.test_mode;
-  const content = `<span><strong>${esc(row.title)}</strong><small>${date}</small></span>
-    <span class="wallet-value">${amount}${status ? `<small class="wallet-status">${status}</small>` : ''}</span>`;
-  return `<li>${pending ? `<button type="button" data-a="walletResume" data-id="${row.topup_id}" aria-label="View pending top-up of ${inr(row.amount)}">${content}</button>` : `<div>${content}</div>`}</li>`;
+  const content = `<span><strong>${esc(row.title)}</strong>${status ? ` <span class="wallet-status">${status}</span>` : ''}<small>${date}</small></span>
+    <span class="wallet-value">${amount}</span>`;
+  return `<li class="wallet-row-${status.toLowerCase()}">${pending ? `<button type="button" data-a="walletResume" data-id="${row.topup_id}" aria-label="View pending top-up of ${inr(row.amount)}">${content}</button>` : `<div>${content}</div>`}</li>`;
 }
 function walletList(w, full) {
-  const label = full ? 'All transactions' : 'Recent transactions';
-  return `<section class="wallet-history" aria-label="${label}"><div class="wallet-heading">
-    <h2>${label}</h2>${full ? '' : '<button class="wallet-link" data-a="goto" data-t="account" data-s="wallet-history">See all</button>'}</div>
-    ${w.entries.length ? `<ul>${w.entries.map(row => walletEntry(row,w)).join('')}</ul>` : '<p class="wallet-empty">No transactions yet.</p>'}
+  return `<section class="wallet-history" aria-label="Transactions">${full ? '' : `<div class="wallet-heading">
+    <h2>Recent transactions</h2>${w.hasTransactions ? '<button class="wallet-link" data-a="goto" data-t="account" data-s="wallet-history">See all</button>' : ''}</div>`}
+    ${w.entries.length ? `<ul>${w.entries.map(row => walletEntry(row,w)).join('')}</ul>` : `<p class="wallet-empty">${w.hasTransactions ? 'No recent transactions.' : 'No transactions yet.'}</p>`}
     ${full && w.next ? `<button class="btn ghost full" data-a="walletMore" ${w.moreBusy ? 'disabled' : ''}>${w.moreError ? 'Retry' : 'Load more'}</button>` : ''}
     ${w.moreError ? '<p role="alert">Couldn’t load more transactions.</p>' : ''}</section>`;
 }
@@ -58,16 +58,18 @@ function walletBody(w, full) {
   if (!w || w.loading) return '<div class="wallet-skeleton" role="status" aria-label="Loading wallet"><i></i><i></i><i></i></div>';
   if (w.error) return `<section class="wallet-panel wallet-error" role="alert"><h2>Wallet unavailable</h2><p>${esc(w.error)}</p><button class="btn" data-a="walletRetry">Retry</button></section>`;
   if (full) return walletList(w, true);
-  const { settings, balance, is_low } = w.summary;
-  return `<section class="wallet-balance"><p>Wallet balance</p><strong id="wallet-balance">${inr(balance)}</strong></section>
-    ${is_low ? '<p class="wallet-low">Wallet is low, feel free to recharge.</p>' : ''}
+  const { settings, balance, reserved, is_low } = w.summary;
+  return `<section class="wallet-balance"><p>Wallet balance</p><strong id="wallet-balance">${inr(balance)}</strong>
+    ${reserved > 0 ? `<details class="wallet-reserved"><summary>${inr(reserved)} reserved for upcoming wallet orders <span aria-hidden="true">ⓘ</span></summary>
+      <p>This amount is set aside for your upcoming deliveries and will be deducted when they are delivered.</p></details>` : ''}</section>
+    ${lowWalletNotice(is_low)}
     ${settings.enabled ? `<section class="wallet-panel"><h2><label for="wallet-amount">Add money</label></h2>
       <div class="wallet-input"><span aria-hidden="true">₹</span><input id="wallet-amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="wallet-limit"></div>
       <p id="wallet-limit" class="wallet-limit" aria-live="polite"></p>
       <div class="wallet-presets">${settings.presets.map(n => `<button type="button" data-a="walletPreset" data-n="${n}">${inr(n)}${n === settings.recommended ? '<small>Recommended</small>' : ''}</button>`).join('')}</div>
       <button type="button" class="btn full" id="wallet-add" data-a="walletAdd">Add money</button>
       ${w.summary.test_mode ? '<p class="wallet-mode">Test mode - no real money</p>' : ''}</section>` : ''}
-    <p class="wallet-foot">The wallet is optional. You can always pay on delivery.</p>${walletList(w, false)}`;
+    <p class="wallet-foot">The wallet is optional. You can always pay on delivery.</p>${w.checkout ? '' : walletList(w, false)}`;
 }
 function walletDialog(f, testMode) {
   const button = (action, label, primary = false, extra = '') =>
@@ -95,7 +97,7 @@ function walletDialog(f, testMode) {
 }
 function renderWallet(app) {
   const w = S.wallet, full = S.sub === 'wallet-history';
-  app.innerHTML = `<div class="page-header wallet-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${full ? 'Wallet history' : 'Wallet'}</h1>${waBtn()}</div>
+  app.innerHTML = `<div class="page-header wallet-header"><button data-a="${w?.checkout ? 'walletClose' : 'back2'}" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${w?.checkout ? 'Add money' : full ? 'Wallet history' : 'Wallet'}</h1>${waBtn()}</div>
     <main class="wallet-page">${walletBody(w,full)}</main>${w?.flow ? walletDialog(w.flow,w.summary.test_mode) : ''}`;
   if (document.getElementById('wallet-amount')) syncWalletAmount();
   const dialog = app.querySelector('dialog');
@@ -106,7 +108,7 @@ function renderWallet(app) {
 }
 function openWalletFlow(f) {
   S.wallet.flow = f;
-  history.pushState({ tab:'account', sub:S.sub, walletFlow:true }, '');
+  if (!S.wallet.checkout) history.pushState({ tab:'account', sub:S.sub, walletFlow:true }, '');
   render();
 }
 async function requestWalletStatus(w, f, path, body) {
@@ -140,7 +142,7 @@ const walletActions = {
   },
   walletClose() {
     if (S.wallet.flow?.busy) return;
-    if (history.state?.walletFlow) history.back();
+    if (S.wallet.checkout || history.state?.walletFlow) history.back();
     else { S.wallet.flow = null; render(); }
   },
   walletAgain() {
@@ -152,7 +154,7 @@ const walletActions = {
     const row = S.wallet.entries.find(r => r.topup_id === Number(d.id) && r.status === 'pending');
     if (row) openWalletFlow({ stage:'provider', amount:row.amount, id:row.topup_id });
   },
-  walletRetry() { openWalletPage(); render(); },
+  walletRetry() { openWalletPage(S.wallet.checkout ? S.wallet.amount : null); render(); },
   async walletMore() {
     const w = S.wallet;
     if (!w.next || w.moreBusy) return;
