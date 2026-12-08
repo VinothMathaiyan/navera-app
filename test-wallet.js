@@ -13,7 +13,7 @@ if (!mode) {
     for (const testMode of ['true','false']) {
       const run = spawnSync(process.execPath, ['--no-warnings',fileURLToPath(import.meta.url),testMode], {
         stdio:'inherit', env:{ ...process.env, DB:path.join(dir,'wallet.db'), NODE_ENV:'test', WALLET_TEST_MODE:testMode,
-          RAZORPAY_KEY_ID:'', MSG91_AUTH_KEY:'', WHATSAPP_TOKEN:'', ADMIN_KEY:'' }
+          RAZORPAY_KEY_ID:'', MSG91_AUTH_KEY:'', WHATSAPP_TOKEN:'', ADMIN_KEY:'wallet-qa-local' }
       });
       assert.equal(run.status,0);
     }
@@ -102,10 +102,93 @@ if (!mode) {
       assert.equal((await summary(b)).balance,config.threshold);
       const purchase = await request(b,'/orders',{...order,pay:'wallet'});
       assert.equal(purchase.status,200);
+      const owner = async (route, body) => {
+        const result = await fetch(url+route,{method:'POST',headers:{'content-type':'application/json','x-admin-key':process.env.ADMIN_KEY},body:JSON.stringify(body)});
+        assert.equal(result.status,200,await result.text());
+      };
+      const deliver = id => owner('/admin/orders/'+id,{delivered:true});
+      assert.equal((await summary(b)).balance,config.threshold);
+      assert.equal((await summary(b)).reserved,purchase.data.total);
+      await deliver(purchase.data.id);
       assert.equal((await summary(b)).balance,config.threshold-purchase.data.total);
       assert.equal((await summary(b)).is_low,true);
       const entry = (await request(b,'/wallet/history')).data.entries[0];
-      assert.equal(entry.title,'Order NAV-'+String(purchase.data.id).padStart(3,'0'));
+      assert.equal(entry.title,'Order #'+purchase.data.id);
+      assert.equal(entry.note,undefined);
+      const c = await login('9876510003');
+      await request(c,'/me',{community_id:1,flat:'QA'},'PUT');
+      const credit = await begin('delivery-wallet-500',500,c);
+      await confirm(credit.data.id,'Success',c);
+      const funds = async () => {
+        const s = await summary(c);
+        return [s.balance,s.reserved,s.available];
+      };
+      const place = (ref, items=order.items) => request(c,'/orders',{...order,items,pay:'wallet',client_ref:ref});
+      const ledger = db.prepare('SELECT amount FROM wallet_ledger WHERE order_id=? ORDER BY id');
+      const paid = id => db.prepare('SELECT paid FROM orders WHERE id=?').get(id).paid;
+      const o = (await place('first-wallet')).data;
+      assert.equal(o.total,165); assert.equal(paid(o.id),0);
+      assert.deepEqual(await funds(),[500,165,335]); assert.equal(ledger.all(o.id).length,0);
+      const over = await request(c,'/orders',{...order,items:[{variant_id:2,qty:1}],pay:'wallet',available:9999,total:1});
+      assert.equal(over.status,402);
+      assert.equal((await place('first-wallet')).data.id,o.id);assert.deepEqual(await funds(),[500,165,335]);
+      await Promise.all([deliver(o.id),deliver(o.id)]);
+      assert.deepEqual(await funds(),[335,0,335]);assert.deepEqual(ledger.all(o.id).map(r=>r.amount),[-165]);assert.equal(paid(o.id),1);
+
+      const cancelled = (await place('cancel-before-delivery')).data;
+      assert.equal((await request(c,'/orders/'+cancelled.id+'/cancel',{})).status,200);
+      assert.deepEqual(await funds(),[335,0,335]);assert.equal(ledger.all(cancelled.id).length,0);
+      const short = (await place('delivery-shortfall')).data;
+      await owner('/admin/wallet',{phone:'9876510003',amount:-300,note:'QA adjustment'});
+      assert.deepEqual(await funds(),[35,165,-130]);
+      await deliver(short.id);await deliver(short.id);
+      assert.deepEqual(await funds(),[35,0,35]);assert.equal(ledger.all(short.id).length,0);assert.equal(paid(short.id),0);
+      const failures = db.prepare('SELECT needed,balance FROM wallet_debit_failures WHERE order_id=?').all(short.id);
+      assert.deepEqual(failures.map(f=>[f.needed,f.balance]),[[165,35]]);
+      const uid = db.prepare('SELECT id FROM users WHERE phone=?').get('9876510003').id;
+      const count = () => db.prepare('SELECT count(*) AS n FROM wallet_ledger WHERE customer=?').get(uid).n;
+      const prior = count();
+      const cod = (await request(c,'/orders',order)).data;
+      const upi = (await request(c,'/orders/pay/verify',{...order,test_mode:true,client_ref:'direct-upi'})).data;
+      await deliver(cod.id);await deliver(upi.id);
+      assert.equal(count(),prior);assert.deepEqual(await funds(),[35,0,35]);
+      assert.equal(paid(cod.id),0);assert.equal(paid(upi.id),1);
+
+      // Reproduce the rows saved by slice 1 at placement.
+      function prepaid() {
+        const id = db.prepare("INSERT INTO orders(user_id,date,total,pay_method,paid,created_at) VALUES(?, ?, 10, 'wallet', 1, ?)").run(uid,date,Date.now()).lastInsertRowid;
+        db.prepare("INSERT INTO wallet_ledger(customer,entry_type,amount,order_id,note,created_at) VALUES(?,'order_debit',-10,?,?,?)").run(uid,id,'Order #'+id,Date.now());
+        return id;
+      }
+      const old = prepaid();
+      assert.deepEqual(await funds(),[25,0,25]);await deliver(old);
+      assert.deepEqual(await funds(),[25,0,25]);assert.equal(ledger.all(old).length,1);
+      const reverse = prepaid();
+      assert.equal((await request(c,'/orders/'+reverse+'/cancel',{})).status,200);
+      assert.equal((await request(c,'/orders/'+reverse+'/cancel',{})).status,409);
+      assert.deepEqual(ledger.all(reverse).map(r=>r.amount),[-10,10]);assert.deepEqual(await funds(),[25,0,25]);
+
+      const note = 'Correction for returned pack';
+      await owner('/admin/wallet',{phone:'9876510003',amount:1,note});
+      await owner('/admin/wallet',{phone:'9876510003',amount:2});
+      await owner('/admin/wallet',{phone:'9876510003',amount:3,note:'   '});
+      for (const view of ['recent','all']) {
+        const adjustments = (await request(c,'/wallet/history?view='+view)).data.entries.slice(0,3);
+        assert.deepEqual(adjustments.map(r=>[r.title,r.amount,r.note]),
+          [['Adjustment',3,undefined],['Adjustment',2,undefined],['Adjustment',1,note]]);
+      }
+      assert.ok(!(await history()).some(r=>r.note===note));
+
+      const expired = (await begin('expired-history')).data;
+      db.prepare("UPDATE wallet_topups SET status='expired' WHERE id=?").run(expired.id);
+      const all = (await request(a,'/wallet/history?limit=50')).data.entries;
+      const recent = (await request(a,'/wallet/history?limit=50&view=recent')).data.entries;
+      assert.ok(all.filter(r=>r.topup_id).every(r=>r.title==='Added to wallet'));
+      for (const status of ['failed','expired']) {
+        assert.ok(all.some(r=>r.status===status));assert.ok(!recent.some(r=>r.status===status));
+      }
+      for(const status of ['succeeded','pending']) assert.ok(recent.some(r=>r.status===status));
+      console.log('PASS ₹500 → reserve ₹165 → debit once on delivery; COD and UPI isolation, shortfall, cancellation, client amount ignored, legacy paid orders & reversals');
       const first = (await request(a,'/wallet/history?limit=2')).data;
       const second = (await request(a,'/wallet/history?limit=2&before='+first.next)).data;
       assert.ok(first.next && second.entries.length);

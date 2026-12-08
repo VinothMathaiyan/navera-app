@@ -98,15 +98,16 @@ p = (await call('GET', '/admin/production?date=2026-11-28', null, admin)).j;
 assert.equal(p.locked, true);
 assert.equal(p.paneer_kg, 1.2); // final: only A's order, B's skip honoured
 
-// ---- following Friday 7 pm: B's plan becomes a real 5 Dec order, paid from wallet at the discounted price ----
+// ---- B's plan becomes a real order and reserves its discounted price until delivery ----
 clock.now = () => IST('2026-12-04T19:00:00');
 p = (await call('GET', '/admin/production?date=2026-12-05', null, admin)).j;
 assert.equal(p.paneer_kg, 0.5);
-assert.equal(await bal(B.h), 620); // 1000 - 380
+assert.equal(await bal(B.h), 1000);
+assert.equal((await call('GET','/wallet/summary',null,B.h)).j.available,620);
 const bo = (await call('GET', '/orders', null, B.h)).j[0];
-assert.equal(bo.paid, 1); assert.equal(bo.discount, 20); assert.equal(bo.total, 380);
+assert.equal(bo.paid, 0); assert.equal(bo.discount, 20); assert.equal(bo.total, 380);
 await call('GET', '/admin/production?date=2026-12-05', null, admin); // calling again must not double charge
-assert.equal(await bal(B.h), 620);
+assert.equal((await call('GET','/wallet/summary',null,B.h)).j.reserved,380);
 
 // ---- order stages: made > out > delivered, with customer messages; cannot go backwards ----
 const d = (await call('GET', '/admin/delivery?date=2026-11-28', null, admin)).j;
@@ -140,6 +141,8 @@ assert.ok((await call('GET', '/admin/messages', null, admin)).j.some(m => m.phon
 
 // ---- reviews + trust page ----
 assert.equal((await call('POST', '/reviews', { order_id: bo.id, rating: 5 }, B.h)).s, 409); // B's order is not delivered
+await call('POST', '/admin/orders/'+bo.id, {delivered:true}, admin);
+assert.equal(await bal(B.h),620);
 assert.equal((await call('POST', '/reviews', { order_id: d[0].id, rating: 6 }, A.h)).s, 400);
 assert.equal((await call('POST', '/reviews', { order_id: d[0].id, rating: 4, text: 'Very fresh' }, A.h)).s, 200);
 assert.equal((await call('POST', '/reviews', { order_id: d[0].id, rating: 5 }, A.h)).s, 409); // one review per order
@@ -189,9 +192,10 @@ assert.equal((await call('POST', '/pay/webhook', null, { 'x-razorpay-signature':
 assert.equal(await bal(C.h), 700);
 assert.equal((await call('POST', '/wallet/topup', { amount: 500 }, C.h)).s, 403); // test top-up is off once Razorpay is on
 
-// ---- cancel before cutoff refunds the wallet; admin routes need the key ----
+// ---- cancellation before cutoff releases the reservation; admin routes need the key ----
 const oc = (await call('POST', '/orders', { date: '2026-11-29', items: items(0, 1), pay: 'wallet' }, C.h)).j;
-assert.equal(await bal(C.h), 300);
+assert.equal(await bal(C.h), 700);
+assert.equal((await call('GET','/wallet/summary',null,C.h)).j.available,300);
 assert.equal((await call('POST', `/orders/${oc.id}/cancel`, {}, C.h)).s, 200);
 assert.equal(await bal(C.h), 700);
 assert.equal((await call('GET', '/admin/production?date=2026-11-28')).s, 401);
@@ -273,8 +277,9 @@ const gl = (await call('GET', '/orders', null, G.h)).j;
 assert.deepEqual(gl[0].detail.map(l => [l.name, l.label, l.qty, l.price, l.kind]), [['Fresh Paneer', '200 g', 1, 165, 'paneer']]);
 assert.equal(gl[0].cutoff, new Date(IST('2026-11-28T18:00:00')).toISOString());
 assert.equal(gl[0].can_cancel, true);
-const wc = (await call('GET', '/wallet', null, C.h)).j; // Chitra: top-ups, an order paid from wallet, and its refund
-assert.ok(wc.tx.some(t => t.kind === 'added')); assert.ok(wc.tx.some(t => t.kind === 'refund' && t.order_id === oc.id)); assert.ok(wc.tx.some(t => t.kind === 'order' && t.order_id === oc.id));
+const wc = (await call('GET', '/wallet', null, C.h)).j;
+assert.ok(wc.tx.some(t => t.kind === 'added'));
+assert.ok(!wc.tx.some(t => t.order_id === oc.id)); // cancelled before any debit
 const wd = (await call('GET', '/wallet', null, Dd.h)).j; // Devi got a referral welcome bonus
 assert.equal(wd.promo_received, 50); assert.ok(wd.tx.some(t => t.kind === 'promo'));
 assert.equal((await call('GET', '/me', null, G.h)).j.notif.offers, true);
