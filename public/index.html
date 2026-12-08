@@ -404,10 +404,14 @@ window.addEventListener('popstate', ({state}) => {
     S.sheet = true; openWalletPage(state.shortfall); render(); return;
   }
   if (S.wallet?.checkout) {
-    S.wallet = null; S.sheet = !!state?.co && !!cartCount(); render();
+    const wallet = S.wallet, previousPay = S.co.pay;
+    const confirmed = wallet.flow?.stage === 'succeeded';
+    S.wallet = null; S.sheet = !!state?.co && !!cartCount();
+    if (S.sheet && confirmed && !wallet.error && wallet.summary.available >= checkoutPayable()) S.co.pay = 'wallet';
+    render();
     if (S.sheet) {
       document.querySelector('[data-p="wallet"]')?.scrollIntoView({block:'center'});
-      updateCheckoutFunds();
+      updateCheckoutFunds(confirmed ? previousPay : null);
     }
     return;
   }
@@ -417,7 +421,10 @@ window.addEventListener('popstate', ({state}) => {
       S.tab = 'account';
       if (S.wallet?.flow && !state?.walletFlow) { S.wallet.flow = null; render(); document.getElementById('wallet-add')?.focus(); return; }
       openWalletPage();
-    } else S.wallet = null;
+    } else {
+      S.wallet = null;
+      if (state?.tab) S.tab = state.tab;
+    }
     render(); return;
   }
   if (S.sheet || S.done) {
@@ -531,17 +538,20 @@ function shopView() {
   const sub = pct ? `<section class="card subpromo"><div class="pb rowcard">
       <div><b>Enjoy fresh paneer every week</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">Subscribe &amp; save ${pct}% · Skip or pause anytime</div></div>
       <button class="btn sm" data-a="tab" data-t="subs">Subscribe</button></div></section>` : '';
-  return loc + lowWalletNotice(me.is_low) + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2>Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
+  return loc + lowWalletNotice(me.is_low, true) + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2>Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
     + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
 }
 
 window.pickFreq = k => { if (k === 'once') S.co.mode = 'once'; else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
 
 // one simple checkout page: items, delivery, payment and the price summary together
+function checkoutPayable(total = cartTotal()) {
+  return S.co.mode === 'repeat' ? total - Math.round(total * S.cat.sub_discount_pct / 100) : total;
+}
 function checkoutPage() {
   const me = ME(), guest = !S.me, items = cartItems(), total = cartTotal(), co = S.co, available = me.available ?? 0, pct = S.cat.sub_discount_pct;
   const repeat = co.mode === 'repeat', freqType = repeat ? String(co.every) : 'once';
-  const off = repeat ? Math.round(total * pct / 100) : 0, pay = total - off;
+  const pay = checkoutPayable(total), off = total - pay;
   const slot = S.slots.find(s => s.date === co.date);
   const shortfall = Math.max(0, pay - available), noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
   if (co.pay === 'wallet' && shortfall) co.pay = onlineOk ? 'upi' : 'cod';
@@ -597,7 +607,7 @@ function donePage() {
   <div style="padding:0 20px 190px;text-align:center">
     <div class="done-ico">${ICO.check(36)}</div>
     <h2>${d.sub ? 'Subscription started' : 'Order confirmed'}</h2>
-    <p class="muted" style="margin-top:4px">${d.sub ? 'Plan' : 'Order'} ID <b style="color:var(--nv-text)">#${d.id}</b></p>
+    <p class="muted" style="margin-top:4px">${d.sub ? 'Plan ID' : 'Order'} <b style="color:var(--nv-text)">#${d.id}</b></p>
     <div class="card" style="margin:18px 0;text-align:left"><div class="pb">
       <div class="kv"><span>${d.sub ? 'First delivery' : 'Delivery date'}</span><b>${DL(d.date)}</b></div>
       <div class="kv"><span>Items</span><b style="text-align:right">${esc(d.items)}</b></div>
@@ -836,7 +846,7 @@ function ordersView() {
   const past = S.orders.filter(isPastOrder).sort((a, b) => b.created_at - a.created_at || b.id - a.id);
   const tab = S.orderTab || (upcoming.length ? 'upcoming' : 'past');
   const list = tab === 'past' ? past : upcoming;
-  return `<main class="orders-page"><h1>My orders</h1>${lowWalletNotice(S.me?.is_low)}<div class="tabsrow" role="group" aria-label="Order history">
+  return `<main class="orders-page"><h1>My orders</h1>${lowWalletNotice(S.me?.is_low, true)}<div class="tabsrow" role="group" aria-label="Order history">
     ${[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => `<button class="chip ${tab === k ? 'on' : ''}" aria-pressed="${tab === k}" data-a="otab" data-k="${k}">${label}</button>`).join('')}
   </div>${list.length ? list.map(orderCard).join('') : `<div class="pad"><p class="muted">No ${tab} orders.</p>${tab === 'upcoming' ? '<button class="btn" style="margin-top:12px" data-a="tab" data-t="shop">Start shopping</button>' : ''}</div>`}</main>`;
 }
@@ -1124,15 +1134,19 @@ function openCheckout(replace = false) {
   updateCheckoutFunds();
 }
 let checkoutFundsRequest = 0;
-async function updateCheckoutFunds() {
+async function updateCheckoutFunds(paymentBeforeTopup = null) {
   const user = S.me, request = ++checkoutFundsRequest;
+  const previousPay = S.co.pay;
   if (!user) return;
   try {
     const {balance, reserved, available, is_low} = await api('/wallet/summary');
     if (request !== checkoutFundsRequest || user !== S.me || !S.sheet || S.wallet?.checkout || S.busy) return;
     const changed = user.available !== available || user.balance !== balance || user.is_low !== is_low;
     Object.assign(user, {balance, reserved, available, is_low});
-    if (changed) render();
+    if (paymentBeforeTopup !== null && S.co.pay === previousPay) {
+      S.co.pay = available >= checkoutPayable() ? 'wallet' : paymentBeforeTopup;
+    }
+    if (changed || S.co.pay !== previousPay) render();
   } catch { /* Placement checks available funds again on the server. */ }
 }
 const act = {
@@ -1171,7 +1185,7 @@ const act = {
       const sub = S.co.mode === 'repeat', items = cartItems(), text = cartText();
       // one reference per checkout: tapping twice, or retrying after a bad connection, can never create a second order
       const b = { date: S.co.date, items, pay: S.co.pay, client_ref: S.co.ref || (S.co.ref = Date.now() + '-' + Math.random().toString(36).slice(2, 7)) };
-      const total = cartTotal(), pay = sub ? total - Math.round(total * S.cat.sub_discount_pct / 100) : total;
+      const pay = checkoutPayable();
       const finish = (id, p) => {
         S.done = { sub, id, date: b.date, total: pay, pay: p, items: text };
         S.cart = {}; saveCart(); S.sheet = false; S.co.mode = 'once'; S.co.ref = null;

@@ -60,16 +60,17 @@ export function setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode
     const cursor = before ? before.split(':').map(Number) : [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
     if (!cursor.every(Number.isSafeInteger)) bad('Invalid history cursor');
     const rows = q(`SELECT * FROM (
-      SELECT id*2 AS seq, created_at, amount, entry_type AS type, order_id, topup_id,
+      SELECT id*2 AS seq, created_at, amount, entry_type AS type, order_id, topup_id, note,
         CASE WHEN entry_type='topup' THEN 'succeeded' END AS status
         FROM wallet_ledger WHERE customer=?
-      UNION ALL SELECT id*2+1, created_at, amount, 'topup', NULL, id, status
+      UNION ALL SELECT id*2+1, created_at, amount, 'topup', NULL, id, NULL, status
         FROM wallet_topups WHERE customer=? AND status IN ('pending','failed','expired') AND (?=0 OR status='pending')
     ) WHERE (created_at,seq) < (?,?) ORDER BY created_at DESC,seq DESC LIMIT ?`,
       customer, customer, Number(recent), ...cursor, limit + 1);
     const entries = rows.slice(0, limit).map(r => ({
       amount: r.amount, created_at: r.created_at, status: r.status, topup_id: r.topup_id,
-      title: r.type === 'order_debit' ? 'Order NAV-' + String(r.order_id).padStart(3,'0')
+      ...(r.type === 'adjustment' && r.note?.trim() ? {note:r.note} : {}),
+      title: r.type === 'order_debit' ? 'Order #' + r.order_id
         : r.type === 'adjustment' ? 'Adjustment' : 'Added to wallet'
     }));
     const last = rows[limit-1];

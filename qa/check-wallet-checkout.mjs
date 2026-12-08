@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(),'navera-checkout-'));
-const out = fileURLToPath(new URL('./wallet-slice-2/',import.meta.url));
+const out = fileURLToPath(new URL('./wallet-polish/',import.meta.url));
 fs.mkdirSync(out,{recursive:true});
 Object.assign(process.env,{DB:path.join(work,'wallet.db'),NODE_ENV:'test',WALLET_TEST_MODE:'true',
   ADMIN_KEY:'local-browser-fixture',MSG91_AUTH_KEY:'',RAZORPAY_KEY_ID:'',WHATSAPP_TOKEN:''});
@@ -92,36 +92,57 @@ try {
     await until('!!document.querySelector("[data-p=wallet]")');
   };
   const walletOpt='[data-p=wallet]', shortfall=a('walletShortfall');
+  const chosen=method=>q('[data-p='+method+']')+'?.getAttribute("aria-pressed")==="true"';
+  const openShortfall=async()=>{await tap(shortfall);await until('!!'+q('#wallet-amount'));};
   const available=()=>api('/wallet/summary');
-  const topup=async(result)=>{
+  const topup=async(result,beforeClose)=>{
     await tap('#wallet-add');await tap(a('walletContinue'));await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
-    await tap('[data-result="'+result+'"]');await until('S.wallet.flow && !S.wallet.flow.busy && S.wallet.flow.stage!=="provider"');await close();
+    await tap('[data-result="'+result+'"]');await until('S.wallet.flow && !S.wallet.flow.busy && S.wallet.flow.stage!=="provider"');
+    if (beforeClose) await beforeClose();
+    await close();
   };
 
   await wallet();
-  assert.equal(await evaluate(q('#wallet-balance')+'.textContent'),'₹0');assert.equal(await evaluate('!!document.querySelector(".wallet-link,.wallet-reserved,.wallet-low")'),false);
+  assert.equal(await evaluate(q('#wallet-balance')+'.textContent'),'₹0');assert.equal(await evaluate('!!document.querySelector(".wallet-link,.wallet-reserved,.wallet-available,.wallet-low")'),false);
   assert.equal(await evaluate('getComputedStyle(document.getElementById("wallet-balance")).fontVariantNumeric'),'lining-nums tabular-nums');
-  await shot('01-zero-wallet');await topup('Success');await tap(a('back2'));await tab('shop');
+  await topup('Success');await tap(a('back2'));await tab('shop');
   await checkout(1);assert.ok(await evaluate(q('[data-p=upi]')+'.getAttribute("aria-pressed")==="true"'));
-  await tap(walletOpt);assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);await shot('02-checkout-wallet-available',walletOpt);
+  await tap(walletOpt);assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);
   await tap(a('place'));await until('!!S.done && !S.busy');
   const first=await evaluate('S.done.id');const s=await available();assert.deepEqual([s.balance,s.reserved,s.available],[500,165,335]);
-  await tap(a('donecl'));await wallet();await tap('.wallet-reserved summary');
-  assert.ok((await evaluate(q('.wallet-reserved')+'.innerText')).includes('₹165 reserved for upcoming wallet orders'));await shot('03-wallet-reserved');
+  const orderTitle='Order #'+first;
+  assert.equal(await evaluate(q('h2 + p')+'.textContent'),orderTitle);
+  await tap(a('donecl'));await wallet();
+  assert.ok((await evaluate(q('.wallet-reserved')+'.textContent')).includes('₹165 reserved for upcoming wallet orders'));
+  assert.equal(await evaluate(q('.wallet-available')+'.textContent'),'₹335 available for new orders');
+  await shot('02-reserved-and-available');
+  await tap('.wallet-reserved summary');assert.ok(await evaluate(q('.wallet-reserved')+'.open'));
   await tap(a('back2'));await tab('shop');await checkout(2);
   assert.ok(await evaluate(q(walletOpt)+'.disabled'));assert.equal(await evaluate(q(shortfall)+'.textContent'),'Add ₹65 to use wallet');
   assert.ok(await evaluate('!document.querySelector("[data-p=cod]").disabled && !document.querySelector("[data-p=upi]").disabled'));
-  await shot('04-checkout-wallet-shortfall',shortfall);
   const cart=await evaluate('JSON.stringify(S.cart)'),date=await evaluate('S.co.date');
-  await tap(shortfall);await until('!!document.querySelector("#wallet-amount")');
-  assert.equal(await evaluate(q('#wallet-amount')+'.value'),'65');await shot('05-exact-shortfall');
-  await topup('Success');await until('!!document.querySelector("[data-p=wallet]") && !document.querySelector("[data-p=wallet]").disabled');
+  await tap('[data-p=cod]');
+  await openShortfall();await tap('.wallet-header '+a('walletClose'));await until(chosen('cod'));
+  for (const outcome of ['Pending','Failed']) {
+    await openShortfall();await topup(outcome);await until(chosen('cod'));
+    assert.equal((await available()).available,335);
+  }
+  await openShortfall();assert.equal(await evaluate(q('#wallet-amount')+'.value'),'65');
+  await topup('Success');await until(chosen('wallet'));
   assert.equal(await title(),'Checkout');assert.equal(await evaluate('JSON.stringify(S.cart)'),cart);assert.equal(await evaluate('S.co.date'),date);
   assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet (₹400 available)Deducted after delivery.');
-  assert.equal(await evaluate(q(walletOpt)+'.getAttribute("aria-pressed")'),'false');await shot('06-return-to-checkout',walletOpt);
+  await shot('01-checkout-wallet-selected',walletOpt);
+  // Increase the existing cart, then make a successful partial top-up.
+  await tap('[data-a=qty][data-id="2"][data-d="1"]');await tap('[data-p=cod]');await openShortfall();
+  assert.equal(await evaluate(q('#wallet-amount')+'.value'),'400');
+  await evaluate('document.querySelector("#wallet-amount").select()');await cdp('Input.insertText',{text:'50'});
+  await topup('Success');await until(chosen('cod'));await until(q(shortfall)+'?.textContent==="Add ₹350 to use wallet"');
+  assert.equal(await evaluate(q(walletOpt)+'.disabled'),true);
   await tap(a('closeco'));await until('!S.sheet');
   await api('/admin/orders/'+first,{delivered:true},'POST',true);
-  await api('/admin/wallet',{phone,amount:-300,note:'QA adjustment'},'POST',true);
+  const note='Correction to an earlier test credit';
+  await api('/admin/wallet',{phone,amount:-300,note},'POST',true);
+  await api('/admin/wallet',{phone,amount:1},'POST',true);
   // Isolated fixtures for pending, failed and expired payment attempts; expiry timing is outside this slice.
   for(const [name,amount] of [['Pending',100],['Failed',125],['Expired',150]]) {
     const attempt=await api('/wallet/topups',{idempotency_key:'qa-status-'+name,amount});
@@ -129,19 +150,39 @@ try {
       const db=new DatabaseSync(process.env.DB);db.prepare("UPDATE wallet_topups SET status='expired' WHERE id=?").run(attempt.id);db.close();
     } else await api('/wallet/topups/'+attempt.id+'/test-confirm',{outcome:name});
   }
-  await tab('shop');await until('!!document.querySelector(".wallet-low")');await shot('07-home-low-balance');
-  await tab('orders');await until('!!document.querySelector(".orders-page .wallet-low")');await shot('08-orders-low-balance');
-  await wallet();
+  const banner='button.wallet-low';
+  for (const [page,file] of [['shop','04-home-wallet-banner'],['orders','05-orders-wallet-banner']]) {
+    await tab(page);await until('!!'+q(banner));
+    if(page==='orders') assert.equal(await evaluate(q('.order-link')+'.textContent'),orderTitle);
+    const size=await evaluate('(()=>{const r='+q(banner)+'.getBoundingClientRect();return [r.width,r.height]})()');
+    assert.ok(size.every(n=>n>=44));console.log(page+' banner '+size.join(' × ')+' CSS px');
+    await shot(file);await tap(banner);await until('!!'+q('#wallet-amount'));
+    assert.equal(await title(),'Wallet');assert.equal(await evaluate('!!'+q(banner)),false);
+    await tap(a('back2'));await until('S.tab==='+JSON.stringify(page)+' && !S.sub');
+  }
+  await tap(banner);await until('!!'+q('#wallet-amount'));
   assert.ok(await evaluate('!!document.querySelector(".wallet-row-pending") && !!document.querySelector(".wallet-row-success") && !document.querySelector(".wallet-row-failed")'));
   assert.ok(await evaluate(q('.wallet-link')+'.getBoundingClientRect().height>=44'));
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".wallet-row-pending .wallet-status")).color'),'rgb(133, 84, 0)');
-  await shot('09-recent-transactions','.wallet-heading');
-  await tap('[data-s=wallet-history]');await until('document.querySelectorAll(".wallet-row-failed").length===2');
+  assert.equal(await evaluate(q('.wallet-note')+'.textContent'),note);
+  await tap('[data-s=wallet-history]');await until('document.querySelectorAll(".wallet-row-failed").length===3');
   assert.equal(await title(),'Wallet history');assert.ok(!(await evaluate('document.body.innerText')).includes('All transactions'));
   const rows=await evaluate('[...document.querySelectorAll(".wallet-row-failed")].map(e=>[e.querySelector("strong").textContent,e.querySelector(".wallet-value").textContent,e.querySelector(".wallet-status").textContent,getComputedStyle(e.firstElementChild).color])');
-  assert.deepEqual(rows.map(r=>[r[0],r[2],r[3]]),Array(2).fill(['Added to wallet','Failed','rgb(95, 107, 97)']));
-  assert.deepEqual(rows.map(r=>r[1]).sort(),['₹125','₹150']);
-  await shot('10-history-failed-expired');assert.deepEqual(errors,[]);
+  assert.deepEqual(rows.map(r=>[r[0],r[2],r[3]]),Array(3).fill(['Added to wallet','Failed','rgb(95, 107, 97)']));
+  assert.deepEqual(rows.map(r=>r[1]).sort(),['₹125','₹150','₹65']);
+  const adjustments=await evaluate('[...document.querySelectorAll(".wallet-history li")].filter(e=>e.querySelector("strong").textContent==="Adjustment").map(e=>e.querySelector(".wallet-note")?.textContent??null)');
+  assert.deepEqual(adjustments,[null,note]);
+  assert.ok(await evaluate('[...document.querySelectorAll(".wallet-history strong")].some(e=>e.textContent==='+JSON.stringify(orderTitle)+')'));
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".wallet-note")).color'),'rgb(99, 99, 99)');
+  await shot('03-adjustment-note','.wallet-note');
+
+  // Another device reserves funds after confirmation, while the success sheet is still open.
+  await tap(a('back2'));await until('!!'+q('#wallet-amount'));await tap(a('back2'));await until('!S.sub');
+  await tab('shop');await tap('.cartbtn');await openShortfall();
+  await topup('Success',()=>api('/orders',{date,items:[{variant_id:1,qty:1}],pay:'wallet',client_ref:'parallel-order'}));
+  await until(q(shortfall)+'?.textContent==="Add ₹165 to use wallet"');
+  assert.ok(await evaluate(chosen('cod')));
+  assert.deepEqual(errors,[]);
   console.log('PASS 360px checkout, shortfall round trip, history polish, banners and zero wallet. No uncaught page errors.');
 } finally {
   socket?.close();chrome.kill();server.closeAllConnections();await new Promise(ok=>server.close(ok));

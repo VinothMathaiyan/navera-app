@@ -607,7 +607,7 @@ R('POST', '/api/admin/wallet', 'admin', c => { // owner credits wallet after a c
   const a = Number(c.b.amount);
   if (!Number.isInteger(a) || a === 0) bad('Enter a whole-rupee amount');
   if (balance(u.id) + a < 0) bad('Insufficient wallet balance');
-  adjustment(u.id, a, c.b.note || 'Added by Navera'); return { balance: balance(u.id) };
+  adjustment(u.id, a, String(c.b.note ?? '').trim()); return { balance: balance(u.id) };
 });
 R('GET', '/api/admin/trust', 'admin', () => ({ story: content('story'), certs: content('certs'),
   reviews: q('select r.id, r.rating, r.text, r.approved, r.ts, u.name from reviews r join users u on u.id=r.user_id order by r.id desc limit 50') }));

@@ -113,7 +113,8 @@ if (!mode) {
       assert.equal((await summary(b)).balance,config.threshold-purchase.data.total);
       assert.equal((await summary(b)).is_low,true);
       const entry = (await request(b,'/wallet/history')).data.entries[0];
-      assert.equal(entry.title,'Order NAV-'+String(purchase.data.id).padStart(3,'0'));
+      assert.equal(entry.title,'Order #'+purchase.data.id);
+      assert.equal(entry.note,undefined);
       const c = await login('9876510003');
       await request(c,'/me',{community_id:1,flat:'QA'},'PUT');
       const credit = await begin('delivery-wallet-500',500,c);
@@ -166,6 +167,17 @@ if (!mode) {
       assert.equal((await request(c,'/orders/'+reverse+'/cancel',{})).status,200);
       assert.equal((await request(c,'/orders/'+reverse+'/cancel',{})).status,409);
       assert.deepEqual(ledger.all(reverse).map(r=>r.amount),[-10,10]);assert.deepEqual(await funds(),[25,0,25]);
+
+      const note = 'Correction for returned pack';
+      await owner('/admin/wallet',{phone:'9876510003',amount:1,note});
+      await owner('/admin/wallet',{phone:'9876510003',amount:2});
+      await owner('/admin/wallet',{phone:'9876510003',amount:3,note:'   '});
+      for (const view of ['recent','all']) {
+        const adjustments = (await request(c,'/wallet/history?view='+view)).data.entries.slice(0,3);
+        assert.deepEqual(adjustments.map(r=>[r.title,r.amount,r.note]),
+          [['Adjustment',3,undefined],['Adjustment',2,undefined],['Adjustment',1,note]]);
+      }
+      assert.ok(!(await history()).some(r=>r.note===note));
 
       const expired = (await begin('expired-history')).data;
       db.prepare("UPDATE wallet_topups SET status='expired' WHERE id=?").run(expired.id);
