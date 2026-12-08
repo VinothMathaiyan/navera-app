@@ -149,20 +149,21 @@ function priceItems(items) {
 const subTotal = rows => rows.reduce((s, r) => s + r.price * r.qty, 0);
 const subDiscount = sum => Math.round(sum * setting('sub_discount_pct') / 100); // repeat-plan saving
 
-function createOrder(u, date, items, pay, subId = null) {
+function createOrder(u, date, items, pay, subId = null, clientRef = null) {
   const rows = priceItems(items), sum = subTotal(rows);
   const discount = subId ? subDiscount(sum) : 0, total = sum - discount;
   return tx(() => {
-    let paid = 0;
-    if (pay === 'wallet') {
-      if (balance(u.id) >= total) paid = 1;
-      else if (subId) pay = 'cod'; // repeat orders fall back to pay-on-delivery
-      else bad('Not enough wallet balance', 402);
+    if (clientRef) {
+      const existing = one('select id from orders where user_id=? and client_ref=?', u.id, clientRef);
+      if (existing) return existing.id;
     }
-    const id = run('insert into orders(user_id,date,total,discount,pay_method,paid,sub_id,created_at) values(?,?,?,?,?,?,?,?)',
-      u.id, date, total, discount, pay, paid, subId, clock.now()).lastInsertRowid;
+    if (pay === 'wallet' && walletStore.funds(u.id).available < total) {
+      if (subId) pay = 'cod'; // existing fallback for materialised repeat deliveries
+      else bad('Not enough available in your wallet. Choose another payment method or add money.', 402);
+    }
+    const id = run('insert into orders(user_id,date,total,discount,pay_method,sub_id,created_at,client_ref) values(?,?,?,?,?,?,?,?)',
+      u.id, date, total, discount, pay, subId, clock.now(), clientRef).lastInsertRowid;
     for (const r of rows) run('insert into order_items values(?,?,?,?)', id, r.id, r.qty, r.price);
-    if (paid && total) walletStore.append(u.id, 'order_debit', -total, `Order #${id}`, id);
     return id;
   });
 }
@@ -186,8 +187,8 @@ function materialise(date) {
       const items = q('select variant_id, qty from sub_items where sub_id=?', s.id);
       const id = createOrder(u, date, items, s.pay_method, s.id);
       const o = one('select * from orders where id=?', id);
-      msg(u.phone, `Hi ${u.name}, your repeat order #${id} for ${fmt(date)} is locked in: ${itemsText(id)}. Total ₹${o.total} (${o.paid ? 'paid from wallet' : 'pay on delivery'}).`);
-      if (s.pay_method === 'wallet' && balance(u.id) < o.total) // not enough left for the next one
+      msg(u.phone, `Hi ${u.name}, your repeat order #${id} for ${fmt(date)} is locked in: ${itemsText(id)}. Total ₹${o.total} (${o.pay_method === 'wallet' ? 'reserved in wallet' : 'pay on delivery'}).`);
+      if (s.pay_method === 'wallet' && walletStore.funds(u.id).available < o.total)
         msg(u.phone, `Hi ${u.name}, your Navera Fresh wallet balance is ₹${balance(u.id)}. Please add money so your next repeat order is paid automatically.`);
     } catch (e) { console.error('repeat order failed for plan', s.id, e.message); } // e.g. product switched off
   }
@@ -215,15 +216,20 @@ function production(date) {
 const STAGES = ['placed', 'sourced', 'made', 'out', 'delivered'];
 function setStage(o, st) {
   const idx = STAGES.indexOf(st);
-  if (idx <= STAGES.indexOf(o.status)) return;
   const t = clock.now();
-  run(`update orders set status=?,
-    sourced_at=coalesce(sourced_at,?),
-    made_at=case when ?>=2 then coalesce(made_at,?) else made_at end,
-    out_at=case when ?>=3 then coalesce(out_at,?) else out_at end,
-    delivered_at=case when ?=4 then ? else delivered_at end
-    where id=?`,
-    st, t, idx, t, idx, t, idx, t, o.id);
+  const changed = tx(() => {
+    const current = one('select status from orders where id=?', o.id);
+    if (!current || current.status === 'cancelled' || idx <= STAGES.indexOf(current.status)) return false;
+    run(`update orders set status=?,
+      sourced_at=coalesce(sourced_at,?),
+      made_at=case when ?>=2 then coalesce(made_at,?) else made_at end,
+      out_at=case when ?>=3 then coalesce(out_at,?) else out_at end,
+      delivered_at=case when ?=4 then ? else delivered_at end where id=?`,
+      st, t, idx, t, idx, t, idx, t, o.id);
+    if (st === 'delivered') walletStore.debitOnDelivery(o.id);
+    return true;
+  });
+  if (!changed) return;
 
   const hi = `Hi ${o.name}, `;
   if (st === 'sourced') msg(o.phone, `${hi}fresh milk has been sourced from our partner farmers for your Navera Fresh order #${o.id}.`);
@@ -249,7 +255,7 @@ function rewardReferral(uid) { // both sides get the bonus when the new customer
 // ---------- routes ----------
 const routes = [];
 const R = (m, p, auth, h) => routes.push([m, new RegExp('^' + p + '$'), auth, h]);
-const meOut = u => ({ id: u.id, name: u.name, phone: u.phone, community_id: u.community_id, flat: u.flat, ref_code: u.ref_code, balance: balance(u.id),
+const meOut = u => ({ id: u.id, name: u.name, phone: u.phone, community_id: u.community_id, flat: u.flat, ref_code: u.ref_code, ...walletStore.funds(u.id),
   email: u.email || '', gender: u.gender || '', dob: u.dob || '', family: u.family || 1, notif: notifOf(u) });
 const notifOf = u => { let n = {}; try { n = JSON.parse(u.notif || '{}'); } catch { /* ignore */ } return { sub_reminders: n.sub_reminders !== false, offers: n.offers !== false }; };
 const normPhone = p => { const d = String(p || '').replace(/\D/g, '').slice(-10); return /^[6-9]\d{9}$/.test(d) ? d : null; };
@@ -358,14 +364,16 @@ R('POST', '/api/orders', 'user', c => {
     if (existing) return existing;
   }
   if (!slots(c.u.community_id, 12).some(s => s.date === date)) bad('That delivery day is closed. Pick another.', 409);
-  const id = createOrder(c.u, date, items, pay === 'wallet' ? 'wallet' : 'cod');
-  if (client_ref) run('update orders set client_ref=? where id=?', String(client_ref), id);
+  const id = createOrder(c.u, date, items, pay === 'wallet' ? 'wallet' : 'cod', null, client_ref ? String(client_ref) : null);
   const o = one('select * from orders where id=?', id);
-  msg(c.u.phone, `Hi ${c.u.name}, order #${id} is confirmed for ${fmt(date)}: ${itemsText(id)}. Total ₹${o.total} (${o.paid ? 'paid from wallet' : 'pay on delivery'}). Thank you, Navera Fresh!`);
+  msg(c.u.phone, `Hi ${c.u.name}, order #${id} is confirmed for ${fmt(date)}: ${itemsText(id)}. Total ₹${o.total} (${o.pay_method === 'wallet' ? 'reserved in wallet' : 'pay on delivery'}). Thank you, Navera Fresh!`);
   return { id, total: o.total };
 });
 R('GET', '/api/orders', 'user', c => q('select * from orders where user_id=? order by date desc, id desc limit 30', c.u.id)
-  .map(o => ({ ...o, items: itemsText(o.id), lines: q('select variant_id, qty from order_items where order_id=?', o.id),
+  .map(o => ({ ...o, wallet_refunded: o.status === 'cancelled' && o.pay_method === 'wallet' && !!(
+      one("select 1 from wallet_ledger where order_id=? and entry_type='adjustment' and note=?", o.id, `Refund order #${o.id}`) ||
+      one('select 1 from wallet_tx where user_id=? and note=?', c.u.id, `Refund order #${o.id}`)),
+    items: itemsText(o.id), lines: q('select variant_id, qty from order_items where order_id=?', o.id),
     detail: q(`select oi.qty, oi.price, v.label, p.name, p.kind from order_items oi join variants v on v.id=oi.variant_id
       join products p on p.id=v.product_id where oi.order_id=?`, o.id),
     cutoff: new Date(cutoffTs(o.date)).toISOString(),
@@ -377,7 +385,10 @@ R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
     if (!run("update orders set status='cancelled' where id=? and status='placed'", o.id).changes)
       bad('Order already changed', 409);
     if (o.paid && o.pay_method === 'wallet') {
-      adjustment(c.u.id, o.total, `Refund order #${o.id}`, o.id);
+      // Slice 1 debits are in the ledger; older ones may be part of a migrated opening balance.
+      const debit = one("select amount from wallet_ledger where customer=? and order_id=? and entry_type='order_debit'", c.u.id, o.id)
+        || one("select amount from wallet_tx where user_id=? and note=? and amount<0", c.u.id, `Order #${o.id}`);
+      if (debit) adjustment(c.u.id, -debit.amount, `Refund order #${o.id}`, o.id);
       run('update orders set paid=0 where id=?', o.id);
     }
   });
@@ -575,7 +586,7 @@ R('GET', '/api/admin/delivery', 'admin', c => {
 });
 R('POST', '/api/admin/orders/(\\d+)', 'admin', c => {
   const o = one('select o.*, u.phone, u.name from orders o join users u on u.id=o.user_id where o.id=?', c.m[1]) || bad('Not found', 404);
-  if (c.b.paid) run('update orders set paid=1 where id=?', o.id);
+  if (c.b.paid && o.pay_method !== 'wallet') run('update orders set paid=1 where id=?', o.id);
   const st = c.b.delivered ? 'delivered' : c.b.stage;
   if (st) { if (!STAGES.includes(st) || o.status === 'cancelled') bad('Cannot move this order'); setStage(o, st); }
   return { ok: true };

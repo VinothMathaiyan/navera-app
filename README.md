@@ -18,14 +18,14 @@ $env:PORT = "55249"
 node server.js
 ```
 
-Open the printed localhost address, sign in and choose **Account → Wallet**. Presets select an amount. Continue to the test provider and choose a simulated outcome. Only server-confirmed Success deposits a top-up. The simulator is off by default. Wallet orders deduct at placement.
+Open the printed localhost address, sign in and choose **Account → Wallet**. Presets select an amount. Continue to the test provider and choose a simulated outcome. Only server-confirmed Success deposits a top-up. The simulator is off by default. Wallet orders reserve funds at placement and deduct once on delivery. A delivery shortfall leaves the order unpaid and records a local debit failure.
 The local server prints its owner key at startup. Set `ADMIN_KEY` to keep the same key across restarts. Data is one file, `navera.db`. Back it up. To reset test data, stop the app and delete it.
 
 ## How an order flows (same process as an Akshayakalpa-style subscription app)
 1. Customer signs in with an SMS code, saves address (community and flat).
 2. Picks paneer / ghee, then *Just once* or *Repeat* (weekly, 2 weeks, 4 weeks, with the repeat saving applied), picks a delivery day.
-3. Pays from the **wallet** (topped up by UPI/card through Razorpay) or on delivery.
-4. Until the cutoff (6 PM the day before) the customer can skip, pause, edit or cancel. Repeat plans become real orders at the cutoff and are charged to the wallet automatically. If the wallet is short, that delivery switches to pay on delivery and the customer is told to top up.
+3. Chooses direct payment, pay on delivery, or the optional wallet. Wallet checkout shows the ledger balance minus existing reservations.
+4. Until the cutoff (6 PM the day before) the customer can skip, pause, edit or cancel. Repeat plans become real orders at the cutoff and reserve wallet funds for delivery. If the wallet is short, that delivery switches to pay on delivery and the customer is told to top up.
 5. Owner dashboard **Batch** shows kg of paneer and litres of milk to prepare. One tap, *Mark whole batch as made*, messages every customer.
 6. Owner moves orders through **Made, Out for delivery, Delivered** (customer sees a live tracking timeline and gets a WhatsApp message at each step).
 7. After delivery the customer can rate the order. Reviews show on the *Our farm* page (owner can hide any).
