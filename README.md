@@ -4,6 +4,12 @@ Ordering, repeat plans (subscribe and save), a local prototype wallet, SMS login
 batch calculator, order tracking, farm/trust page, reviews, referrals and an owner dashboard,
 for paneer and ghee. No packages to install. Needs **Node 22.13 or newer**.
 
+## Isolated customer preview
+
+On Windows, double-click **Start Navera Preview.cmd**. On any platform, run `node preview.mjs` and open the printed address. Sign in with the code shown on screen. The preview uses an in-memory database, clears external provider credentials and enables the wallet simulator for local use.
+
+In Codespaces, open the forwarded port **3000**. The launcher uses `--codespaces` and disables the wallet simulator, including when the environment already has `WALLET_TEST_MODE=true`.
+
 ## Run it (test mode, no keys needed)
 ```
 npm start          # customer app: http://localhost:3000   owner dashboard: http://localhost:3000/admin

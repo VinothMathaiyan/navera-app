@@ -1,0 +1,15 @@
+{
+  "name": "Navera customer preview",
+  "image": "node:24-bookworm",
+  "remoteUser": "node",
+  "postStartCommand": "nohup node preview.mjs --codespaces > /tmp/navera-preview.log 2>&1 < /dev/null &",
+  "forwardPorts": [
+    3000
+  ],
+  "portsAttributes": {
+    "3000": {
+      "label": "Navera customer preview",
+      "onAutoForward": "openBrowserOnce"
+    }
+  }
+}
