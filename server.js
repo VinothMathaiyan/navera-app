@@ -56,7 +56,7 @@ for (const [t, c, d] of [
   ['orders', 'sourced_at', 'int'], ['orders', 'made_at', 'int'], ['orders', 'out_at', 'int'],
   ['orders', 'discount', 'int default 0'], ['otps', 'tries', 'int default 0'],
   ['users', 'email', 'text'], ['users', 'gender', 'text'], ['users', 'dob', 'text'], ['users', 'family', 'int'],
-  ['orders', 'client_ref', 'text'], ['users', 'notif', 'text']
+  ['orders', 'client_ref', 'text'], ['users', 'notif', 'text'], ['subs', 'paused_from', 'text']
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
 try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
@@ -175,7 +175,14 @@ function createOrder(u, date, items, pay, subId = null, clientRef = null) {
 const isDue = (s, d) => d >= s.start_date && daysBetween(s.start_date, d) % (7 * s.every) === 0;
 // "Until I resume" stores this far-future date, so every check below treats the plan as paused with no schema change.
 const PAUSED_OPEN = '9999-12-31';
-const isPaused = (s, d) => !!s.paused_until && d <= s.paused_until;
+// A pause covers paused_from..paused_until. Week-based pauses leave paused_from empty (paused from today), so they work as before.
+const isPaused = (s, d) => !!s.paused_until && d <= s.paused_until && (!s.paused_from || d >= s.paused_from);
+// The plan's next n delivery dates, starting with the first one still before its cutoff. One already being prepared is left out, so it still arrives.
+function openPlanDates(s, n) {
+  const out = [];
+  for (let d = today(), i = 0; out.length < n && i < 800; d = addDays(d, 1), i++) if (isDue(s, d) && isOpen(d)) out.push(d);
+  return out;
+}
 
 function dueSubs(date) {
   return q("select * from subs where status='active'").filter(s => isDue(s, date) && !isPaused(s, date)
@@ -431,8 +438,10 @@ const subOut = s => {
   const next = upcoming.find(u => !u.skipped && !u.paused); // next delivery that will really happen
   const change = upcoming.find(u => !u.locked); // the first delivery a quantity change can still reach
   const pausedNow = !!s.paused_until && s.paused_until >= today(); // an expired pause date no longer counts
+  let backOn = null; // first plan delivery after the pause
+  if (pausedNow && s.paused_until !== PAUSED_OPEN) for (let d = addDays(s.paused_until, 1), i = 0; !backOn && i < 60; d = addDays(d, 1), i++) if (isDue(s, d)) backOn = d;
   return { ...s, items, upcoming, full_price: full, saving: off, per_delivery: full - off,
-    paused: pausedNow, paused_open: pausedNow && s.paused_until === PAUSED_OPEN,
+    paused: pausedNow, paused_open: pausedNow && s.paused_until === PAUSED_OPEN, back_on: backOn,
     next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null };
 };
 const mySub = c => one("select * from subs where id=? and user_id=? and status!='cancelled'", c.m[1], c.u.id) || bad('Not found', 404);
@@ -456,13 +465,19 @@ const patchSub = c => {
   const s = mySub(c);
   const a = c.b.action;
   if (a === 'pause' && c.b.until === 'resume') { // paused with no end date, until the customer taps Resume
-    run('update subs set paused_until=? where id=?', PAUSED_OPEN, s.id);
+    run('update subs set paused_from=?, paused_until=? where id=?', openPlanDates(s, 1)[0] || null, PAUSED_OPEN, s.id);
+  } else if (a === 'pause' && c.b.deliveries !== undefined) { // pause exactly the next n deliveries that can still be changed
+    const n = Number(c.b.deliveries);
+    if (!Number.isInteger(n) || n < 1 || n > 12) bad('Pick how many deliveries to pause');
+    const dates = openPlanDates(s, n);
+    if (dates.length < n) bad('Could not find those deliveries. Please try again.', 409);
+    run('update subs set paused_from=?, paused_until=? where id=?', dates[0], dates.at(-1), s.id);
   } else if (a === 'pause') { // pause for a chosen number of days, counted from today
     const days = Number(c.b.days);
     if (!Number.isInteger(days) || days < 1 || days > 90) bad('Pick how long to pause for');
-    run('update subs set paused_until=? where id=?', addDays(today(), days), s.id);
-  } else if (a === 'resume') run('update subs set paused_until=null where id=?', s.id);
-  else if (a === 'cancel') run("update subs set status='cancelled', paused_until=null where id=?", s.id);
+    run('update subs set paused_from=null, paused_until=? where id=?', addDays(today(), days), s.id);
+  } else if (a === 'resume') run('update subs set paused_from=null, paused_until=null where id=?', s.id);
+  else if (a === 'cancel') run("update subs set status='cancelled', paused_from=null, paused_until=null where id=?", s.id);
   else if (a === 'items') { const rows = priceItems(c.b.items); setSubItems(s.id, rows); }
   else if (a === 'every') { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
   else bad('Unknown action');
@@ -477,9 +492,9 @@ R('PUT', '/api/subs/(\\d+)', 'user', c => {
   if (c.b.pay !== undefined) run('update subs set pay_method=? where id=?', c.b.pay === 'wallet' ? 'wallet' : 'cod', s.id);
   if (c.b.status !== undefined) {
     if (!['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
-    run('update subs set status=?, paused_until=null where id=?', c.b.status, s.id);
+    run('update subs set status=?, paused_from=null, paused_until=null where id=?', c.b.status, s.id);
   }
-  if (c.b.paused_until !== undefined) run('update subs set paused_until=? where id=?', c.b.paused_until || null, s.id);
+  if (c.b.paused_until !== undefined) run('update subs set paused_from=null, paused_until=? where id=?', c.b.paused_until || null, s.id);
   return subOut(one('select * from subs where id=?', s.id));
 });
 R('POST', '/api/subs/(\\d+)/skip', 'user', c => {
