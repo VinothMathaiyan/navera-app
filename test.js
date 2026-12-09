@@ -255,6 +255,36 @@ assert.equal(paused.paused_until, '2026-12-10');
 assert.ok(paused.upcoming.slice(0, 2).every(u => u.paused)); // 29 Nov and 6 Dec are paused, 13 Dec is not
 assert.equal(paused.next_delivery, '2026-12-13');
 assert.equal((await patch({ action: 'resume' })).j.paused_until, null);
+// "Until I resume": no end date, every upcoming delivery paused, nothing to deliver next
+const open = (await patch({ action: 'pause', until: 'resume' })).j;
+assert.equal(open.paused, true); assert.equal(open.paused_open, true);
+assert.ok(open.upcoming.length === 5 && open.upcoming.every(u => u.paused));
+assert.equal(open.next_delivery, null);
+assert.ok(!(await call('GET', '/admin/production?date=2026-11-29', null, admin)).j.rows.some(r => r.label === '200 g' && r.from_subs)); // not counted in the batch
+const back = (await patch({ action: 'resume' })).j; // resume brings the next open delivery back
+assert.equal(back.paused_until, null); assert.equal(back.paused, false); assert.equal(back.paused_open, false);
+assert.equal(back.next_delivery, '2026-11-29'); assert.ok(back.upcoming.every(u => !u.paused));
+// pause by number of deliveries: exactly those dates, and the restart date (plan runs Sundays from 29 Nov)
+const pausedDates = s => s.upcoming.filter(u => u.paused).map(u => u.date);
+const p2 = (await patch({ action: 'pause', deliveries: 2 })).j;
+assert.deepEqual(pausedDates(p2), ['2026-11-29', '2026-12-06']);
+assert.equal(p2.back_on, '2026-12-13'); assert.equal(p2.next_delivery, '2026-12-13'); assert.equal(p2.paused, true); assert.equal(p2.paused_open, false);
+await patch({ action: 'resume' });
+const p3 = (await patch({ action: 'pause', deliveries: 3 })).j;
+assert.deepEqual(pausedDates(p3), ['2026-11-29', '2026-12-06', '2026-12-13']);
+assert.equal(p3.back_on, '2026-12-20'); assert.equal(p3.next_delivery, '2026-12-20');
+const r3 = (await patch({ action: 'resume' })).j;
+assert.deepEqual(pausedDates(r3), []); assert.equal(r3.back_on, null); assert.equal(r3.paused_from, null);
+for (const deliveries of [0, 13, 1.5, 'x']) assert.equal((await patch({ action: 'pause', deliveries })).s, 400);
+const wk = (await patch({ action: 'pause', days: 7 })).j; // week-based pauses still work, and say when deliveries restart
+assert.equal(wk.paused_until, '2026-12-03'); assert.deepEqual(pausedDates(wk), ['2026-11-29']); assert.equal(wk.back_on, '2026-12-06');
+await patch({ action: 'resume' });
+// weekly only: new plans every 2 or 4 weeks are refused, and a plan cannot be switched to them
+for (const every of [2, 4, '2', 0]) assert.equal((await call('POST', '/subs', { date: '2026-11-29', items: items(1, 0), every, pay: 'cod' }, F.h)).s, 400);
+assert.equal((await patch({ action: 'every', every: 2 })).s, 400);
+assert.equal((await call('PUT', `/subs/${fs1.id}`, { every: 4 }, F.h)).s, 400);
+assert.equal((await call('GET', '/subs', null, F.h)).j.length, 1); // nothing was created by the refused requests
+assert.equal((await call('GET', '/catalog')).j.cutoff_hour, 18);
 const upd = (await patch({ action: 'items', items: items(2, 1) })).j;
 assert.equal(upd.items.length, 2); assert.equal(upd.change_from, '2026-11-29'); // changes reach the first delivery not yet locked
 assert.equal((await patch({ action: 'items', items: [] })).s, 400);
@@ -308,6 +338,20 @@ assert.equal((await call('GET', '/me', null, G.h)).j.notif.offers, true);
 // farm page photos come from public/farm (none by default); the story text is the reviewed wording
 const tr = (await call('GET', '/trust')).j;
 assert.deepEqual(tr.images, []);
+
+// pausing after the cutoff: the delivery already being prepared still arrives, the count starts from the one after
+clock.now = () => IST('2026-11-26T12:00:00');
+const H = await signup('9876500008', 'Hema');
+const hPlan = (await call('POST', '/subs', { date: '2026-11-29', items: items(0, 1), every: 1, pay: 'cod' }, H.h)).j;
+clock.now = () => IST('2026-11-28T19:00:00'); // cutoff for Sun 29 Nov was 6 pm on the 28th
+const hp = (await call('PATCH', `/subs/${hPlan.id}`, { action: 'pause', deliveries: 2 }, H.h)).j;
+assert.equal(hp.upcoming[0].date, '2026-11-29'); assert.equal(hp.upcoming[0].locked, true); assert.equal(hp.upcoming[0].paused, false);
+assert.deepEqual(hp.upcoming.filter(u => u.paused).map(u => u.date), ['2026-12-06', '2026-12-13']);
+assert.equal(hp.next_delivery, '2026-11-29'); assert.equal(hp.back_on, '2026-12-20');
+await call('GET', '/admin/production?date=2026-11-29', null, admin); // the cutoff has passed, so the plan becomes a real order
+assert.ok((await call('GET', '/orders', null, H.h)).j.some(o => o.sub_id === hPlan.id && o.date === '2026-11-29'));
+const hu = (await call('PATCH', `/subs/${hPlan.id}`, { action: 'pause', until: 'resume' }, H.h)).j; // "Until I resume" also spares it
+assert.equal(hu.upcoming[0].paused, false); assert.ok(hu.upcoming.slice(1).every(u => u.paused)); assert.equal(hu.back_on, null);
 
 srv.close(); mockSrv.close();
 console.log('all checks passed');

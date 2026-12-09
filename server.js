@@ -56,7 +56,7 @@ for (const [t, c, d] of [
   ['orders', 'sourced_at', 'int'], ['orders', 'made_at', 'int'], ['orders', 'out_at', 'int'],
   ['orders', 'discount', 'int default 0'], ['otps', 'tries', 'int default 0'],
   ['users', 'email', 'text'], ['users', 'gender', 'text'], ['users', 'dob', 'text'], ['users', 'family', 'int'],
-  ['orders', 'client_ref', 'text'], ['users', 'notif', 'text']
+  ['orders', 'client_ref', 'text'], ['users', 'notif', 'text'], ['subs', 'paused_from', 'text']
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
 try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
@@ -76,9 +76,12 @@ for (const [k, v] of Object.entries(DEFAULTS)) run('insert or ignore into settin
 const setting = k => Number(one('select value from settings where key=?', k).value);
 const content = k => one('select value from content where key=?', k)?.value || '';
 const OLD_STORY = `From our village to your kitchen, we bring dairy the way it was always meant to be — pure, fresh, and honest.\n\nWe source milk directly from partner farmers in and around our village, ensuring complete transparency and fair support for local livelihoods. Every pack of paneer is made to order — we collect milk only after your order is placed and begin preparing your paneer within an hour of sourcing the milk, using just pure milk and lemon, with no preservatives or shortcuts.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness, and nutrition.\n\nAt Navera Fresh, freshness isn’t a promise — it’s our process.`;
-const DEFAULT_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and deliver it fresh to your doorstep the following day.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness and nutrition.`;
+// The second draft promised delivery "the following day". Delivery follows each community's delivery days instead.
+const SECOND_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and deliver it fresh to your doorstep the following day.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness and nutrition.`;
+const DEFAULT_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness and nutrition.`;
 run('insert or ignore into content values(?,?)', 'story', DEFAULT_STORY);
-run('update content set value=? where key=? and value=?', DEFAULT_STORY, 'story', OLD_STORY); // move customers still on the first draft to the reviewed wording
+// move customers still on an earlier default to the current wording; text the owner edited is left alone
+for (const old of [OLD_STORY, SECOND_STORY]) run('update content set value=? where key=? and value=?', DEFAULT_STORY, 'story', old);
 run('insert or ignore into content values(?,?)', 'certs', 'FSSAI Lic. No. 22426358000260'); // from naverafresh.in. Add organic certificate in Owner > Trust once you have it
 
 if (!one('select 1 from products')) {
@@ -170,7 +173,16 @@ function createOrder(u, date, items, pay, subId = null, clientRef = null) {
 
 // ---------- repeat plans ----------
 const isDue = (s, d) => d >= s.start_date && daysBetween(s.start_date, d) % (7 * s.every) === 0;
-const isPaused = (s, d) => !!s.paused_until && d <= s.paused_until;
+// "Until I resume" stores this far-future date, so every check below treats the plan as paused with no schema change.
+const PAUSED_OPEN = '9999-12-31';
+// A pause covers paused_from..paused_until. Week-based pauses leave paused_from empty (paused from today), so they work as before.
+const isPaused = (s, d) => !!s.paused_until && d <= s.paused_until && (!s.paused_from || d >= s.paused_from);
+// The plan's next n delivery dates, starting with the first one still before its cutoff. One already being prepared is left out, so it still arrives.
+function openPlanDates(s, n) {
+  const out = [];
+  for (let d = today(), i = 0; out.length < n && i < 800; d = addDays(d, 1), i++) if (isDue(s, d) && isOpen(d)) out.push(d);
+  return out;
+}
 
 function dueSubs(date) {
   return q("select * from subs where status='active'").filter(s => isDue(s, date) && !isPaused(s, date)
@@ -285,6 +297,7 @@ async function sendOtp(phone, code) {
 
 R('GET', '/api/catalog', null, () => ({
   dev: DEV, sms_autofill: smsOn, pay_mode: rzpOn ? 'razorpay' : DEV ? 'test' : 'off', sub_discount_pct: setting('sub_discount_pct'), referral_bonus: setting('referral_bonus'),
+  cutoff_hour: setting('cutoff_hour'), // IST hour on the day before delivery; the app words its delivery promises from this
   products: q('select * from products').map(p => ({ ...p, variants: q('select id,label,price from variants where product_id=? and active=1', p.id) })),
   communities: q('select id,name,days from communities where active=1 order by name'),
 }));
@@ -424,7 +437,11 @@ const subOut = s => {
   const full = items.reduce((t, i) => t + i.price * i.qty, 0), off = subDiscount(full);
   const next = upcoming.find(u => !u.skipped && !u.paused); // next delivery that will really happen
   const change = upcoming.find(u => !u.locked); // the first delivery a quantity change can still reach
+  const pausedNow = !!s.paused_until && s.paused_until >= today(); // an expired pause date no longer counts
+  let backOn = null; // first plan delivery after the pause
+  if (pausedNow && s.paused_until !== PAUSED_OPEN) for (let d = addDays(s.paused_until, 1), i = 0; !backOn && i < 60; d = addDays(d, 1), i++) if (isDue(s, d)) backOn = d;
   return { ...s, items, upcoming, full_price: full, saving: off, per_delivery: full - off,
+    paused: pausedNow, paused_open: pausedNow && s.paused_until === PAUSED_OPEN, back_on: backOn,
     next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null };
 };
 const mySub = c => one("select * from subs where id=? and user_id=? and status!='cancelled'", c.m[1], c.u.id) || bad('Not found', 404);
@@ -434,11 +451,12 @@ R('GET', '/api/subs', 'user', c => q("select * from subs where user_id=? and sta
 R('POST', '/api/subs', 'user', c => {
   ready(c.u);
   const { date, items, every, pay } = c.b;
-  if (![1, 2, 4].includes(Number(every))) bad('Pick weekly, every 2 weeks, or every 4 weeks');
+  // New plans are weekly only. Older plans every 2 or 4 weeks keep running unchanged.
+  if (Number(every ?? 1) !== 1) bad('Plans are weekly. Choose every week.');
   if (!slots(c.u.community_id, 12).some(s => s.date === date)) bad('That delivery day is closed. Pick another.', 409);
   const rows = priceItems(items);
   const id = tx(() => {
-    const sid = run('insert into subs(user_id,start_date,every,pay_method) values(?,?,?,?)', c.u.id, date, Number(every), pay === 'wallet' ? 'wallet' : 'cod').lastInsertRowid;
+    const sid = run('insert into subs(user_id,start_date,every,pay_method) values(?,?,?,?)', c.u.id, date, 1, pay === 'wallet' ? 'wallet' : 'cod').lastInsertRowid;
     setSubItems(sid, rows); return sid;
   });
   return { id };
@@ -446,14 +464,22 @@ R('POST', '/api/subs', 'user', c => {
 const patchSub = c => {
   const s = mySub(c);
   const a = c.b.action;
-  if (a === 'pause') { // pause for a chosen number of days, counted from today
+  if (a === 'pause' && c.b.until === 'resume') { // paused with no end date, until the customer taps Resume
+    run('update subs set paused_from=?, paused_until=? where id=?', openPlanDates(s, 1)[0] || null, PAUSED_OPEN, s.id);
+  } else if (a === 'pause' && c.b.deliveries !== undefined) { // pause exactly the next n deliveries that can still be changed
+    const n = Number(c.b.deliveries);
+    if (!Number.isInteger(n) || n < 1 || n > 12) bad('Pick how many deliveries to pause');
+    const dates = openPlanDates(s, n);
+    if (dates.length < n) bad('Could not find those deliveries. Please try again.', 409);
+    run('update subs set paused_from=?, paused_until=? where id=?', dates[0], dates.at(-1), s.id);
+  } else if (a === 'pause') { // pause for a chosen number of days, counted from today
     const days = Number(c.b.days);
     if (!Number.isInteger(days) || days < 1 || days > 90) bad('Pick how long to pause for');
-    run('update subs set paused_until=? where id=?', addDays(today(), days), s.id);
-  } else if (a === 'resume') run('update subs set paused_until=null where id=?', s.id);
-  else if (a === 'cancel') run("update subs set status='cancelled', paused_until=null where id=?", s.id);
+    run('update subs set paused_from=null, paused_until=? where id=?', addDays(today(), days), s.id);
+  } else if (a === 'resume') run('update subs set paused_from=null, paused_until=null where id=?', s.id);
+  else if (a === 'cancel') run("update subs set status='cancelled', paused_from=null, paused_until=null where id=?", s.id);
   else if (a === 'items') { const rows = priceItems(c.b.items); setSubItems(s.id, rows); }
-  else if (a === 'every') { if (![1, 2, 4].includes(Number(c.b.every))) bad('Invalid frequency'); run('update subs set every=? where id=?', Number(c.b.every), s.id); }
+  else if (a === 'every') { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
   else bad('Unknown action');
   return subOut(one('select * from subs where id=?', s.id));
 };
@@ -462,13 +488,13 @@ R('PUT', '/api/subs/(\\d+)', 'user', c => {
   if (c.b.action) return patchSub(c);
   const s = mySub(c);
   if (c.b.items) setSubItems(s.id, priceItems(c.b.items));
-  if (c.b.every !== undefined) { if (![1, 2, 4].includes(Number(c.b.every))) bad('Invalid frequency'); run('update subs set every=? where id=?', Number(c.b.every), s.id); }
+  if (c.b.every !== undefined) { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
   if (c.b.pay !== undefined) run('update subs set pay_method=? where id=?', c.b.pay === 'wallet' ? 'wallet' : 'cod', s.id);
   if (c.b.status !== undefined) {
     if (!['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
-    run('update subs set status=?, paused_until=null where id=?', c.b.status, s.id);
+    run('update subs set status=?, paused_from=null, paused_until=null where id=?', c.b.status, s.id);
   }
-  if (c.b.paused_until !== undefined) run('update subs set paused_until=? where id=?', c.b.paused_until || null, s.id);
+  if (c.b.paused_until !== undefined) run('update subs set paused_from=null, paused_until=? where id=?', c.b.paused_until || null, s.id);
   return subOut(one('select * from subs where id=?', s.id));
 });
 R('POST', '/api/subs/(\\d+)/skip', 'user', c => {

@@ -1,6 +1,6 @@
 # Navera Fresh app
 
-Ordering, repeat plans (subscribe and save), a local prototype wallet, SMS login, WhatsApp updates,
+Ordering, weekly plans (*Fresh Paneer, Every Week*, with a saving), a local prototype wallet, SMS login, WhatsApp updates,
 batch calculator, order tracking, farm/trust page, reviews, referrals and an owner dashboard,
 for paneer and ghee. No packages to install. Needs **Node 22.13 or newer**.
 
@@ -29,9 +29,9 @@ The local server prints its owner key at startup. Set `ADMIN_KEY` to keep the sa
 
 ## How an order flows (same process as an Akshayakalpa-style subscription app)
 1. Customer signs in with an SMS code, saves address (community and flat).
-2. Picks paneer / ghee, then *Just once* or *Repeat* (weekly, 2 weeks, 4 weeks, with the repeat saving applied), picks a delivery day.
+2. Picks paneer / ghee, then *Just once* or *Every week* (with the weekly saving applied), picks a delivery day. New plans are weekly only; the server refuses any other frequency. Older plans every 2 or 4 weeks keep running unchanged.
 3. Chooses direct payment, pay on delivery, or the optional wallet. Wallet checkout shows the ledger balance minus existing reservations.
-4. Until the cutoff (6 PM the day before) the customer can skip, pause, edit or cancel. Repeat plans become real orders at the cutoff and reserve wallet funds for delivery. If the wallet is short, that delivery switches to pay on delivery and the customer is told to top up.
+4. Until the cutoff (Owner > Setup > cutoff hour, the day before; 6 PM by default) the customer can skip, pause (2 or 3 deliveries, or until they resume), edit or cancel. The app words every delivery promise from this setting and the community's delivery days. Repeat plans become real orders at the cutoff and reserve wallet funds for delivery. If the wallet is short, that delivery switches to pay on delivery and the customer is told to top up.
 5. Owner dashboard **Batch** shows kg of paneer and litres of milk to prepare. One tap, *Mark whole batch as made*, messages every customer.
 6. Owner moves orders through **Made, Out for delivery, Delivered** (customer sees a live tracking timeline and gets a WhatsApp message at each step).
 7. After delivery the customer can rate the order. Reviews show on the *Our farm* page (owner can hide any).
@@ -52,9 +52,16 @@ The local server prints its owner key at startup. Set `ADMIN_KEY` to keep the sa
 - Paneer 200 g price in the starting data is now ₹165 (matches the app screens). Your existing database keeps its own prices.
 - Business number is now **+91 63859 11104** (call and WhatsApp on Help & support and the WhatsApp button in the top bar): one place, `WA_NUM` / `WA_SHOW` in `public/index.html`.
 
+## App polish (December 2026)
+- *Subscribe* is now **Fresh Paneer, Every Week** for customers (tab: *Every Week*). Code and API names (`subs`, `/api/subs`) are unchanged.
+- Each weekly plan card has **Skip next delivery** and **Pause**: *Pause 2 deliveries*, *Pause 3 deliveries* (each showing the real dates and the restart date) or *Until I resume*. A pause starts at the first delivery still before its cutoff, so one already being prepared still arrives. It covers exactly `subs.paused_from` to `paused_until` (the new `paused_from` column is added automatically on start; *Until I resume* uses `paused_until = 9999-12-31`). Older week-based pauses keep working. A paused card shows *Paused · Back on …* or *Paused until you resume* and one **Resume** button.
+- Home: signed-out visitors pick their apartment and see its next delivery day (kept on the phone and preselected at sign-up); signed-in customers see their next weekly delivery with **Skip** and an **Order again** card for the last delivered order.
+- Product claims: paneer shelf life is *Best within 7 days from date of packing. Store at 2-4°C.* Nutrition figures and the protein claim are hidden behind `SHOW_NUTRITION` in `public/index.html`.
+- Screenshots: `node qa/check-app-polish.mjs` (needs desktop Chrome) writes 360 px screenshots to `qa/app-polish/`.
+
 ## Account / About Us section (Task 1)
 Account tab > **Edit profile**, **Help & support**, **Refer & Earn**, plus a green WhatsApp help icon in the top bar of every screen.
-- **Edit Profile**: name, email, gender, date of birth (phone calendar), family members (+ / -), community, flat number. The Update button stays grey until something changes.
+- **Edit Profile**: name, email (optional), date of birth (phone calendar), family members (+ / -), community, flat number. The Update button stays grey until something changes.
 - **Help & support**: shows +91 63859 11104 (tap to call) and opens a direct WhatsApp chat with Navera.
 - **Refer & Earn**: unique code per customer, Tap to Copy, Share (phone share sheet) and Share on WhatsApp with a prefilled message and a link like `https://YOUR-DOMAIN/?ref=CODE`. Opening that link pre-fills the code on sign-up. The reward amount is Owner > Setup > Referral bonus (set 0 to hide the amount until the rules are final).
 - The contact number lives in one place: `WA_NUM` / `WA_SHOW` at the top of the script in `public/index.html`.
