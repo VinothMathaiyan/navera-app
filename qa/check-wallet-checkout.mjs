@@ -116,7 +116,8 @@ try {
   assert.ok((await evaluate(q('.wallet-reserved')+'.textContent')).includes('₹165 reserved for upcoming wallet orders'));
   assert.equal(await evaluate(q('.wallet-available')+'.textContent'),'₹335 available for new orders');
   await shot('02-reserved-and-available');
-  await tap('.wallet-reserved summary');assert.ok(await evaluate(q('.wallet-reserved')+'.open'));
+  assert.ok(await evaluate(q('#wallet-reserved-info')+'.hidden'));
+  await tap('.wallet-info');assert.ok(await evaluate('!'+q('#wallet-reserved-info')+'.hidden && '+q('.wallet-info')+'.getAttribute("aria-expanded")==="true"'));
   await tap(a('back2'));await tab('shop');await checkout(2);
   assert.ok(await evaluate(q(walletOpt)+'.disabled'));assert.equal(await evaluate(q(shortfall)+'.textContent'),'Add ₹65 to use wallet');
   assert.ok(await evaluate('!document.querySelector("[data-p=cod]").disabled && !document.querySelector("[data-p=upi]").disabled'));
