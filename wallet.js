@@ -31,7 +31,9 @@ export function setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode
     return amount;
   }
   function funds(customer) {
-    const { value, used, reserved } = one(`SELECT coalesce(sum(amount),0) AS value, count(*) AS used,
+    // A refund (an adjustment tied to an order) is not the customer using the wallet, so it never switches on the low-balance nudge.
+    const { value, used, reserved } = one(`SELECT coalesce(sum(amount),0) AS value,
+      count(CASE WHEN NOT (entry_type='adjustment' AND order_id IS NOT NULL) THEN 1 END) AS used,
       (SELECT coalesce(sum(total),0) FROM orders WHERE user_id=? AND pay_method='wallet'
        AND paid=0 AND status NOT IN ('delivered','cancelled')) AS reserved FROM wallet_ledger WHERE customer=?`, customer, customer);
     return { balance:value, reserved, available:value-reserved, is_low:used > 0 && value < setting('wallet_low_balance_threshold') };
@@ -69,9 +71,9 @@ export function setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode
       customer, customer, Number(recent), ...cursor, limit + 1);
     const entries = rows.slice(0, limit).map(r => ({
       amount: r.amount, created_at: r.created_at, status: r.status, topup_id: r.topup_id,
-      ...(r.type === 'adjustment' && r.note?.trim() ? {note:r.note} : {}),
+      ...(r.type === 'adjustment' && !r.order_id && r.note?.trim() ? {note:r.note} : {}),
       title: r.type === 'order_debit' ? 'Order #' + r.order_id
-        : r.type === 'adjustment' ? 'Adjustment' : 'Added to wallet'
+        : r.type === 'adjustment' ? (r.order_id ? 'Refund for Order #' + r.order_id : 'Adjustment') : 'Added to wallet'
     }));
     const last = rows[limit-1];
     const hasTransactions = entries.length > 0 || (recent && !!one("SELECT 1 FROM wallet_topups WHERE customer=? AND status IN ('failed','expired') LIMIT 1", customer));

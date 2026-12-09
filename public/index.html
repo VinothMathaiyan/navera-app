@@ -365,6 +365,15 @@ const ICO = {
 };
 
 const inr = n => '₹' + Number(n).toLocaleString('en-IN');
+// Refund wording lives here so it is easy to change. Rule (owner, 9 Dec 2026): a paid online order that is cancelled
+// is refunded to the Navera wallet only, never back to the UPI source. Confirm with Razorpay / the CA before launch.
+const COPY = {
+  upiNote: 'Pay now. If it fails you can retry, we never place the order twice. If you cancel, the refund is added to your Navera wallet.',
+  cancelPaidUpi: total => `${inr(total)} will be added to your Navera wallet. It will not go back to your UPI account.`,
+  cancelOther: 'Cancel this order?',
+  refunded: 'Refunded to wallet',
+  terms: 'You can cancel an upcoming order before the cutoff. Cancelling releases the wallet reservation. If you paid online, the refund is added to your Navera wallet, not to your UPI account. If an earlier order was already debited, its reversal appears in wallet history.'
+};
 const D = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const T = iso => new Date(iso).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 const DL = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -597,7 +606,7 @@ function checkoutPage() {
       ${noAddr ? '<div class="err">Add your flat number so we can deliver.</div>' : ''}</div>`}
 
     <div class="ccard"><h3>Payment method</h3>
-      ${onlineOk ? opt('upi', 'UPI / Online payment', 'Pay now. If it fails you can retry, we never place the order twice.') : ''}
+      ${onlineOk ? opt('upi', 'UPI / Online payment', COPY.upiNote) : ''}
       ${opt('cod', 'Pay on delivery', '')}
       ${guest ? '' : opt('wallet', `Pay from wallet (${inr(available)} available)`, shortfall ? '' : 'Deducted after delivery.', shortfall > 0)}
       ${!guest && shortfall ? `<button type="button" class="wallet-link" data-a="walletShortfall" data-n="${shortfall}">Add ${inr(shortfall)} to use wallet</button>` : ''}
@@ -800,7 +809,7 @@ const IDX = { placed: 0, sourced: 1, made: 2, out: 3, delivered: 4 };
 const STEPS_PANEER = ['Order confirmed', 'Milk sourced', 'Freshly prepared & packed', 'Out for delivery', 'Delivered'];
 const STEPS_GHEE = ['Order confirmed', 'Packed', 'Out for delivery', 'Delivered']; // ghee is held in ready stock, so no milk sourcing step
 const isGheeOnly = o => (o.detail || []).length > 0 && o.detail.every(l => l.kind === 'ghee');
-const payText = o => o.status === 'cancelled' ? 'No payment due' : o.paid ? (o.pay_method === 'wallet' ? 'Paid from wallet' : 'Paid online') : o.pay_method === 'wallet'
+const payText = o => o.status === 'cancelled' ? (o.wallet_refunded ? COPY.refunded : 'No payment due') : o.paid ? (o.pay_method === 'wallet' ? 'Paid from wallet' : 'Paid online') : o.pay_method === 'wallet'
   ? (o.status === 'delivered' ? 'Wallet payment outstanding' : 'Reserved in wallet')
   : o.status === 'delivered' ? 'Payment due on delivery' : 'Pay on delivery';
 function tracker(o) {
@@ -824,7 +833,6 @@ const starName = n => n === 1 ? '1 star' : `${n} stars`;
 function orderCard(o) {
   const delivered = o.status === 'delivered', past = isPastOrder(o);
   const items = (o.detail || []).map(l => `${l.qty} × ${l.name} ${l.label}`).join(', ') || o.items;
-  const refund = o.wallet_refunded;
   const cancelInfo = o.can_cancel ? `<div class="pill-note" style="margin:2px 0 8px">You can cancel until ${T(o.cutoff)}.</div><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel order</button>`
     : (['placed', 'sourced', 'made', 'out'].includes(o.status) ? `<div class="pill-note" style="margin:2px 0">${o.sub_id ? 'Repeat orders can be skipped from Subscribe until the cutoff.' : 'Cancellation is closed because preparation has started. Message us if something is wrong.'}</div>` : '');
   return `<section class="card order-card"><div class="pb">
@@ -833,7 +841,6 @@ function orderCard(o) {
     <p class="order-items" title="${esc(items)}">${esc(items)}</p>
     ${past ? '' : tracker(o)}
     <div class="line"><span class="muted">${past ? payText(o) : 'Total'}${o.sub_id ? ' · Repeat' : ''}${o.discount ? ` · saved ${inr(o.discount)}` : ''}</span><b>${inr(o.total)}</b></div>
-    ${refund ? `<div class="pill-note">Refund of ${inr(o.total)} credited to your wallet.</div>` : ''}
     ${cancelInfo}
     ${delivered ? `<button class="btn full" data-a="reorder" data-o="${o.id}">Order again</button>
     <div class="order-rate">${o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` :
@@ -950,7 +957,7 @@ function termsView() {
     <h3>How ordering works</h3>
     <div class="sec">Made to order</div><p class="muted">Paneer is prepared only after your order is confirmed and delivered fresh on your chosen day.</p>
     <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day (6:00 PM the day before delivery). After that, preparation has started.</p>
-    <div class="sec">Cancellation and refunds</div><p class="muted">You can cancel an upcoming order before the cutoff. Cancelling releases the wallet reservation. If an earlier order was already debited, its reversal appears in wallet history.</p>
+    <div class="sec">Cancellation and refunds</div><p class="muted">${COPY.terms}</p>
     <div class="sec">Payments</div><p class="muted">Pay by UPI or online, pay on delivery, or use the optional Navera Wallet. You never need to add money to the wallet to place an order.</p>
     <div class="sec">Subscriptions</div><p class="muted">${pct ? `Subscribers save ${pct}% on every delivery. ` : ''}You can skip, pause or cancel any time before the cutoff. A delivery that is already being prepared will still arrive.</p>
     <p class="muted" style="margin-top:14px">For our full terms of use and privacy policy, please <a href="${waLink('Hi Navera, please share your terms and privacy policy.')}" target="_blank" rel="noopener">message us</a>.</p>
@@ -1071,9 +1078,10 @@ function reviewSheet() {
 }
 function confirmSheet() {
   const {kind, id} = S.confirmOrder, cancel = kind === 'cancel';
+  const target = S.orders.find(x => x.id === id), paidOnline = !!(target && target.paid && target.pay_method === 'upi');
   return `<dialog class="sheet order-dialog" aria-labelledby="confirm-title">
     <h2 id="confirm-title">${cancel ? `Cancel order #${id}?` : 'Replace your cart?'}</h2>
-    <p>${cancel ? 'Cancel this order?' : 'The items from this order will replace the items in your cart.'}</p>
+    <p>${cancel ? (paidOnline ? COPY.cancelPaidUpi(target.total) : COPY.cancelOther) : 'The items from this order will replace the items in your cart.'}</p>
     <div class="row">${cancel ? '<button class="btn" data-a="keeporder">Keep order</button><button class="btn warn" data-a="confirmcancel">Cancel order</button>' : '<button class="btn" data-a="replacecart">Replace</button><button class="btn ghost" data-a="keeporder">Keep my cart</button>'}</div>
   </dialog>`;
 }
