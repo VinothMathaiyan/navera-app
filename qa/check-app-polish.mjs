@@ -100,7 +100,17 @@ try {
   await until('typeof S!=="undefined" && S.me?.flat==="B-204" && S.subs.length===1');
   await until('!!' + q('[data-a="againcart"]') + ' && !!' + q('.pb [data-a="skip"]'));
   await shot('02-home-signed-in-order-again');
-  await tap('[data-a="againcart"]'); await until('S.cart[1]===2'); // one tap puts the last order back in the cart
+  await tap('[data-a="againcart"]'); await until('S.cart[1]===2 && !document.querySelector("dialog")'); // empty cart: filled in one tap
+  // cart not empty: ask first, replace or add
+  await tap('[data-a="againcart"]'); await until('!!' + q('dialog[open] [data-a="againreplace"]'));
+  assert.equal(await evaluate(q('#confirm-title') + '.textContent'), 'Replace your cart or add to it?');
+  await shot('02b-order-again-replace-or-add');
+  await tap('dialog [data-a="againadd"]'); await until('S.cart[1]===4 && !document.querySelector("dialog") && !S.confirmOrder');
+  await evaluate('S.cart={2:1};saveCart();render()');
+  await tap('[data-a="againcart"]'); await tap('dialog [data-a="againreplace"]');
+  await until('JSON.stringify(S.cart)===\'{"1":2}\' && !document.querySelector("dialog")');
+  await tap('[data-a="againcart"]'); await tap('dialog [data-a="keeporder"]');
+  await until('JSON.stringify(S.cart)===\'{"1":2}\' && !document.querySelector("dialog")'); // Keep my cart changes nothing
   await evaluate('S.cart={};saveCart();render()');
 
   // 3–6. Every Week page, plan card, pause sheet, paused card.
@@ -131,6 +141,12 @@ try {
   assert.ok(!/NATURAL|Nutrition|23 ?g|6:00 PM|next delivery morning/.test(product));
   await shot('07-product-page', '.calm-badges');
   await shot('07b-product-page-how-it-is-made', 'h3', 'start');
+  await tap('[data-a="closeproduct"]');
+  await tap('button.pimg[data-kind="ghee"]'); await until('!!' + q('.calm-badges'));
+  const ghee = await text();
+  assert.ok(ghee.includes('Made from cow milk') && ghee.includes('Small batches') && ghee.includes('No added water or preservatives') && ghee.includes('Best within 6 months'));
+  assert.ok(!/Rich aroma|granular texture|lemon/i.test(ghee));
+  await shot('07c-product-page-ghee', '.calm-badges');
   await tap('[data-a="closeproduct"]');
 
   // 8. Empty Orders (the only order is delivered, so Upcoming is empty).

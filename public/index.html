@@ -741,7 +741,6 @@ function productDetailPage() {
           ` : `
             <li>Made with fresh cow milk</li>
             <li>No added water or preservatives</li>
-            <li>Rich aroma and granular texture</li>
           `}
         </ul>
 
@@ -1143,6 +1142,14 @@ function reviewSheet() {
 }
 function confirmSheet() {
   const {kind, id} = S.confirmOrder, cancel = kind === 'cancel';
+  if (kind === 'again') { // Home "Order again" with items already in the cart
+    const o = S.orders.find(x => x.id === id);
+    return `<dialog class="sheet order-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <h2 id="confirm-title">Replace your cart or add to it?</h2>
+    <p id="confirm-text">Your cart already has items. Order #${id} has ${esc(o?.items || 'these items')}.</p>
+    <div class="row"><button class="btn" data-a="againreplace">Replace cart</button><button class="btn ghost" data-a="againadd">Add to cart</button><button class="btn ghost" data-a="keeporder">Keep my cart</button></div>
+  </dialog>`;
+  }
   const target = S.orders.find(x => x.id === id), paidOnline = !!(target && target.paid && target.pay_method === 'upi');
   return `<dialog class="sheet order-dialog" aria-labelledby="confirm-title">
     <h2 id="confirm-title">${cancel ? `Cancel order #${id}?` : 'Replace your cart?'}</h2>
@@ -1459,12 +1466,14 @@ const act = {
     const b = document.getElementById('builder'); b?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     b?.querySelector('[data-a="qty"]')?.focus({ preventScroll: true });
   },
-  againcart(d) { // Home "Order again": the last delivered order goes back in the cart, added to anything already there
-    const o = S.orders.find(x => x.id === +d.o), lines = (o?.lines || []).filter(l => variant(l.variant_id));
-    if (!lines.length) return toast('Those items are not available right now');
-    for (const l of lines) S.cart[l.variant_id] = Math.min(50, (S.cart[l.variant_id] || 0) + l.qty);
-    saveCart(); render(); toast('Added to your cart');
+  // Home "Order again": an empty cart is filled straight away; otherwise the customer chooses replace or add first.
+  againcart(d) {
+    if (!againLines(+d.o).length) return toast('Those items are not available right now');
+    if (cartCount()) return openOrderLayer('confirmOrder', {kind:'again', id:+d.o});
+    fillAgain(+d.o, false);
   },
+  againreplace() { const id = S.confirmOrder?.id; if (!id) return; fillAgain(id, true, true); },
+  againadd() { const id = S.confirmOrder?.id; if (!id) return; fillAgain(id, false, true); },
   async cancelsub(d) {
     const g = S.subs.filter(s => ids(d).includes(s.id));
     const locked = g.flatMap(s => s.upcoming.filter(u => u.locked && !u.skipped && !u.paused)).map(u => u.date).sort()[0];
@@ -1537,6 +1546,15 @@ const act = {
   },
   logout,
 };
+const againLines = id => (S.orders.find(x => x.id === id)?.lines || []).filter(l => variant(l.variant_id));
+function fillAgain(id, replace, fromSheet) {
+  const lines = againLines(id);
+  if (replace) S.cart = {};
+  for (const l of lines) S.cart[l.variant_id] = Math.min(50, (S.cart[l.variant_id] || 0) + l.qty);
+  saveCart();
+  if (fromSheet) history.back(); else render(); // closing the sheet goes back through history, which re-renders Home
+  toast(replace ? 'Your cart now has this order' : 'Added to your cart');
+}
 function markDirty() { S.dirty = true; const b = document.getElementById('upd'); if (b) b.disabled = false; }
 document.addEventListener('input', e => {
   if (e.target.id !== 'rtext' || !S.review) return;
