@@ -296,7 +296,9 @@ body:has(.order-dialog){overflow:hidden}
 .tabsrow{display:flex;gap:6px;overflow:auto;padding:0 16px;margin:10px 0 12px;scrollbar-width:none}
 .orders-page h1{font-size:24px;margin:16px 16px 0}
 .orders-page .chip,.orders-page .btn,.order-detail .btn,.invoice .btn{min-height:44px}
-.orders-page .track>li{min-width:0;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+/* step labels wrap between words only; the tracker borrows 6px of the card padding on each side so "Confirmed" fits a 360px column */
+.orders-page .track{margin-left:-6px;margin-right:-6px}
+.orders-page .track>li{min-width:0;font-size:11.5px;line-height:1.3;overflow-wrap:normal;word-break:normal;hyphens:manual}
 .order-card{isolation:isolate}
 .order-link{min-height:44px;min-width:44px;padding:0;background:none;border:0;color:inherit;font:inherit;cursor:pointer}
 .order-link::after{content:"";position:absolute;inset:0;z-index:2;border-radius:var(--r-card)}
@@ -912,8 +914,9 @@ function subsView() {
 
 // ---------- orders ----------
 const IDX = { placed: 0, sourced: 1, made: 2, out: 3, delivered: 4 };
-const STEPS_PANEER = ['Order confirmed', 'Milk sourced', 'Freshly prepared & packed', 'Out for delivery', 'Delivered'];
-const STEPS_GHEE = ['Order confirmed', 'Packed', 'Out for delivery', 'Delivered']; // ghee is held in ready stock, so no milk sourcing step
+// tracker labels wrap between words only; a 360 px column is too narrow for "Order confirmed", so the first step is "Confirmed"
+const STEPS_PANEER = ['Confirmed', 'Milk sourced', 'Freshly prepared & packed', 'Out for delivery', 'Delivered'];
+const STEPS_GHEE = ['Confirmed', 'Packed', 'Out for delivery', 'Delivered']; // ghee is held in ready stock, so no milk sourcing step
 const isGheeOnly = o => (o.detail || []).length > 0 && o.detail.every(l => l.kind === 'ghee');
 const payText = o => o.status === 'cancelled' ? (o.wallet_refunded ? COPY.refunded : 'No payment due') : o.paid ? (o.pay_method === 'wallet' ? 'Paid from wallet' : 'Paid online') : o.pay_method === 'wallet'
   ? (o.status === 'delivered' ? 'Wallet payment outstanding' : 'Reserved in wallet')

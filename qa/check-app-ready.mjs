@@ -196,6 +196,21 @@ try {
   // 5. Offline. a) The connection drops: the shared message appears on the open screen without a re-render.
   await tap('[data-a="tab"][data-t="orders"]'); await until('!!' + q('.orders-page'));
   await headingsNormal('Orders');
+  // Order progress tracker: labels wrap between words only, and every word fits inside its step's column.
+  const trackWords = () => evaluate(`[...document.querySelectorAll('.track li')].flatMap(li => {
+    const box = li.getBoundingClientRect(), out = [], walk = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+    for (let t; (t = walk.nextNode());) for (const m of t.data.matchAll(/\\S+/g)) {
+      const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length);
+      const rects = [...r.getClientRects()].filter(x => x.width > 0);
+      out.push({ word: m[0], w: rects.map(x => +x.width.toFixed(1)), col: +box.width.toFixed(1), lines: rects.length, fits: rects.every(x => x.left >= box.left - 0.5 && x.right <= box.right + 0.5) });
+    }
+    return out; })`);
+  const words = await trackWords();
+  assert.ok(words.length > 10, 'tracker found');
+  for (const w of words) assert.ok(w.lines === 1 && w.fits, 'tracker word breaks or overflows: ' + JSON.stringify(w));
+  await shot('07-orders-progress-tracker', '.track');
+  await tap('.order-link'); await until('!!' + q('.order-detail')); // detail lists progress vertically, so has no tracker columns
+  await noSideways('Order detail'); await back(); await until('!' + q('.order-detail') + ' && !!' + q('.orders-page'));
   await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await until('!!' + q('.offline-bar .offline-panel'));
   assert.equal(await evaluate(q('.offline-panel p') + '.textContent'), "You're offline. Check your connection and try again.");
