@@ -1,0 +1,154 @@
+// App polish screenshots at 360 px. Run with Node 22.13+ and desktop Chrome: node qa/check-app-polish.mjs
+// CHROME_PATH can override the executable. Uses a throwaway database; no provider keys are needed.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-polish-'));
+const out = fileURLToPath(new URL('./app-polish/', import.meta.url));
+fs.mkdirSync(out, { recursive: true });
+Object.assign(process.env, { DB: path.join(work, 'polish.db'), NODE_ENV: 'test', ADMIN_KEY: 'local-browser-fixture',
+  MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
+const { start } = await import('../server.js');
+const server = await start({ host: '127.0.0.1', port: 0 });
+const origin = 'http://127.0.0.1:' + server.address().port;
+const profile = path.join(work, 'profile');
+const chrome = spawn(process.env.CHROME_PATH || path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+  ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-extensions', '--no-first-run', '--no-proxy-server',
+    '--disable-background-networking', '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
+    '--user-data-dir=' + profile, '--remote-debugging-port=0', 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function wait(fn, label) {
+  let last;
+  for (let i = 0; i < 110; i++) {
+    try { const value = await fn(); if (value) return value; } catch (e) { last = e; }
+    await sleep(100);
+  }
+  throw Error('Timed out waiting for ' + label + (last ? ' (' + last.message + ')' : ''));
+}
+let socket, token;
+const errors = [];
+async function api(route, body, method, owner = false) {
+  const res = await fetch(origin + '/api' + route, { method: method || (body ? 'POST' : 'GET'),
+    headers: { 'content-type': 'application/json', ...(owner ? { 'x-admin-key': process.env.ADMIN_KEY } : { authorization: 'Bearer ' + (token || '') }) },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json(); assert.ok(res.ok, JSON.stringify(data)); return data;
+}
+try {
+  // A customer with one delivered order and one weekly plan.
+  const phone = '9876508888', { dev_code } = await api('/otp', { phone });
+  ({ token } = await api('/login', { phone, code: dev_code, name: 'Priya' }));
+  await api('/me', { community_id: 1, flat: 'B-204' }, 'PUT');
+  const slots = await api('/slots?community_id=1');
+  assert.ok(slots.length >= 2, 'needs open delivery days');
+  const order = await api('/orders', { date: slots[0].date, items: [{ variant_id: 1, qty: 2 }], pay: 'cod' });
+  await api('/admin/orders/' + order.id, { delivered: true }, 'POST', true);
+  await api('/subs', { date: slots[0].date, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'cod' });
+
+  const debug = await wait(() => fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0], 'Chrome startup');
+  const target = await (await fetch('http://127.0.0.1:' + debug + '/json/new?about:blank', { method: 'PUT' })).json();
+  socket = new WebSocket(target.webSocketDebuggerUrl); await new Promise(ok => socket.onopen = ok);
+  let id = 0; const calls = new Map(), apiRequests = new Set();
+  socket.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.id) { const [ok, no] = calls.get(m.id); calls.delete(m.id); m.error ? no(Error(m.error.message)) : ok(m.result); }
+    else if (m.method === 'Network.requestWillBeSent' && m.params.request.url.startsWith(origin + '/api/')) apiRequests.add(m.params.requestId);
+    else if (['Network.loadingFinished', 'Network.loadingFailed'].includes(m.method)) apiRequests.delete(m.params.requestId);
+    else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  };
+  const cdp = (method, params = {}) => new Promise((ok, no) => { calls.set(++id, [ok, no]); socket.send(JSON.stringify({ id, method, params })); });
+  const evaluate = async expression => {
+    const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const until = async expression => {
+    try { return await wait(() => evaluate(expression), expression); }
+    catch (e) { throw Error(e.message + ' ' + JSON.stringify({ text: await evaluate('document.body.innerText.slice(0,300)'), errors })); }
+  };
+  const q = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
+  const settle = async () => { await wait(() => apiRequests.size === 0, 'requests to finish'); await evaluate('new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))'); };
+  async function tap(selector) {
+    const sel = q(selector); await until('!!' + sel + ' && !' + sel + '.disabled'); await settle();
+    const p = await evaluate('(()=>{const e=' + sel + ';e.scrollIntoView({block:"center"});const b=e.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;if(!e.contains(document.elementFromPoint(x,y)))throw Error("Control covered: "+e.outerHTML.slice(0,200));return{x,y}})()');
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 });
+  }
+  const text = () => evaluate('document.body.innerText');
+  async function shot(name, selector, block = 'center') {
+    await settle(); await evaluate('document.getElementById("toast").style.display="none"');
+    await evaluate(selector ? q(selector) + '.scrollIntoView({block:' + JSON.stringify(block) + '})' : 'scrollTo(0,0)');
+    await sleep(150); assert.ok(await evaluate('innerWidth===360 && document.documentElement.scrollWidth===360'), name + ': no sideways scrolling');
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(data, 'base64')); console.log('Captured ' + name);
+  }
+  await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
+
+  // 1. Signed out: pick an apartment, see its next delivery day without signing in.
+  await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('#gcomm'));
+  assert.ok((await text()).includes('Which apartment are you in?'));
+  await evaluate(`(()=>{const s=${q('#gcomm')};s.value="1";s.dispatchEvent(new Event("change",{bubbles:true}))})()`);
+  await until('localStorage.nv_comm==="1" && Array.isArray(S.guestSlots) && S.guestSlots.length>0');
+  assert.ok((await text()).includes('Next delivery'));
+  await shot('01-home-signed-out-apartment-picker');
+
+  // 2. Signed in: next weekly delivery with Skip, and Order again for the delivered order.
+  await evaluate('localStorage.nv_token=' + JSON.stringify(token)); await cdp('Page.reload');
+  await until('typeof S!=="undefined" && S.me?.flat==="B-204" && S.subs.length===1');
+  await until('!!' + q('[data-a="againcart"]') + ' && !!' + q('.pb [data-a="skip"]'));
+  await shot('02-home-signed-in-order-again');
+  await tap('[data-a="againcart"]'); await until('S.cart[1]===2'); // one tap puts the last order back in the cart
+  await evaluate('S.cart={};saveCart();render()');
+
+  // 3–6. Every Week page, plan card, pause sheet, paused card.
+  await tap('[data-a="tab"][data-t="subs"]'); await until('!!' + q('.plan-actions'));
+  assert.equal(await evaluate('document.querySelector("nav.bottom-nav .on span").textContent'), 'Every Week');
+  assert.equal(await evaluate(q('.subhero h1') + '.textContent'), 'Fresh Paneer, Every Week');
+  assert.ok(!/every 2 weeks|every 4 weeks|subscri/i.test(await text()), 'no old plan words on Every Week');
+  await shot('03-every-week-page');
+  await shot('04-plan-card-skip-pause', '.plan-actions');
+  await tap('[data-a="pausesheet"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
+  await shot('05-pause-sheet');
+  await tap('dialog [data-w="resume"]'); await until('S.subs[0]?.paused_open===true && !!' + q('[data-a="resume"]'));
+  assert.ok((await evaluate(q('.paused-note') + '.textContent')) === 'Paused');
+  await shot('06-paused-card-until-resume', '.paused-note');
+  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-actions'));
+  await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="14"]'); await until('S.subs[0]?.paused===true && !S.subs[0].paused_open');
+  assert.match(await evaluate(q('.paused-note') + '.textContent'), /^Paused until /);
+  await shot('06b-paused-card-with-date', '.paused-note');
+  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('[data-a="skip"][data-d]'); await until('S.subs[0].upcoming.some(u=>u.skipped)');
+  await shot('06c-after-skip-next-delivery', '.cal');
+
+  // 7. Product page: calm badges, shelf life, no nutrition table, live cutoff wording.
+  await tap('[data-a="tab"][data-t="shop"]'); await tap('button.pimg[data-kind="paneer"]'); await until('!!' + q('.calm-badges'));
+  const product = await text();
+  assert.ok(product.includes('Best within 7 days from date of packing. Store at 2-4°C.'));
+  assert.ok(product.includes('Order by 6:00 pm the day before your delivery day.'));
+  assert.ok(!/NATURAL|Nutrition|23 ?g|6:00 PM|next delivery morning/.test(product));
+  await shot('07-product-page', '.calm-badges');
+  await shot('07b-product-page-how-it-is-made', 'h3', 'start');
+  await tap('[data-a="closeproduct"]');
+
+  // 8. Empty Orders (the only order is delivered, so Upcoming is empty).
+  await tap('[data-a="tab"][data-t="orders"]'); await tap('[data-a="otab"][data-k="upcoming"]');
+  await until('document.body.innerText.includes("No upcoming orders")');
+  assert.ok((await text()).includes('Order fresh paneer'));
+  await shot('08-orders-empty');
+
+  // 9. Edit profile, and notification preferences.
+  await tap('[data-a="tab"][data-t="account"]'); await tap('.vp[data-s="profile"]'); await until('!!' + q('#pname'));
+  const prof = await text();
+  assert.ok(prof.includes('Name *') && prof.includes('Email (optional)') && !/Gender/.test(prof));
+  await shot('09-edit-profile');
+  await evaluate('history.back()'); await tap('[data-s="notifications"]'); await until('!!' + q('.always'));
+  await shot('10-notification-preferences');
+  assert.deepEqual(errors, []);
+  console.log('PASS app polish screens');
+} finally {
+  socket?.close(); chrome.kill(); server.closeAllConnections(); await new Promise(ok => server.close(ok));
+  try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Chrome may still hold its profile; the OS cleans temp */ }
+}

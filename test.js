@@ -255,6 +255,21 @@ assert.equal(paused.paused_until, '2026-12-10');
 assert.ok(paused.upcoming.slice(0, 2).every(u => u.paused)); // 29 Nov and 6 Dec are paused, 13 Dec is not
 assert.equal(paused.next_delivery, '2026-12-13');
 assert.equal((await patch({ action: 'resume' })).j.paused_until, null);
+// "Until I resume": no end date, every upcoming delivery paused, nothing to deliver next
+const open = (await patch({ action: 'pause', until: 'resume' })).j;
+assert.equal(open.paused, true); assert.equal(open.paused_open, true);
+assert.ok(open.upcoming.length === 5 && open.upcoming.every(u => u.paused));
+assert.equal(open.next_delivery, null);
+assert.ok(!(await call('GET', '/admin/production?date=2026-11-29', null, admin)).j.rows.some(r => r.label === '200 g' && r.from_subs)); // not counted in the batch
+const back = (await patch({ action: 'resume' })).j; // resume brings the next open delivery back
+assert.equal(back.paused_until, null); assert.equal(back.paused, false); assert.equal(back.paused_open, false);
+assert.equal(back.next_delivery, '2026-11-29'); assert.ok(back.upcoming.every(u => !u.paused));
+// weekly only: new plans every 2 or 4 weeks are refused, and a plan cannot be switched to them
+for (const every of [2, 4, '2', 0]) assert.equal((await call('POST', '/subs', { date: '2026-11-29', items: items(1, 0), every, pay: 'cod' }, F.h)).s, 400);
+assert.equal((await patch({ action: 'every', every: 2 })).s, 400);
+assert.equal((await call('PUT', `/subs/${fs1.id}`, { every: 4 }, F.h)).s, 400);
+assert.equal((await call('GET', '/subs', null, F.h)).j.length, 1); // nothing was created by the refused requests
+assert.equal((await call('GET', '/catalog')).j.cutoff_hour, 18);
 const upd = (await patch({ action: 'items', items: items(2, 1) })).j;
 assert.equal(upd.items.length, 2); assert.equal(upd.change_from, '2026-11-29'); // changes reach the first delivery not yet locked
 assert.equal((await patch({ action: 'items', items: [] })).s, 400);

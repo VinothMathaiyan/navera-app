@@ -184,12 +184,13 @@ body:has(.order-dialog){overflow:hidden}
 /* WhatsApp help button. It lives in the top bar of every screen, next to the cart. The bar is solid and
    sticky, so the button is always one tap away and can never sit on top of text, fields or buttons. */
 .hbtns{display:flex;align-items:center;gap:8px;flex:none}
-.wabtn{flex:none;width:44px;height:44px;border-radius:50%;background:var(--nv-whatsapp);display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
-.wabtn svg{width:22px;height:22px;fill:#fff}
+/* quiet outline icon, styled like the cart button; the full green WhatsApp button lives in Help & support */
+.wabtn{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--nv-border);background:var(--nv-card);color:var(--nv-green-700);display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.wabtn svg{width:22px;height:22px}
 .page-header .hbtns{margin:0 -6px 0 auto;gap:4px}
 .page-header .hbtns .cartbtn{margin:0}
-.page-header .wabtn{background:transparent}
-.page-header .wabtn svg{width:24px;height:24px}
+.page-header .wabtn{background:transparent;border:0;color:#fff}
+.page-header .wabtn svg{width:22px;height:22px}
 
 /* Profile Form */
 .field{margin:14px 16px 0}
@@ -254,6 +255,15 @@ body:has(.order-dialog){overflow:hidden}
 .trustline{display:flex;gap:8px;justify-content:center;align-items:center;font-size:13px;color:var(--nv-text-muted);margin:6px 16px 0;flex-wrap:wrap}
 .trustline a{color:var(--nv-green-700);font-weight:600;text-decoration:none}
 .trustline svg{color:var(--nv-green-700)}
+.calm-badges{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:8px}
+.calm-badges li{display:flex;align-items:center;gap:10px;background:var(--nv-green-100);color:var(--nv-green-900);border-radius:12px;padding:10px 12px;font-size:14px;font-weight:500}
+.calm-badges svg{flex:none;color:var(--nv-green-700)}
+.plan-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 4px}
+.plan-actions .btn{height:48px;padding:0 10px}
+.paused-note{background:#f7ecd0;color:#6d4c00;border-radius:12px;padding:10px 12px;margin:12px 0 8px;font-weight:600;font-size:14px}
+.empty{text-align:center;padding:28px 16px}
+.empty .btn{margin-top:14px}
+.always{font-size:13px;font-weight:600;color:var(--nv-green-700);white-space:nowrap;flex:none}
 /* checkout */
 .cwrap{padding:12px 0 150px}
 .ccard{margin:0 16px 12px;background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:14px 16px;box-shadow:var(--shadow)}
@@ -338,7 +348,6 @@ body:has(.order-dialog){overflow:hidden}
 <script>
 const WA_NUM = '916385911104', WA_SHOW = '+91 63859 11104';
 const waLink = t => `https://wa.me/${WA_NUM}${t ? '?text=' + encodeURIComponent(t) : ''}`;
-const WA_SVG = '<svg viewBox="0 0 24 24"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm0 18.15c-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.25-8.24 4.54 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24zm4.52-6.16c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.12-.17.25-.64.81-.78.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.4-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.23.25-.87.85-.87 2.07 0 1.22.89 2.4 1.01 2.56.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.67-1.18.21-.58.21-1.07.14-1.18-.06-.1-.23-.16-.48-.29z"/></svg>';
 
 // Lucide-style 1.75px stroke line icons
 const ICO = {
@@ -365,6 +374,21 @@ const ICO = {
 };
 
 const inr = n => '₹' + Number(n).toLocaleString('en-IN');
+// Product claims. Nutrition figures stay hidden until they are lab-verified: set SHOW_NUTRITION to true to show them again.
+const SHOW_NUTRITION = false;
+const PANEER_SHELF = 'Best within 7 days from date of packing. Store at 2-4°C.';
+const PLAN_NAME = 'Fresh Paneer, Every Week'; // customer name for repeat plans (code and API still call them subs)
+// Delivery promises come from live settings: the owner's cutoff hour and each community's delivery days.
+const cutoffClock = () => { const h = Number(S.cat?.cutoff_hour ?? 18), m = Math.round((h % 1) * 60), hh = Math.floor(h) % 24;
+  return `${hh % 12 || 12}:${String(m).padStart(2, '0')} ${hh < 12 ? 'am' : 'pm'}`; }; // same style as the dated cutoffs, e.g. 6:00 pm
+const cutoffRule = () => `Order by ${cutoffClock()} the day before your delivery day.`;
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const community = id => S.cat?.communities.find(c => c.id === id);
+const cleanName = n => String(n || '').replace(/Villupuram/gi, 'Viluppuram');
+const deliveryDays = id => (community(id)?.days || '').split(',').filter(Boolean).map(d => DAY_NAMES[+d]).join(', ');
+// the community a signed-out visitor picked on Home; used to prefill the address after sign-in
+const guestComm = () => { const id = Number(localStorage.nv_comm); return community(id) ? id : null; };
+const myComm = () => S.me?.community_id || guestComm();
 // Refund wording lives here so it is easy to change. Rule (owner, 9 Dec 2026): a paid online order that is cancelled
 // is refunded to the Navera wallet only, never back to the UPI source. Confirm with Razorpay / the CA before launch.
 const COPY = {
@@ -384,8 +408,8 @@ function loadCart() { try { return JSON.parse(sessionStorage.nv_cart || '{}'); }
 function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } catch { /* private mode */ } }
 const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
 const ME = () => S.me || GUEST_ME;
-const S = { sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
-  sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', subFreq: 1, orderTab: null, detail: null, invoice: null, confirmOrder: null };
+const S = { guestSlots: [], pauseSheet: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
+  sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', orderTab: null, detail: null, invoice: null, confirmOrder: null };
 
 async function api(p, m = 'GET', b) {
   const r = await fetch('/api' + p, { method: m, headers: { 'content-type': 'application/json', ...(S.token ? { authorization: 'Bearer ' + S.token } : {}) }, body: b ? JSON.stringify(b) : undefined });
@@ -462,13 +486,13 @@ window.addEventListener('popstate', ({state}) => {
   } else if (S.sub) S.sub = null; else return;
   render();
 });
-function logout() { S.review = S.detail = S.invoice = S.confirmOrder = null; S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
+function logout() { S.pauseSheet = null; setTimeout(() => loadGuestSlots().then(render), 0); S.review = S.detail = S.invoice = S.confirmOrder = null; S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
 
 // ---------- data ----------
 async function load() {
   [S.cat, S.trust] = await Promise.all([api('/catalog'), api('/trust')]);
   S.co.pay = S.cat.pay_mode !== 'off' ? 'upi' : 'cod'; // paying directly is the default; the wallet is optional
-  if (!S.token) return render();
+  if (!S.token) { render(); await loadGuestSlots(); return render(); }
   await refresh();
   if (!S.me.community_id) go('account', 'profile'); else render();
 }
@@ -550,18 +574,57 @@ function shopView() {
     ? `<div class="strip"><b>Where should we deliver?</b><div style="margin-top:4px;font-size:14px;opacity:.9">Add your address to see delivery days.</div><button class="btn sm" style="background:#fff;color:var(--nv-green-700);margin-top:12px" data-a="goto" data-t="account" data-s="profile">Add address</button></div>`
     : next ? `<div class="strip"><small>Your next delivery</small><span class="big">${DL(next.date)}</span><div style="font-size:13.5px;opacity:.9">Order by ${TL(next.cutoff)}</div></div>`
     : `<div class="strip"><b>No open delivery days right now</b><div style="margin-top:4px;font-size:14px;opacity:.9">Message us on WhatsApp and we will arrange one.</div></div>`;
-  const loc = guest
-    ? `<div class="locline"><span>Delivery days depend on your community.</span><button data-a="signin">Sign in</button></div>`
+  const loc = guest ? apartmentPicker()
     : me.community_id ? `<div class="locline">${ICO['map-pin'](15)}<span>Delivering to ${esc(commName())}</span> · <button data-a="goto" data-t="account" data-s="profile">Change</button></div>` : '';
-  const last = S.orders.find(o => o.status !== 'cancelled' && (o.lines || []).length);
+  // the most recent delivered order, back in the cart with one tap
+  const last = guest ? null : S.orders.find(o => o.status === 'delivered' && (o.lines || []).length);
   const again = last ? `<section class="card"><div class="pb rowcard">
-      <div style="min-width:0"><b>Order again</b><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(last.items)}</div></div>
-      <button class="btn sm" data-a="reorder" data-o="${last.id}">Reorder</button></div></section>` : '';
-  const sub = pct ? `<section class="card subpromo"><div class="pb rowcard">
-      <div><b>Enjoy fresh paneer every week</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">Subscribe &amp; save ${pct}% · Skip or pause anytime</div></div>
-      <button class="btn sm" data-a="tab" data-t="subs">Subscribe</button></div></section>` : '';
-  return loc + lowWalletNotice(me.is_low, true) + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2>Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
+      <div style="min-width:0"><b>Order again</b><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(last.items)}</div>
+        <div class="pill-note">Delivered ${last.delivered_at ? TS(last.delivered_at).replace(/,.*$/, '') : D(last.date)}</div></div>
+      <button class="btn sm" data-a="againcart" data-o="${last.id}" aria-label="Add order #${last.id} to cart again">Add to cart</button></div></section>` : '';
+  const plan = guest ? '' : nextPlanCard();
+  const sub = !plan && (guest || !S.subs.length) ? `<section class="card subpromo"><div class="pb rowcard">
+      <div><b>${PLAN_NAME}</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">${pct ? `Save ${pct}% on every delivery. ` : ''}Skip or pause anytime.</div></div>
+      <button class="btn sm" data-a="tab" data-t="subs">See how</button></div></section>` : '';
+  return loc + lowWalletNotice(me.is_low, true) + strip + plan + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2>Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
     + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
+}
+
+// Signed out: pick an apartment to see its next delivery day. The choice is kept on this phone for checkout.
+function apartmentPicker() {
+  const id = guestComm(), slot = S.guestSlots?.[0];
+  const opts = S.cat.communities.map(c => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${esc(cleanName(c.name))}</option>`).join('');
+  const info = !id ? '' : S.guestSlots === null ? '<p class="muted" style="margin-top:6px">Checking delivery days…</p>'
+    : slot ? `<p style="margin-top:8px"><b>Next delivery ${DL(slot.date)}</b></p><p class="muted">Order by ${TL(slot.cutoff)}. Delivery days: ${esc(deliveryDays(id))}.</p>`
+    : `<p class="muted" style="margin-top:8px">No open delivery days right now. <a href="${waLink('Hi Navera, when is the next delivery to ' + cleanName(community(id).name) + '?')}" target="_blank" rel="noopener">Message us</a> and we will arrange one.</p>`;
+  return `<section class="card"><div class="pb"><label for="gcomm" style="font-weight:600;display:flex;gap:6px;align-items:center">${ICO['map-pin'](16)}Which apartment are you in?</label>
+    <select id="gcomm" data-c="guestcomm"><option value="">Choose your apartment</option>${opts}</select>${info}
+    <p class="pill-note" style="margin-top:4px">Not listed? <a href="${waLink("Hi Navera, my community isn't on the list. Do you deliver to us?")}" target="_blank" rel="noopener">WhatsApp us</a></p></div></section>`;
+}
+async function loadGuestSlots() {
+  const id = guestComm();
+  if (S.me || !id) { S.guestSlots = []; return; }
+  S.guestSlots = null;
+  try { S.guestSlots = await api('/slots?community_id=' + id); } catch { S.guestSlots = []; }
+}
+// Signed in with a weekly plan: the next real delivery, with a one-tap Skip while it can still be changed.
+function nextPlanCard() {
+  const by = {};
+  for (const s of S.subs) for (const u of s.upcoming) if (!u.paused) (by[u.date] ||= []).push({ s, u });
+  const date = Object.keys(by).sort().find(d => !by[d].every(e => e.u.skipped));
+  if (!date) {
+    if (!S.subs.length) return '';
+    return `<section class="card"><div class="pb rowcard"><div><b>${PLAN_NAME}</b><div class="muted">Your plan is paused.</div></div>
+      <button class="btn ghost sm" data-a="tab" data-t="subs">Manage</button></div></section>`;
+  }
+  const es = by[date].filter(e => !e.u.skipped), ids = es.map(e => e.s.id).join(','), locked = es.some(e => e.u.locked);
+  const txt = es.flatMap(e => e.s.items.map(i => `${i.qty} × ${i.name} ${i.label}`)).join(', ');
+  return `<section class="card"><div class="pb">
+    <div class="pill-note">${PLAN_NAME}</div>
+    <div class="rowcard" style="align-items:flex-start"><div style="min-width:0"><b>Next delivery ${D(date)}</b><div class="muted">${esc(txt)}</div>
+      <div class="pill-note">${locked ? 'Being prepared' : `Change or skip until ${T(es[0].u.cutoff)}`}</div></div>
+    ${locked ? '' : `<button class="lnk-sm" style="background:none;border:0;padding:12px 0 12px 8px;cursor:pointer;font:inherit;font-weight:600;color:var(--nv-green-700)" data-a="skip" data-s="${ids}" data-d="${date}" aria-label="Skip delivery on ${D(date)}">Skip</button>`}</div>
+  </div></section>`;
 }
 
 window.pickFreq = k => { if (k === 'once') S.co.mode = 'once'; else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
@@ -578,7 +641,8 @@ function checkoutPage() {
   const shortfall = Math.max(0, pay - available), noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
   if (co.pay === 'wallet' && shortfall) co.pay = onlineOk ? 'upi' : 'cod';
   const opt = (k, title, sub, disabled = false) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" data-a="pay" data-p="${k}" aria-pressed="${co.pay === k}" ${disabled ? 'disabled' : ''}><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
-  const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : repeat ? 'Start subscription' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
+  const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : repeat ? 'Start weekly plan' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
+  const gid = guest && guestComm(), gslot = gid && S.guestSlots?.[0];
   return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1>${topBtns(false)}</div>
   <div class="cwrap">
     <div class="ccard"><h3>Your order</h3>${items.map(i => {
@@ -590,12 +654,12 @@ function checkoutPage() {
     }).join('')}</div>
 
     <div class="ccard"><h3>How often?</h3>
-      <div class="seg">${[['once', 'Buy once'], ['1', 'Weekly'], ['2', 'Every 2 weeks'], ['4', 'Every 4 weeks']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
-      <p class="muted" style="margin-top:8px">${repeat ? `You save ${pct}% on every delivery. Skip, pause or cancel anytime before the cutoff.` : pct ? `Order just this once, or subscribe to save ${pct}% on every delivery.` : ''}</p>
+      <div class="seg" style="grid-template-columns:1fr 1fr">${[['once', 'Just once'], ['1', 'Every week']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" aria-pressed="${freqType === k}" onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
+      <p class="muted" style="margin-top:8px">${repeat ? `${pct ? `You save ${pct}% on every delivery. ` : ''}Skip, pause or cancel before the cutoff.` : pct ? `Order just this once, or get it every week and save ${pct}%.` : ''}</p>
     </div>
 
     <div class="ccard"><h3>${repeat ? 'First delivery' : 'Delivery date'}</h3>
-      ${guest ? '<p class="muted">Sign in to see the delivery days for your community.</p>'
+      ${guest ? (gslot ? `<p><b>${esc(cleanName(community(gid).name))}: next delivery ${DL(gslot.date)}</b></p><p class="muted">Sign in to pick your delivery day. ${cutoffRule()}</p>` : `<p class="muted">Sign in to see the delivery days for your apartment. ${cutoffRule()}</p>`)
         : `<div class="row">${S.slots.map(s => `<button class="chip ${co.date === s.date ? 'on' : ''}" data-a="date" data-d="${s.date}">${D(s.date)}</button>`).join('') || '<span class="muted">No open days</span>'}</div>
       ${slot ? `<p class="muted" style="margin-top:8px">Order by ${T(slot.cutoff)}. Freshly prepared for your order.</p>` : ''}`}
     </div>
@@ -614,7 +678,7 @@ function checkoutPage() {
 
     <div class="ccard"><h3>Price summary</h3>
       <div class="sumline"><span>Product total</span><span>${inr(total)}</span></div>
-      ${off ? `<div class="sumline" style="color:var(--nv-green-700)"><span>Subscription saving (${pct}%)</span><span>−${inr(off)}</span></div>` : ''}
+      ${off ? `<div class="sumline" style="color:var(--nv-green-700)"><span>Weekly saving (${pct}%)</span><span>−${inr(off)}</span></div>` : ''}
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
       <div class="sumline tot"><span>Total payable</span><span>${inr(pay)}${repeat ? '<span class="pill-note"> / delivery</span>' : ''}</span></div>
     </div>
@@ -628,7 +692,7 @@ function donePage() {
   return `<header>${wordmark()}${topBtns(false)}</header>
   <div style="padding:0 20px 190px;text-align:center">
     <div class="done-ico">${ICO.check(36)}</div>
-    <h2>${d.sub ? 'Subscription started' : 'Order confirmed'}</h2>
+    <h2>${d.sub ? 'Your weekly plan has started' : 'Order confirmed'}</h2>
     <p class="muted" style="margin-top:4px">${d.sub ? 'Plan ID' : 'Order'} <b style="color:var(--nv-text)">#${d.id}</b></p>
     <div class="card" style="margin:18px 0;text-align:left"><div class="pb">
       <div class="kv"><span>${d.sub ? 'First delivery' : 'Delivery date'}</span><b>${DL(d.date)}</b></div>
@@ -637,7 +701,7 @@ function donePage() {
       <div class="kv"><span>Payment</span><b>${d.pay === 'wallet' ? 'Wallet' : d.pay === 'upi' ? 'Paid online' : 'Pay on delivery'}</b></div></div></div>
     <p class="muted">We will message you on WhatsApp as your order is prepared.</p>
   </div>
-  <div class="ctabar"><button class="btn full" data-a="donego" data-t="${d.sub ? 'subs' : 'orders'}">${d.sub ? 'View subscription' : 'Track order'}</button>
+  <div class="ctabar"><button class="btn full" data-a="donego" data-t="${d.sub ? 'subs' : 'orders'}">${d.sub ? 'View weekly plan' : 'Track order'}</button>
     <button class="btn ghost full" style="margin-top:8px" data-a="donecl">Continue shopping</button></div>`;
 }
 
@@ -663,77 +727,55 @@ function productDetailPage() {
         <section class="product-packs"><h2>Pack sizes and prices</h2>
           ${vList.map(packRow).join('') || '<p class="muted">No packs available.</p>'}</section>
 
-        <h2 style="margin-bottom:6px;">${isPaneer ? 'Fresh Cow Paneer' : 'Pure Cow Ghee'}</h2>
+        <h2 style="margin-bottom:6px;">${isPaneer ? 'Fresh cow paneer' : 'Pure cow ghee'}</h2>
         <p style="font-size:14px;color:var(--nv-text-muted);line-height:1.5;margin-bottom:12px;">
           ${isPaneer
-            ? "Navera's Fresh Cow Paneer is traditionally prepared fresh only after your order using pure farm cow milk and lemon juice."
-            : "Navera's Pure Cow Ghee is traditionally made in small batches from pure cow milk."}
+            ? 'We make your paneer only after you order, from fresh cow milk and lemon juice.'
+            : 'Our ghee is made in small batches from cow milk.'}
         </p>
         <ul style="font-size:14px;color:var(--nv-text);padding-left:18px;margin-bottom:16px;line-height:1.7;">
           ${isPaneer ? `
-            <li>Made with Fresh Cow Milk &amp; Lemon Juice</li>
-            <li>No added Preservatives or Chemicals</li>
-            <li>Rich in Natural Protein (23g per 100g)</li>
+            <li>Made with fresh cow milk and lemon juice</li>
+            <li>No added preservatives or chemicals</li>
+            ${SHOW_NUTRITION ? '<li>Rich in natural protein (23 g per 100 g)</li>' : ''}
           ` : `
-            <li>Made with Fresh Cow Milk</li>
-            <li>No added Water &amp; Preservatives</li>
-            <li>Pure aroma &amp; granular texture</li>
+            <li>Made with fresh cow milk</li>
+            <li>No added water or preservatives</li>
+            <li>Rich aroma and granular texture</li>
           `}
         </ul>
 
-        <div style="background:var(--nv-green-900);color:#fff;border-radius:var(--r-card);padding:14px 8px;display:grid;grid-template-columns:repeat(2,1fr);gap:6px;text-align:center;margin-bottom:16px;">
-          <div style="border-right:1px solid rgba(255,255,255,0.2);padding-right:4px;">
-            <div style="display:flex;justify-content:center">${ICO.leaf(18)}</div>
-            <div style="font-size:14px;font-weight:600;line-height:1.25;margin-top:5px;">100%<br>NATURAL</div>
-          </div>
-          <div style="border-right:1px solid rgba(255,255,255,0.2);padding-right:4px;">
-            <div style="display:flex;justify-content:center">${ICO.droplet(18)}</div>
-            <div style="font-size:14px;font-weight:600;line-height:1.25;margin-top:5px;">MADE WITH<br>COW MILK</div>
-          </div>
-          <div style="border-right:1px solid rgba(255,255,255,0.2);padding-right:4px;">
-            <div style="display:flex;justify-content:center">${ICO.sparkles(18)}</div>
-            <div style="font-size:14px;font-weight:600;line-height:1.25;margin-top:5px;">NO PRESERVATIVES<br>OR CHEMICALS</div>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:center">${ICO.award(18)}</div>
-            <div style="font-size:14px;font-weight:600;line-height:1.25;margin-top:5px;">${isPaneer ? 'RICH IN<br>PROTEIN' : 'PURE<br>COW GHEE'}</div>
-          </div>
-        </div>
+        <ul class="calm-badges" aria-label="${isPaneer ? 'About our paneer' : 'About our ghee'}">
+          ${(isPaneer
+            ? [['droplet', 'Cow milk and lemon only'], ['leaf', 'No preservatives'], ['sparkles', 'Prepared after your order']]
+            : [['droplet', 'Made from cow milk'], ['leaf', 'No preservatives'], ['sparkles', 'Small batches']])
+            .map(([ic, t]) => `<li>${ICO[ic](16)}<span>${t}</span></li>`).join('')}
+        </ul>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:16px;">
           <div style="background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:12px;">
-            <span class="badge" style="margin-bottom:8px;display:inline-block;">INGREDIENTS</span>
-            <div style="font-size:13.5px;font-weight:600;">${isPaneer ? 'Cow Milk &amp; Lemon Juice' : '100% Pure Cow Milk Fat'}</div>
+            <span class="badge" style="margin-bottom:8px;display:inline-block;">Ingredients</span>
+            <div style="font-size:13.5px;font-weight:600;">${isPaneer ? 'Cow milk and lemon juice' : 'Cow milk fat'}</div>
             <div class="muted" style="margin-top:8px;">
-              ${isPaneer ? 'Best within 7 days<br>Store refrigerated at 2–4°C' : 'Best within 6 months<br>Store in a cool, dry place'}
+              ${isPaneer ? esc(PANEER_SHELF) : 'Best within 6 months.<br>Store in a cool, dry place.'}
             </div>
           </div>
-          <div style="background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:12px;">
-            <div style="font-size:14px;font-weight:700;color:var(--nv-green-700);margin-bottom:6px;">NUTRITIONAL INFO (Per 100g)</div>
-            ${isPaneer ? `
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Energy</span><b>295 kcal</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Protein</span><b>23 g</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Total Fat</span><b>20.3 g</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Carbohydrates</span><b>1.4 g</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding-top:3px;"><span>Calcium</span><b>240 mg</b></div>
-            ` : `
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Energy</span><b>891.98 kcal</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Total Fat</span><b>98.5 g</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Saturated Fat</span><b>57 g</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Cholesterol</span><b>0.19 g</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Proteins</span><b>1.37 g</b></div>
-	      <div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--nv-border);"><span>Carbohydrates</span><b>0 g</b></div>
-              <div style="font-size:14px;display:flex;justify-content:space-between;padding-top:3px;"><span>Vitamin A</span><b>700 mcg</b></div>
-            `}
-          </div>
+          ${SHOW_NUTRITION ? `<div style="background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:12px;">
+            <div style="font-size:14px;font-weight:700;color:var(--nv-green-700);margin-bottom:6px;">Nutrition (per 100 g)</div>
+            ${(isPaneer
+              ? [['Energy', '295 kcal'], ['Protein', '23 g'], ['Total fat', '20.3 g'], ['Carbohydrates', '1.4 g'], ['Calcium', '240 mg']]
+              : [['Energy', '891.98 kcal'], ['Total fat', '98.5 g'], ['Saturated fat', '57 g'], ['Cholesterol', '0.19 g'], ['Protein', '1.37 g'], ['Carbohydrates', '0 g'], ['Vitamin A', '700 mcg']])
+              .map(([k, v], i, a) => `<div style="font-size:14px;display:flex;justify-content:space-between;padding:3px 0;${i < a.length - 1 ? 'border-bottom:1px solid var(--nv-border);' : ''}"><span>${k}</span><b>${v}</b></div>`).join('')}
+          </div>` : ''}
         </div>
 
-        <h3 style="margin-bottom:6px;">Our Process</h3>
+        <h3 style="margin-bottom:6px;">How it is made</h3>
         <p style="font-size:13.5px;color:var(--nv-text-muted);line-height:1.55;">
           ${isPaneer
-            ? "Navera's Fresh Paneer is traditionally made to order—never pre-stocked. Once your order is received before 6:00 PM, fresh cow milk from cared farms is curdled with natural lemon juice, gently pressed, and vacuum-sealed so you receive soft, pure paneer the next delivery morning."
-            : "Navera's Pure Cow Ghee is traditionally made from pure cow milk. The cow milk is churned to separate the cream, after which the ghee is slowly simmered until golden, granular, and rich in natural aroma."}
+            ? 'Your paneer is made to order, never stocked ahead. Fresh cow milk is curdled with lemon juice, gently pressed and vacuum-sealed.'
+            : 'Cow milk is churned to separate the cream, which is slowly simmered until the ghee turns golden and granular.'}
         </p>
+        ${isPaneer ? `<p style="font-size:13.5px;color:var(--nv-text);line-height:1.55;margin-top:8px;">${cutoffRule()}${myComm() && deliveryDays(myComm()) ? ` Delivery days for ${esc(cleanName(community(myComm()).name))}: ${esc(deliveryDays(myComm()))}.` : ''}</p>` : ''}
       </div>
     </div>
   `;
@@ -762,14 +804,27 @@ function subCalendar() {
   }).join('')}</div></div></section>`;
 }
 function subGroupCard(g) {
-  const s0 = g[0], ids = g.map(s => s.id).join(','), paused = g.every(s => s.paused_until);
+  const s0 = g[0], ids = g.map(s => s.id).join(','), paused = g.every(s => s.paused), pausedOpen = paused && g.some(s => s.paused_open);
   const per = g.reduce((t, s) => t + s.per_delivery, 0), save = g.reduce((t, s) => t + s.saving, 0);
   const next = g.map(s => s.next_delivery).filter(Boolean).sort()[0], change = g.map(s => s.change_from).filter(Boolean).sort()[0];
   const wallet = s0.pay_method === 'wallet';
   const pausedUntil = g.map(s => s.paused_until).filter(Boolean).sort().pop();
+  // the next delivery that can still be skipped: not paused, not already skipped, not yet being prepared
+  const by = {};
+  for (const s of g) for (const u of s.upcoming) if (!u.paused && !u.skipped && !u.locked) (by[u.date] ||= []).push(s.id);
+  const skipDate = Object.keys(by).sort()[0];
+  const weekday = new Date(s0.start_date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
+  const top = paused
+    ? `<div class="paused-note" role="status">${pausedOpen ? 'Paused' : `Paused until ${D(pausedUntil)}`}</div>
+       <button class="btn full" data-a="resume" data-s="${ids}">Resume</button>`
+    : `<div class="plan-actions">
+        <button class="btn ghost" data-a="skip" data-s="${skipDate ? by[skipDate].join(',') : ids}" data-d="${skipDate || ''}" ${skipDate ? '' : 'disabled'} aria-label="${skipDate ? `Skip next delivery, ${D(skipDate)}` : 'No delivery to skip'}">Skip next delivery</button>
+        <button class="btn ghost" data-a="pausesheet" data-s="${ids}">Pause</button></div>
+       ${skipDate ? `<p class="pill-note" style="margin-bottom:6px">Skip applies to ${D(skipDate)}. You can undo it before the cutoff.</p>` : ''}`;
   return `<section class="card"><div class="pb">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${s0.every === 1 ? 'Every week' : `Every ${s0.every} weeks`} · ${new Date(s0.start_date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' })}</h3>
-    ${paused ? `<span class="badge o">Paused till ${D(pausedUntil)}</span>` : '<span class="badge">Active</span>'}</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${s0.every === 1 ? 'Every week' : `Every ${s0.every} weeks`} · ${weekday}</h3>
+    ${paused ? '<span class="badge o">Paused</span>' : '<span class="badge">Active</span>'}</div>
+    ${top}
     ${g.flatMap(s => s.items.map(i => `<div class="vrow"><div>${esc(i.name)} ${esc(i.label)}<div class="muted">${inr(i.price)} each</div></div>
       <span class="step"><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="-1" aria-label="Remove one ${esc(i.name)} ${esc(i.label)} from the plan">−</button><span>${i.qty}</span><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="1" aria-label="Add one ${esc(i.name)} ${esc(i.label)} to the plan">+</button></span></div>`)).join('')}
     ${change ? `<p class="pill-note" style="margin:0 0 6px">Quantity changes apply from ${D(change)}.</p>` : ''}
@@ -779,29 +834,36 @@ function subGroupCard(g) {
     <div class="line muted"><span>Next payment</span><span style="text-align:right">${next ? (wallet ? `${inr(per)} from wallet on ${D(dayBefore(next))}` : `${inr(per)} on delivery, ${D(next)}`) : '—'}</span></div>
     <div class="sec">Payment method</div>
     <div class="row"><button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet">Wallet</button><button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod">Pay on delivery</button></div>
-    <div class="sec">${paused ? 'Deliveries are paused' : 'Pause deliveries for'}</div>
-    <div class="row">${paused ? `<button class="btn ghost sm" data-a="resume" data-s="${ids}">Resume now</button>`
-      : [[7, '1 week'], [14, '2 weeks'], [28, '4 weeks']].map(([w, l]) => `<button class="btn ghost sm" data-a="pause" data-s="${ids}" data-w="${w}">${l}</button>`).join('')}
-      <button class="btn warn sm" data-a="cancelsub" data-s="${ids}">Cancel plan</button></div></div></section>`;
+    <div style="margin-top:14px"><button class="btn-text-danger" style="padding:0" data-a="cancelsub" data-s="${ids}">Cancel plan</button></div></div></section>`;
+}
+// Pause choices for one plan group. "Until I resume" has no end date.
+function pauseSheet() {
+  const ids = S.pauseSheet;
+  return `<dialog class="sheet order-dialog" aria-labelledby="pause-title">
+    <div class="review-heading"><h2 id="pause-title">Pause deliveries</h2><button class="sheet-x" data-a="closepause" aria-label="Close"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div>
+    <p class="muted">Deliveries already being prepared will still arrive. You can resume any time.</p>
+    ${[[7, '1 week'], [14, '2 weeks'], [28, '4 weeks'], ['resume', 'Until I resume']].map(([w, l]) =>
+      `<button type="button" class="radio" data-a="pause" data-s="${ids}" data-w="${w}"><span class="dot"></span><span>${l}${w === 'resume' ? '<small>No deliveries until you tap Resume</small>' : ''}</span></button>`).join('')}
+  </dialog>`;
 }
 
 function subsView() {
-  const pct = S.cat.sub_discount_pct, n = cartCount(), every = S.subFreq || 1;
+  const pct = S.cat.sub_discount_pct, n = cartCount();
   const regular = cartTotal(), mine = regular - Math.round(regular * pct / 100);
-  const hero = `<div class="subhero"><h2>${pct ? `Save ${pct}% on every delivery` : 'Fresh paneer, on repeat'}</h2><p style="color:var(--nv-green-900);font-size:14px;margin-top:2px">Skip, pause or cancel anytime.</p></div>`;
-  const start = `<section class="card"><div class="pb"><h3>Build your subscription</h3>
+  const hero = `<div class="subhero"><h1 style="font-size:22px;color:var(--nv-green-900)">${PLAN_NAME}</h1><p style="color:var(--nv-green-900);font-size:14px;margin-top:4px">${pct ? `Save ${pct}% on every delivery. ` : ''}Skip or pause whenever you need to.</p></div>`;
+  const start = `<section class="card" id="builder"><div class="pb"><h3>Build your weekly plan</h3>
     ${S.cat.products.map(p => `<div class="sec">${esc(p.name)}</div>${p.variants.map(v => `<div class="vrow"><div><span class="vl">${esc(v.label)}</span> <span class="vp2" style="margin-left:10px">${inr(v.price)}</span></div>${stepper(v.id)}</div>`).join('')}`).join('')}
-    <div class="sec">Delivery frequency</div>
-    <div class="seg" style="grid-template-columns:repeat(3,1fr)">${[[1, 'Every week'], [2, 'Every 2 weeks'], [4, 'Every 4 weeks']].map(([k, l]) => `<button type="button" class="${every === k ? 'on' : ''}" onclick="S.subFreq=${k};render()">${l}</button>`).join('')}</div>
     ${n ? `<div class="kv" style="margin-top:12px"><span class="muted">Regular price</span><span class="muted" style="text-decoration:line-through">${inr(regular)}</span></div>
-      <div class="kv"><b>Subscription price</b><b style="font-size:20px;color:var(--nv-green-700)">${inr(mine)}</b></div><div class="pill-note" style="margin-top:-4px">Per delivery · ${every === 1 ? 'weekly' : `every ${every} weeks`}</div>` : ''}
-    <button class="btn full" style="margin-top:12px" data-a="startsub" ${n ? '' : 'disabled'}>${n ? `Start subscription · ${n} item${n > 1 ? 's' : ''}` : 'Add a product to continue'}</button></div></section>`;
+      <div class="kv"><b>Weekly price</b><b style="font-size:20px;color:var(--nv-green-700)">${inr(mine)}</b></div><div class="pill-note" style="margin-top:-4px">Per delivery, every week</div>` : ''}
+    <button class="btn full" style="margin-top:12px" data-a="startsub" ${n ? '' : 'disabled'}>${n ? `Start weekly plan · ${n} item${n > 1 ? 's' : ''}` : 'Add a product to continue'}</button></div></section>`;
   if (!S.me) return hero + start;
   const groups = subGroups();
-  const mineHtml = groups.length
-    ? `<div class="pad"><h2 style="margin:8px 0 10px">My subscriptions</h2></div>` + subCalendar() + groups.map(subGroupCard).join('') + '<p class="muted pad">Quantity changes apply from the next delivery that is not yet being prepared. Cancelling stops all deliveries that are not yet being prepared. We remind you before each delivery is processed.</p>'
-    : '<p class="muted pad">You have no subscriptions yet.</p>';
-  return hero + start + mineHtml;
+  if (!groups.length) return hero + `<section class="card"><div class="empty"><div class="empty-icon">${ICO.repeat(24)}</div><h3>No weekly plan yet</h3>
+      <p class="muted" style="margin-top:4px">Choose your packs below and we will bring them every week.</p>
+      <button class="btn" data-a="startweekly">Start weekly paneer</button></div></section>` + start;
+  return hero + `<div class="pad"><h2 style="margin:8px 0 10px">Your weekly plan</h2></div>` + groups.map(subGroupCard).join('') + subCalendar()
+    + '<p class="muted pad">Quantity changes apply from the next delivery that is not yet being prepared. Cancelling stops all deliveries that are not yet being prepared. We remind you before each delivery is processed.</p>'
+    + `<div class="pad" style="margin:18px 0 10px"><h2>Add to your week</h2></div>` + start;
 }
 
 // ---------- orders ----------
@@ -834,7 +896,7 @@ function orderCard(o) {
   const delivered = o.status === 'delivered', past = isPastOrder(o);
   const items = (o.detail || []).map(l => `${l.qty} × ${l.name} ${l.label}`).join(', ') || o.items;
   const cancelInfo = o.can_cancel ? `<div class="pill-note" style="margin:2px 0 8px">You can cancel until ${T(o.cutoff)}.</div><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel order</button>`
-    : (['placed', 'sourced', 'made', 'out'].includes(o.status) ? `<div class="pill-note" style="margin:2px 0">${o.sub_id ? 'Repeat orders can be skipped from Subscribe until the cutoff.' : 'Cancellation is closed because preparation has started. Message us if something is wrong.'}</div>` : '');
+    : (['placed', 'sourced', 'made', 'out'].includes(o.status) ? `<div class="pill-note" style="margin:2px 0">${o.sub_id ? 'Weekly deliveries can be skipped from Every Week until the cutoff.' : 'Cancellation is closed because preparation has started. Message us if something is wrong.'}</div>` : '');
   return `<section class="card order-card"><div class="pb">
     <div class="order-heading"><h3><button class="order-link" data-a="detail" data-o="${o.id}" aria-label="View details for order #${o.id}">Order #${o.id}</button></h3>${statusBadge(o)}</div>
     <div class="muted">${delivered ? 'Delivered ' + (TS(o.delivered_at) || D(o.date)) : 'Delivery ' + D(o.date)}</div>
@@ -854,7 +916,9 @@ function ordersView() {
   const list = tab === 'past' ? past : upcoming;
   return `<main class="orders-page"><h1>My orders</h1>${lowWalletNotice(S.me?.is_low, true)}<div class="tabsrow" role="group" aria-label="Order history">
     ${[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => `<button class="chip ${tab === k ? 'on' : ''}" aria-pressed="${tab === k}" data-a="otab" data-k="${k}">${label}</button>`).join('')}
-  </div>${list.length ? list.map(orderCard).join('') : `<div class="pad"><p class="muted">No ${tab} orders.</p>${tab === 'upcoming' ? '<button class="btn" style="margin-top:12px" data-a="tab" data-t="shop">Start shopping</button>' : ''}</div>`}</main>`;
+  </div>${list.length ? list.map(orderCard).join('') : `<section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div>
+    <h2 style="font-size:18px">No ${tab} orders</h2><p class="muted" style="margin-top:4px">${tab === 'upcoming' ? 'Your next order will show here with live updates.' : 'Delivered and cancelled orders will show here.'}</p>
+    <button class="btn" data-a="tab" data-t="shop">Order fresh paneer</button></div></section>`}</main>`;
 }
 function orderDetailSheet() {
   const o = S.orders.find(x => x.id === S.detail); if (!o) return '';
@@ -864,7 +928,7 @@ function orderDetailSheet() {
     <section class="ccard">${statusBadge(o)}<div class="kv"><span>Delivery date</span><b>${DL(o.date)}</b></div></section>
     <section class="ccard"><h3>Items</h3>
     ${(o.detail || []).map(l => `<div class="kv"><span>${l.qty} × ${esc(l.name)} ${esc(l.label)}</span><span>${inr(l.price * l.qty)}</span></div>`).join('') || esc(o.items)}
-    ${o.discount ? `<div class="kv"><span>Subscription saving</span><span>-${inr(o.discount)}</span></div>` : ''}
+    ${o.discount ? `<div class="kv"><span>Weekly saving</span><span>-${inr(o.discount)}</span></div>` : ''}
     <div class="kv"><span>Delivery fee</span><span>Free</span></div>
     <div class="sumline tot"><span>Total</span><b>${inr(o.total)}</b></div></section>
     <section class="ccard"><div class="kv"><span>Deliver to</span><b>${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}</b></div>
@@ -889,7 +953,7 @@ function invoiceSheet() {
     <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody>
       ${(o.detail || []).map(l => `<tr><td>${esc(l.name)} ${esc(l.label)}<br><span class="muted">${inr(l.price)} each</span></td><td>${l.qty}</td><td>${inr(l.price * l.qty)}</td></tr>`).join('')}</tbody></table>
     <div class="kv"><span>Subtotal</span><span>${inr(sum)}</span></div>
-    ${o.discount ? `<div class="kv"><span>Subscription saving</span><span>−${inr(o.discount)}</span></div>` : ''}
+    ${o.discount ? `<div class="kv"><span>Weekly saving</span><span>−${inr(o.discount)}</span></div>` : ''}
     <div class="kv"><span>Delivery fee</span><span>Free</span></div>
     <div class="kv" style="font-weight:700;border-top:1px solid var(--nv-border)"><span>Total</span><span>${inr(o.total)}</span></div>
     <div class="kv"><span class="muted">Payment</span><span>${payText(o)}</span></div>
@@ -916,8 +980,9 @@ function farmView() {
         <div class="tstep"><b>2.</b> We source fresh cow's milk.</div>
         <div class="tstep"><b>3.</b> Preparation begins within an hour, naturally curdled using lemon.</div>
         <div class="tstep"><b>4.</b> Small-batch preparation: carefully pressed, cut and packed.</div>
-        <div class="tstep"><b>5.</b> Fresh doorstep delivery the following day.</div>
+        <div class="tstep"><b>5.</b> Delivered fresh to your door on your community's delivery day.</div>
       </div>
+      <p class="muted" style="margin-top:8px">${cutoffRule()}${myComm() && deliveryDays(myComm()) ? ` Delivery days for ${esc(cleanName(community(myComm()).name))}: ${esc(deliveryDays(myComm()))}.` : ''}</p>
       <p class="muted" style="margin-top:8px">You get a message at each step.</p>
 
       <div class="sec" style="margin-top:18px">Our promise</div>
@@ -943,7 +1008,7 @@ function fssaiView() {
     <h3 style="text-align:center">FSSAI licensed</h3>
     ${certs.map(c => `<p style="text-align:center;font-size:18px;font-weight:700;color:var(--nv-green-700);margin:6px 0">${esc(String(c).replace(/^FSSAI\s*/i, ''))}</p>`).join('')}
     <div class="sec" style="margin-top:16px">Food safety at Navera Fresh</div>
-    <div class="kv"><span>Paneer</span><span style="text-align:right">Made to order. Best within 7 days, store at 2–4°C.</span></div>
+    <div class="kv"><span>Paneer</span><span style="text-align:right">Made to order. ${esc(PANEER_SHELF)}</span></div>
     <div class="kv"><span>Ghee</span><span style="text-align:right">Best within 6 months, store in a cool, dry place.</span></div>
     <div class="kv"><span>Ingredients</span><span style="text-align:right">Paneer: cow milk and lemon. Ghee: pure cow milk fat.</span></div>
     <div class="kv"><span>Added</span><span style="text-align:right">No preservatives, starch or artificial ingredients.</span></div>
@@ -956,10 +1021,10 @@ function termsView() {
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
     <h3>How ordering works</h3>
     <div class="sec">Made to order</div><p class="muted">Paneer is prepared only after your order is confirmed and delivered fresh on your chosen day.</p>
-    <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day (6:00 PM the day before delivery). After that, preparation has started.</p>
+    <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day (${cutoffClock()} the day before delivery). After that, preparation has started.</p>
     <div class="sec">Cancellation and refunds</div><p class="muted">${COPY.terms}</p>
     <div class="sec">Payments</div><p class="muted">Pay by UPI or online, pay on delivery, or use the optional Navera Wallet. You never need to add money to the wallet to place an order.</p>
-    <div class="sec">Subscriptions</div><p class="muted">${pct ? `Subscribers save ${pct}% on every delivery. ` : ''}You can skip, pause or cancel any time before the cutoff. A delivery that is already being prepared will still arrive.</p>
+    <div class="sec">${PLAN_NAME}</div><p class="muted">${pct ? `Weekly plans save ${pct}% on every delivery. ` : ''}You can skip, pause or cancel any time before the cutoff. A delivery that is already being prepared will still arrive.</p>
     <p class="muted" style="margin-top:14px">For our full terms of use and privacy policy, please <a href="${waLink('Hi Navera, please share your terms and privacy policy.')}" target="_blank" rel="noopener">message us</a>.</p>
   </div></section></div>`;
 }
@@ -967,10 +1032,10 @@ function termsView() {
 function notifView() {
   const n = S.me.notif || {};
   const row = (k, t, h, on, locked) => `<div class="line" style="border-top:1px solid var(--nv-border)"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div></div>
-    <label class="switch"><input type="checkbox" ${on ? 'checked' : ''} ${locked ? 'disabled' : `data-a="notif" data-k="${k}"`}><span></span></label></div>`;
+    ${locked ? '<span class="always">Always on</span>' : `<label class="switch"><input type="checkbox" ${on ? 'checked' : ''} data-a="notif" data-k="${k}" aria-label="${t}"><span></span></label>`}</div>`;
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
-    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered. Always on so you never miss your order.', true, true)}
-    ${row('sub_reminders', 'Subscription reminders', 'A reminder before each repeat order is processed, so you can change or skip it.', n.sub_reminders !== false)}
+    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered, so you never miss your order.', true, true)}
+    ${row('sub_reminders', 'Weekly plan reminders', 'A reminder before each weekly delivery is prepared, so you can change or skip it.', n.sub_reminders !== false)}
     ${row('offers', 'News and offers', 'Occasional updates from Navera Fresh.', n.offers !== false)}
   </div></section></div>`;
 }
@@ -999,7 +1064,7 @@ function accountView() {
   <div class="menu" style="margin-top:8px">
     ${row(ICO['map-pin'](20), 'Saved addresses', S.me.community_id ? `${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}` : 'Add your delivery address', go_('addresses'))}
     ${row(ICO.wallet(20), 'Wallet', `Balance ${inr(S.me.balance)}`, go_('wallet'))}
-    ${row(ICO.repeat(20), 'My subscriptions', 'Pause, skip or change your repeat orders', 'data-a="tab" data-t="subs"')}
+    ${row(ICO.repeat(20), PLAN_NAME, 'Skip, pause or change your weekly plan', 'data-a="tab" data-t="subs"')}
     ${row(ICO.gift(20), 'Refer &amp; earn', `Get ${inr(bonus)} for every friend`, go_('refer'))}
     ${row(ICO.bell(20), 'Notification preferences', 'Order updates and reminders', go_('notifications'))}
   </div>
@@ -1015,15 +1080,15 @@ function accountView() {
 
 const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 function profileView() {
-  const m = S.me, comm = S.cat.communities.map(c => `<option value="${c.id}" ${c.id === m.community_id ? 'selected' : ''}>${esc(c.name.replace(/Villupuram/gi, 'Viluppuram'))}</option>`).join('');
-  return `<div class="field"><label>User Name *</label><input id="pname" value="${esc(m.name)}" maxlength="60"></div>
-  <div class="field"><label>Email Id</label><input id="pemail" type="email" inputmode="email" value="${esc(m.email)}" placeholder="you@example.com" maxlength="80"></div>
-  <div class="field"><label>Gender (optional)</label><div class="radios">${[['female', 'Female'], ['male', 'Male'], ['other', 'Other']].map(([v, l]) => `<label><input type="radio" name="pgender" value="${v}" ${m.gender === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
-  <div class="field"><label>Date of birth (optional)</label><input id="pdob" type="date" min="1900-01-01" max="${todayIST()}" value="${esc(m.dob)}"></div>
+  const m = S.me, pick = m.community_id || guestComm(); // a new customer's apartment choice from Home is preselected
+  const comm = S.cat.communities.map(c => `<option value="${c.id}" ${c.id === pick ? 'selected' : ''}>${esc(c.name.replace(/Villupuram/gi, 'Viluppuram'))}</option>`).join('');
+  return `<div class="field"><label for="pname">Name *</label><input id="pname" autocomplete="name" value="${esc(m.name)}" maxlength="60"></div>
+  <div class="field"><label for="pemail">Email (optional)</label><input id="pemail" type="email" inputmode="email" autocomplete="email" value="${esc(m.email)}" placeholder="you@example.com" maxlength="80"></div>
+  <div class="field"><label for="pdob">Date of birth (optional)</label><input id="pdob" type="date" min="1900-01-01" max="${todayIST()}" value="${esc(m.dob)}"></div>
   <div class="field"><label>No. of family members (optional)</label><div style="margin-top:6px"><span class="step"><button data-a="fam" data-d="-1" aria-label="Fewer">−</button><span id="famn">${S.fam}</span><button data-a="fam" data-d="1" aria-label="More">+</button></span></div></div>
-  <div class="field"><label>Apartment / Community Name</label><select id="pcomm"><option value="">Choose your community</option>${comm}</select>
+  <div class="field"><label for="pcomm">Apartment / community</label><select id="pcomm"><option value="">Choose your community</option>${comm}</select>
     <p class="muted">Not listed? <a href="${waLink("Hi Navera, my community isn't on the list. Do you deliver to us?")}" target="_blank" rel="noopener">WhatsApp us</a></p></div>
-  <div class="field"><label>Flat Number</label><input id="pflat" value="${esc(m.flat || '')}" placeholder="e.g. B-204" maxlength="30"></div>
+  <div class="field"><label for="pflat">Flat number</label><input id="pflat" value="${esc(m.flat || '')}" placeholder="e.g. B-204" maxlength="30"></div>
   <div class="field"><button id="upd" class="btn full" style="margin-top:8px" data-a="saveprofile" ${S.dirty ? '' : 'disabled'}>Update</button><div class="err" id="err"></div></div>`;
 }
 
@@ -1103,8 +1168,10 @@ function renderOrderOverlay(app) {
 }
 
 // WhatsApp help button + cart, shown together in the top bar of every screen (see .wabtn in the styles).
+// line-style chat bubble with a handset, drawn in the same 1.75px stroke as the cart icon
+const WA_LINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.2 8.6c.2-.5.6-.6.9-.6h.4c.2 0 .4.1.5.4l.6 1.4c.1.2 0 .5-.1.6l-.5.6c.5 1 1.3 1.8 2.3 2.3l.6-.5c.2-.1.4-.2.6-.1l1.4.6c.2.1.4.3.4.5v.4c0 .3-.1.7-.6.9-.6.3-1.4.4-2.3 0a8 8 0 0 1-4.4-4.4c-.4-.9-.3-1.7 0-2.3Z"/></svg>`;
 function waBtn() {
-  return `<a class="wabtn" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_SVG}</a>`;
+  return `<a class="wabtn" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_LINE}</a>`;
 }
 const topBtns = withCart => `<div class="hbtns">${waBtn()}${withCart ? cartBtn() : ''}</div>`;
 const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView],
@@ -1131,9 +1198,20 @@ function render() {
   app.innerHTML = `<header>${wordmark()}${topBtns(true)}</header>
   ${body}
   ${n && S.tab === 'shop' ? `<button type="button" class="bar" data-a="open"><span>${n} item${n > 1 ? 's' : ''} · ${inr(cartTotal())}</span><b>View cart ›</b></button>` : ''}
-  <nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['subs', 'repeat', 'Subscribe'], ['orders', 'package', 'Orders'], ['account', 'user', 'Account']].map(([t, ic, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>
+  <nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['subs', 'repeat', 'Every Week'], ['orders', 'package', 'Orders'], ['account', 'user', 'Account']].map(([t, ic, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>
   `;
   renderOrderOverlay(app);
+  if (S.pauseSheet && S.tab === 'subs') {
+    app.insertAdjacentHTML('beforeend', pauseSheet());
+    const dialog = app.lastElementChild;
+    dialog.addEventListener('cancel', event => { event.preventDefault(); act.closepause(); });
+    dialog.addEventListener('click', event => { // a tap on the dimmed backdrop closes the sheet
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientY < box.top) act.closepause();
+    });
+    dialog.showModal();
+  }
 }
 
 // ---------- actions ----------
@@ -1331,7 +1409,7 @@ const act = {
 
   donecl() { S.done = null; go('shop'); },
   async donego(d) { S.done = null; go(d.t); await refresh().then(render).catch(() => {}); },
-  startsub() { S.co.mode = 'repeat'; S.co.every = S.subFreq || 1; if (S.co.pay === 'upi') S.co.pay = 'cod'; openCheckout(); },
+  startsub() { S.co.mode = 'repeat'; S.co.every = 1; if (S.co.pay === 'upi') S.co.pay = 'cod'; openCheckout(); },
   reorder(d) {
     if (cartCount()) return openOrderLayer('confirmOrder', {kind:'replace', id:+d.o});
     act.replacecart(d);
@@ -1347,7 +1425,7 @@ const act = {
   async saveprofile() {
     try {
       const first = !S.me.community_id, comm = +document.getElementById('pcomm').value || 0;
-      const body = { name: val('pname'), email: val('pemail'), gender: document.querySelector('input[name=pgender]:checked')?.value || '', dob: val('pdob') || '', family: S.fam, flat: val('pflat') };
+      const body = { name: val('pname'), email: val('pemail'), dob: val('pdob') || '', family: S.fam, flat: val('pflat') }; // gender is no longer asked; a saved value is kept as is
       if (comm) body.community_id = comm;
       if (first && (!comm || !body.flat)) throw new Error('Choose your community and enter your flat number');
       await api('/me', 'PUT', body); await refresh(); S.dirty = false;
@@ -1367,14 +1445,31 @@ const act = {
     else open('https://wa.me/?text=' + encodeURIComponent(refMsg()), '_blank');
   },
   // ---- subscriptions (a group can hold several plans with the same schedule, so each action runs on every plan id) ----
-  async skip(d) { try { for (const id of ids(d)) await api(`/subs/${id}/skip`, 'POST', { date: d.d, undo: !!d.u }); await refresh(); render(); } catch (e) { toast(e.message); await refresh().then(render).catch(() => {}); } },
-  async pause(d) { try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'pause', days: +d.w || 14 }); await refresh(); render(); toast('Deliveries paused'); } catch (e) { toast(e.message); } },
+  async skip(d) { if (!d.d) return; try { for (const id of ids(d)) await api(`/subs/${id}/skip`, 'POST', { date: d.d, undo: !!d.u }); await refresh(); render(); toast(d.u ? `${D(d.d)} is back on` : `Skipped ${D(d.d)}. You can undo it on Every Week.`); } catch (e) { toast(e.message); await refresh().then(render).catch(() => {}); } },
+  pausesheet(d) { S.pauseSheet = d.s; render(); document.querySelector('dialog [data-a="pause"]')?.focus(); },
+  closepause() { const s = S.pauseSheet; S.pauseSheet = null; render(); document.querySelector(`[data-a="pausesheet"][data-s="${CSS.escape(s || '')}"]`)?.focus(); },
+  async pause(d) {
+    const body = d.w === 'resume' ? { action: 'pause', until: 'resume' } : { action: 'pause', days: +d.w || 14 };
+    S.pauseSheet = null;
+    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', body); await refresh(); render(); toast('Deliveries paused'); } catch (e) { toast(e.message); render(); }
+  },
   async resume(d) { try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'resume' }); await refresh(); render(); toast('Deliveries resumed'); } catch (e) { toast(e.message); } },
+  startweekly() {
+    if (cartCount()) return act.startsub();
+    const b = document.getElementById('builder'); b?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    b?.querySelector('[data-a="qty"]')?.focus({ preventScroll: true });
+  },
+  againcart(d) { // Home "Order again": the last delivered order goes back in the cart, added to anything already there
+    const o = S.orders.find(x => x.id === +d.o), lines = (o?.lines || []).filter(l => variant(l.variant_id));
+    if (!lines.length) return toast('Those items are not available right now');
+    for (const l of lines) S.cart[l.variant_id] = Math.min(50, (S.cart[l.variant_id] || 0) + l.qty);
+    saveCart(); render(); toast('Added to your cart');
+  },
   async cancelsub(d) {
     const g = S.subs.filter(s => ids(d).includes(s.id));
     const locked = g.flatMap(s => s.upcoming.filter(u => u.locked && !u.skipped && !u.paused)).map(u => u.date).sort()[0];
-    if (!confirm(locked ? `Cancel this subscription? Your delivery on ${D(locked)} is already being prepared and will still arrive. Deliveries after that will stop.` : 'Cancel this subscription? All upcoming deliveries will stop.')) return;
-    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); await refresh(); render(); toast('Subscription cancelled'); } catch (e) { toast(e.message); }
+    if (!confirm(locked ? `Cancel your weekly plan? Your delivery on ${D(locked)} is already being prepared and will still arrive. Deliveries after that will stop.` : 'Cancel your weekly plan? All upcoming deliveries will stop.')) return;
+    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); await refresh(); render(); toast('Weekly plan cancelled'); } catch (e) { toast(e.message); }
   },
   async subqty(d) {
     const s = S.subs.find(x => x.id == d.s);
@@ -1461,6 +1556,11 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('input', e => { if (S.sub === 'profile' && e.target.closest('.field')) markDirty(); });
 document.addEventListener('change', e => { if (S.sub === 'profile' && e.target.closest('.field')) markDirty(); });
+document.addEventListener('change', async e => { // Home, signed out: remember the apartment and show its next delivery day
+  if (e.target.id !== 'gcomm') return;
+  if (e.target.value) localStorage.nv_comm = e.target.value; else localStorage.removeItem('nv_comm');
+  render(); await loadGuestSlots(); render(); document.getElementById('gcomm')?.focus();
+});
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
