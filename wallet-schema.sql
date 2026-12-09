@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS wallet_debit_failures (
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS wallet_order_debit_once ON wallet_ledger(order_id) WHERE entry_type = 'order_debit';
+-- An adjustment tied to an order is a refund of that order. At most one per order, so a retry can never refund twice.
+CREATE UNIQUE INDEX IF NOT EXISTS wallet_order_refund_once ON wallet_ledger(order_id) WHERE entry_type = 'adjustment' AND order_id IS NOT NULL;
 CREATE TRIGGER IF NOT EXISTS wallet_no_update BEFORE UPDATE ON wallet_ledger
 BEGIN SELECT RAISE(ABORT, 'Wallet ledger is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS wallet_no_delete BEFORE DELETE ON wallet_ledger

@@ -377,8 +377,8 @@ R('POST', '/api/orders', 'user', c => {
   return { id, total: o.total };
 });
 R('GET', '/api/orders', 'user', c => q('select * from orders where user_id=? order by date desc, id desc limit 30', c.u.id)
-  .map(o => ({ ...o, wallet_refunded: o.status === 'cancelled' && o.pay_method === 'wallet' && !!(
-      one("select 1 from wallet_ledger where order_id=? and entry_type='adjustment' and note=?", o.id, `Refund order #${o.id}`) ||
+  .map(o => ({ ...o, wallet_refunded: o.status === 'cancelled' && (o.pay_method === 'wallet' || o.pay_method === 'upi') && !!(
+      one("select 1 from wallet_ledger where order_id=? and entry_type='adjustment'", o.id) ||
       one('select 1 from wallet_tx where user_id=? and note=?', c.u.id, `Refund order #${o.id}`)),
     items: itemsText(o.id), lines: q('select variant_id, qty from order_items where order_id=?', o.id),
     detail: q(`select oi.qty, oi.price, v.label, p.name, p.kind from order_items oi join variants v on v.id=oi.variant_id
@@ -397,6 +397,10 @@ R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
         || one("select amount from wallet_tx where user_id=? and note=? and amount<0", c.u.id, `Order #${o.id}`);
       if (debit) adjustment(c.u.id, -debit.amount, `Refund order #${o.id}`, o.id);
       run('update orders set paid=0 where id=?', o.id);
+    } else if (o.paid && o.pay_method === 'upi' && o.total > 0) {
+      // Paid online: the refund goes to the wallet only, never back to the UPI source. One refund per order is
+      // enforced by the unique ledger index. The order keeps paid=1 so the payment record stays for the audit trail.
+      adjustment(c.u.id, o.total, `Refund order #${o.id}`, o.id);
     }
   });
   return { ok: true };

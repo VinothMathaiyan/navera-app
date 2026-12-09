@@ -168,6 +168,58 @@ if (!mode) {
       assert.equal((await request(c,'/orders/'+reverse+'/cancel',{})).status,409);
       assert.deepEqual(ledger.all(reverse).map(r=>r.amount),[-10,10]);assert.deepEqual(await funds(),[25,0,25]);
 
+      // A paid online (UPI) order that is cancelled is refunded to the wallet only, exactly once.
+      const refunds = id => db.prepare("SELECT amount,note FROM wallet_ledger WHERE order_id=? AND entry_type='adjustment'").all(id);
+      const cancel = id => request(c,'/orders/'+id+'/cancel',{});
+      const payOnline = ref => request(c,'/orders/pay/verify',{...order,test_mode:true,client_ref:ref});
+      const orderRow = async id => (await request(c,'/orders')).data.find(r=>r.id===id);
+      const promoBefore = (await request(c,'/wallet')).data.promo_received;
+      const u1 = (await payOnline('refund-upi-1')).data;
+      assert.equal(u1.total,165);assert.equal(paid(u1.id),1);assert.deepEqual(await funds(),[25,0,25]);
+      assert.equal((await cancel(u1.id)).status,200);
+      assert.deepEqual(refunds(u1.id).map(r=>[r.amount,r.note]),[[165,'Refund order #'+u1.id]]);
+      assert.deepEqual(await funds(),[190,0,190]);
+      assert.equal(paid(u1.id),1); // the payment record is kept for the audit trail
+      assert.equal((await cancel(u1.id)).status,409);
+      assert.equal(refunds(u1.id).length,1);assert.deepEqual(await funds(),[190,0,190]);
+      const flagged = await orderRow(u1.id);
+      assert.equal(flagged.status,'cancelled');assert.equal(flagged.wallet_refunded,true);
+      const refundRow = (await request(c,'/wallet/history')).data.entries[0];
+      assert.deepEqual([refundRow.title,refundRow.amount,refundRow.note],['Refund for Order #'+u1.id,165,undefined]);
+      const compat = (await request(c,'/wallet')).data;
+      assert.equal(compat.tx.find(t=>t.order_id===u1.id).kind,'refund');
+      assert.equal(compat.promo_received,promoBefore); // a refund is the customer's own money, never promo credit
+
+      const u2 = (await payOnline('refund-upi-2')).data;
+      const both = await Promise.all([cancel(u2.id),cancel(u2.id)]);
+      assert.deepEqual(both.map(r=>r.status).sort(),[200,409]);
+      assert.equal(refunds(u2.id).length,1);assert.deepEqual(await funds(),[355,0,355]);
+      assert.throws(()=>db.prepare("INSERT INTO wallet_ledger(customer,entry_type,amount,order_id,note,created_at) VALUES(?,'adjustment',1,?,'Refund again',?)")
+        .run(uid,u2.id,Date.now()),/UNIQUE/); // the ledger itself refuses a second refund for one order
+
+      // No refund for orders that were not paid online, and none once preparation has started.
+      const unpaidOnline = db.prepare("INSERT INTO orders(user_id,date,total,pay_method,paid,created_at) VALUES(?, ?, 40, 'upi', 0, ?)").run(uid,date,Date.now()).lastInsertRowid;
+      const cod2 = (await request(c,'/orders',order)).data, wallet2 = (await place('refund-none-wallet')).data;
+      for (const id of [unpaidOnline,cod2.id,wallet2.id]) {
+        assert.equal((await cancel(id)).status,200);assert.equal(refunds(id).length,0);
+      }
+      assert.deepEqual(await funds(),[355,0,355]);
+      const u3 = (await payOnline('refund-upi-3')).data, u4 = (await payOnline('refund-upi-4')).data;
+      await owner('/admin/orders/'+u3.id,{stage:'out'});await deliver(u4.id);
+      for (const id of [u3.id,u4.id]) {
+        assert.equal((await cancel(id)).status,409);assert.equal(refunds(id).length,0);
+      }
+      assert.deepEqual(await funds(),[355,0,355]);
+      // A customer whose only wallet entry is a refund has not used the wallet: no low-balance nudge.
+      const d = await login('9876510004');
+      await request(d,'/me',{community_id:1,flat:'QA'},'PUT');
+      const dOrder = (await request(d,'/orders/pay/verify',{...order,test_mode:true,client_ref:'refund-only'})).data;
+      assert.equal((await summary(d)).is_low,false);
+      assert.equal((await request(d,'/orders/'+dOrder.id+'/cancel',{})).status,200);
+      const refundOnly = await summary(d);
+      assert.deepEqual([refundOnly.balance,refundOnly.is_low],[165,false]);
+      console.log('PASS paid online orders: cancel refunds to the wallet once, never twice, never as promo or a nudge; no refund for unpaid, cash, wallet or started orders');
+
       const note = 'Correction for returned pack';
       await owner('/admin/wallet',{phone:'9876510003',amount:1,note});
       await owner('/admin/wallet',{phone:'9876510003',amount:2});
