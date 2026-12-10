@@ -1,7 +1,7 @@
 .wallet-header button,.wallet-header .wabtn{display:grid;place-items:center;width:44px;height:44px;flex:none;margin:0}
 .wallet-page{padding:18px 16px 28px}
 .wallet-balance,.wallet-panel{padding:18px;border-radius:var(--r-card)}
-.wallet-balance{background:#e6eee3;color:var(--nv-green-900);border:1px solid #d3dfcf;margin-bottom:16px}
+.wallet-balance{padding:18px 16px;background:#e6eee3;color:var(--nv-green-900);border:1px solid #d3dfcf;margin-bottom:16px}
 .wallet-balance p{font-size:14px;font-weight:600}
 .wallet-balance strong,.wallet-sheet-amount{display:block;font:700 38px/1.25 'Lora',Georgia,serif;letter-spacing:-1px;margin-top:4px}
 .wallet-panel{background:var(--nv-card);border:1px solid var(--nv-border);box-shadow:var(--shadow)}
@@ -39,15 +39,19 @@
 .wallet-skeleton i{display:block;margin-bottom:16px;border-radius:16px;background:linear-gradient(100deg,#e7e5dc,#f1efe8,#e7e5dc);height:96px}
 .wallet-skeleton i:nth-child(2){height:212px}
 #app,#app *{font-variant-numeric:lining-nums tabular-nums}
+/* Lora's tabular-figures feature also widens the space to a figure's width, which put wide gaps between words in every
+   serif heading. Serif text keeps lining figures but proportional spacing; Inter's tabular figures do not touch the space. */
+#app :is(h1,h2,h3,.serif,.bal,.strip b,.strip .big,.avatar,.hero h2,.invoice h2),#app :is(h1,h2,h3,.serif,.bal,.strip b,.strip .big,.avatar,.hero h2,.invoice h2) *{font-variant-numeric:lining-nums proportional-nums}
 .wallet-balance #wallet-balance,.wallet-dialog .wallet-sheet-amount{font-family:'Lora','Times New Roman',serif}
-.wallet-funds{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;border-top:1px solid #c8d7c6;margin-top:12px;padding-top:12px}
-.wallet-funds b{display:block;font-size:18px}
-.wallet-available{border-left:1px solid #c8d7c6;padding-left:14px}
-.wallet-reserved{font-size:14px}
-.wallet-reserved summary{min-height:44px;display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
-.wallet-reserved summary [aria-hidden]{font-family:system-ui,sans-serif;font-size:18px}
-.wallet-reserved summary::-webkit-details-marker{display:none}
-.wallet-reserved p{padding-bottom:4px;font-weight:400}
+.wallet-funds{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;border-top:1px solid #c8d7c6;margin-top:12px;padding-top:6px;font-size:14px}
+.wallet-funds b{font-weight:700}
+/* the reserved amount stays on one line; the explanation opens only from the (i) */
+.wallet-balance .wallet-line{font-weight:500;display:flex;align-items:center;gap:6px;min-height:44px;margin:0;font-size:clamp(13px,3.6vw,14px);gap:4px}
+.wallet-line>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wallet-info{flex:none;position:relative;width:24px;height:24px;margin-left:auto;padding:0;border:0;background:transparent;color:var(--nv-green-900);display:grid;place-items:center;cursor:pointer;border-radius:50%}
+.wallet-info::after{content:"";position:absolute;inset:-10px} /* 44 px tap area around a 24 px icon */
+.wallet-balance .wallet-reserved-info{margin:0 0 8px;padding:10px 12px;border-radius:10px;background:#f4f8f3;font-weight:400}
+.wallet-balance .wallet-available{margin:0;padding:6px 0 2px;font-weight:500}
 .wallet-history .wallet-status{font-size:12px;font-weight:600;white-space:nowrap}
 .wallet-history .wallet-note{color:#636363;overflow-wrap:anywhere}
 .wallet-history .wallet-row-failed>div{color:var(--nv-text-muted)}

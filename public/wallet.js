@@ -1,3 +1,8 @@
+// One offline message for every screen, built on the Wallet's error panel. `retry` is the action that reloads that screen's data.
+const OFFLINE = "You're offline. Check your connection and try again.";
+const offlinePanel = (retry = 'retryload') => `<section class="wallet-panel wallet-error offline-panel" role="alert">
+  <p>${OFFLINE}</p><button type="button" class="btn" data-a="${retry}">Try again</button></section>`;
+const INFO_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>';
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
 const walletActive = w => S.wallet === w && S.me && (w.checkout ? S.sheet : isWalletPage(S.sub));
 function lowWalletNotice(low, opensWallet = false) {
@@ -16,7 +21,7 @@ async function fetchWalletPage(w) {
 }
 function openWalletPage(shortfall = null) {
   const w = S.wallet = { checkout:shortfall !== null, loading:true, amount:shortfall === null ? null : String(shortfall), entries:[], next:null, error:'', flow:null };
-  fetchWalletPage(w).catch(() => { w.error = 'Couldn’t load your wallet. Check your connection and try again.'; })
+  fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t load your wallet. Please try again.'; })
     .finally(() => { w.loading = false; if (walletActive(w)) render(); });
 }
 function walletAmountError(w) {
@@ -62,12 +67,14 @@ function walletList(w, full) {
 }
 function walletBody(w, full) {
   if (!w || w.loading) return '<div class="wallet-skeleton" role="status" aria-label="Loading wallet"><i></i><i></i><i></i></div>';
+  if (w.error === OFFLINE) return offlinePanel('walletRetry');
   if (w.error) return `<section class="wallet-panel wallet-error" role="alert"><h2>Wallet unavailable</h2><p>${esc(w.error)}</p><button class="btn" data-a="walletRetry">Retry</button></section>`;
   if (full) return walletList(w, true);
   const { settings, balance, reserved, available, is_low } = w.summary;
   return `<section class="wallet-balance"><p>Wallet balance</p><strong id="wallet-balance">${inr(balance)}</strong>
-    ${reserved > 0 ? `<div class="wallet-funds"><details class="wallet-reserved"><summary><span><b>${inr(reserved)}</b> reserved for upcoming wallet orders</span><span aria-hidden="true">ⓘ</span></summary>
-      <p>This amount is set aside for your upcoming deliveries and will be deducted when they are delivered.</p></details>
+    ${reserved > 0 ? `<div class="wallet-funds"><div class="wallet-reserved"><p class="wallet-line"><span><b>${inr(reserved)}</b> reserved for upcoming wallet orders</span>
+      <button type="button" class="wallet-info" data-a="walletInfo" aria-expanded="${!!w.reservedInfo}" aria-controls="wallet-reserved-info" aria-label="What reserved means">${INFO_ICON}</button></p>
+      <p id="wallet-reserved-info" class="wallet-reserved-info"${w.reservedInfo ? '' : ' hidden'}>This amount is set aside for your upcoming deliveries and will be deducted when they are delivered.</p></div>
       <p class="wallet-available"><b>${inr(available)}</b> available for new orders</p></div>` : ''}</section>
     ${lowWalletNotice(is_low)}
     ${settings.enabled ? `<section class="wallet-panel"><h2><label for="wallet-amount">Add money</label></h2>
@@ -126,7 +133,7 @@ async function requestWalletStatus(w, f, path, body) {
     f.id = row.id;
     f.amount = row.amount;
     f.stage = row.status === 'pending' && !body.outcome && row.provider === 'test' ? 'provider' : row.status;
-    await fetchWalletPage(w).catch(() => { w.error = 'Couldn’t refresh the wallet balance. Check your connection and try again.'; });
+    await fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t refresh the wallet balance. Please try again.'; });
   } catch (e) {
     f.error = e.message;
     if (e.message === 'Not configured') f.stage = 'unavailable';
@@ -136,6 +143,11 @@ const walletActions = {
   walletFromBanner() {
     history.replaceState({tab:S.tab}, '');
     go('account', 'wallet');
+  },
+  walletInfo(d, button) { // shows or hides the reserved explanation in place, so focus stays on the (i)
+    const w = S.wallet; w.reservedInfo = !w.reservedInfo;
+    button.setAttribute('aria-expanded', String(w.reservedInfo));
+    document.getElementById('wallet-reserved-info').hidden = !w.reservedInfo;
   },
   walletPreset(d) { S.wallet.amount = d.n; syncWalletAmount(); },
   walletAdd() {

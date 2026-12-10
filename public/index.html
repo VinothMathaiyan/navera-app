@@ -52,9 +52,11 @@
   --line:var(--nv-border);
   --red:var(--nv-danger);
 }
-*{box-sizing:border-box;margin:0}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 body{font:15px/1.5 'Inter',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#EFECE4;color:var(--nv-text)}
-#app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--nv-bg);padding-bottom:96px;position:relative;box-shadow:0 0 40px rgba(31,42,33,.06)}
+#app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--nv-bg);padding-bottom:calc(96px + env(safe-area-inset-bottom));position:relative;box-shadow:0 0 40px rgba(31,42,33,.06)}
+/* no grey flash on tap; keyboard users still get a clear ring */
+:focus-visible{outline:2px solid var(--nv-green-700);outline-offset:2px}
 h1,h2,h3,.serif{font-family:'Lora',Georgia,serif;font-weight:700;color:var(--nv-text)}
 h2{font-size:20px;line-height:1.25}
 h3{font-size:16px;line-height:1.3}
@@ -62,7 +64,7 @@ a{color:var(--nv-green-700)}
 .muted{color:var(--nv-text-muted);font-size:14px}
 
 /* Header & Wordmark */
-header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--nv-bg);border-bottom:1px solid var(--nv-border);position:sticky;top:0;z-index:3}
+header{padding:calc(14px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--nv-bg);border-bottom:1px solid var(--nv-border);position:sticky;top:0;z-index:3}
 .logo{display:inline-flex;flex-direction:column;align-items:center;gap:3px}
 .logo img{width:110px;height:58px;object-fit:cover;mix-blend-mode:multiply}
 .logo small{font:500 .75rem/1.25 Inter,sans-serif;color:var(--nv-text-muted)}
@@ -74,7 +76,7 @@ header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:sp
 .chip.on svg{color:#fff}
 
 /* Shared sub-page header */
-.page-header,.subbar{height:56px;width:100%;background:var(--nv-green-700);color:#fff;display:flex;align-items:center;gap:12px;padding:0 16px;position:sticky;top:0;z-index:3}
+.page-header,.subbar{height:calc(56px + env(safe-area-inset-top));width:100%;background:var(--nv-green-700);color:#fff;display:flex;align-items:center;gap:12px;padding:env(safe-area-inset-top) 16px 0;position:sticky;top:0;z-index:3}
 .page-header button,.subbar button{border:0;background:none;color:#fff;cursor:pointer;padding:4px;margin-left:-4px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px}
 .page-header button:active,.subbar button:active{background:var(--nv-green-900)}
 .page-header h1,.subbar h2{font-family:'Inter',sans-serif;font-size:18px;font-weight:600;color:#fff;margin:0}
@@ -107,13 +109,13 @@ header{padding:14px 16px 10px;display:flex;align-items:center;justify-content:sp
 .step span,.qty b{min-width:22px;text-align:center;font-weight:700;font-size:14px;color:var(--nv-text)}
 
 /* Bottom Nav */
-nav.bottom-nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;height:64px;background:var(--nv-card);border-top:1px solid var(--nv-border);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:4}
+nav.bottom-nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;height:calc(64px + env(safe-area-inset-bottom));background:var(--nv-card);border-top:1px solid var(--nv-border);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:4}
 nav.bottom-nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:inherit;font-size:12px;color:var(--nv-text-faint);cursor:pointer}
 nav.bottom-nav button.on{color:var(--nv-green-700);font-weight:600}
 
 /* Floating Cart Bar & Bottom Sheet */
-.bar{border:0;font:inherit;text-align:left;position:fixed;left:50%;transform:translateX(-50%);bottom:76px;width:calc(100% - 32px);max-width:448px;background:var(--nv-green-900);color:#fff;border-radius:var(--r-card);padding:14px 16px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;box-shadow:var(--shadow);z-index:4}
-.sheet{position:fixed;inset:auto 0 0;margin:0 auto;border:0;background:var(--nv-bg);color:var(--nv-text);width:100%;max-width:480px;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;padding:18px 16px 28px}
+.bar{border:0;font:inherit;text-align:left;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));width:calc(100% - 32px);max-width:448px;background:var(--nv-green-900);color:#fff;border-radius:var(--r-card);padding:14px 16px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;box-shadow:var(--shadow);z-index:4}
+.sheet{position:fixed;inset:auto 0 0;margin:0 auto;border:0;background:var(--nv-bg);color:var(--nv-text);width:100%;max-width:480px;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;padding:18px 16px calc(28px + env(safe-area-inset-bottom))}
 .sheet::backdrop{background:rgba(31,42,33,.5)}
 .sheet h2{margin-bottom:10px}
 .sec{margin:16px 0 8px;font-weight:700;font-size:14px;color:var(--nv-text)}
@@ -121,7 +123,7 @@ nav.bottom-nav button.on{color:var(--nv-green-700);font-weight:600}
 .line{display:flex;justify-content:space-between;padding:8px 0;gap:10px;align-items:center}
 
 /* Inputs & Badges */
-input,select,textarea{width:100%;font:inherit;font-size:15px;padding:12px 14px;border:1px solid var(--nv-border);border-radius:var(--r-btn);background:var(--nv-card);color:var(--nv-text);margin:6px 0}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:12px 14px;border:1px solid var(--nv-border);border-radius:var(--r-btn);background:var(--nv-card);color:var(--nv-text);margin:6px 0}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);border-color:var(--nv-green-700)}
 .pad{padding:0 16px}
 .badge{font-size:12px;font-weight:600;border-radius:var(--r-pill);padding:3px 10px;background:var(--nv-green-100);color:var(--nv-green-700);white-space:nowrap}
@@ -129,7 +131,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 .badge.r{background:#f8e8e5;color:var(--nv-danger)}
 .dates{margin-top:8px}
 .dates .line{align-items:center;border-top:1px solid var(--nv-border);padding:9px 0}
-#toast{position:fixed;bottom:144px;left:50%;transform:translateX(-50%);background:var(--nv-text);color:#fff;padding:10px 16px;border-radius:var(--r-btn);font-size:13.5px;font-weight:500;z-index:9;display:none;max-width:420px;text-align:center;box-shadow:var(--shadow)}
+#toast{position:fixed;bottom:calc(144px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--nv-text);color:#fff;padding:10px 16px;border-radius:var(--r-btn);font-size:13.5px;font-weight:500;z-index:9;display:none;max-width:420px;text-align:center;box-shadow:var(--shadow)}
 .login label{display:block;font-weight:600;margin-top:12px}
 .login #resend{min-height:44px;margin-top:8px}
 .login{padding:14px 20px 56px}
@@ -184,13 +186,13 @@ body:has(.order-dialog){overflow:hidden}
 /* WhatsApp help button. It lives in the top bar of every screen, next to the cart. The bar is solid and
    sticky, so the button is always one tap away and can never sit on top of text, fields or buttons. */
 .hbtns{display:flex;align-items:center;gap:8px;flex:none}
-/* quiet outline icon, styled like the cart button; the full green WhatsApp button lives in Help & support */
-.wabtn{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--nv-border);background:var(--nv-card);color:var(--nv-green-700);display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
-.wabtn svg{width:22px;height:22px}
+/* green WhatsApp glyph on a white circle with a thin green border, the same 44px as the cart button */
+.wabtn{flex:none;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--nv-whatsapp);background:#fff;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.wabtn svg{width:26px;height:26px}
 .page-header .hbtns{margin:0 -6px 0 auto;gap:4px}
 .page-header .hbtns .cartbtn{margin:0}
-.page-header .wabtn{background:transparent;border:0;color:#fff}
-.page-header .wabtn svg{width:22px;height:22px}
+.page-header .wabtn{width:40px;height:40px;margin-right:2px}
+.page-header .wabtn svg{width:24px;height:24px}
 
 /* Profile Form */
 .field{margin:14px 16px 0}
@@ -242,7 +244,7 @@ body:has(.order-dialog){overflow:hidden}
 .subpromo b{color:var(--nv-green-900);font-size:16px}
 .pcard .pimg{border:0;width:100%;padding:0;background:linear-gradient(180deg,#EFEBDD,#F7F5EF);display:flex;align-items:center;justify-content:center;height:210px;cursor:pointer}
 .pcard .pimg img{height:184px;width:auto;max-width:80%;object-fit:contain;filter:drop-shadow(0 8px 14px rgba(75,46,30,.18))}
-.product-photo{width:100%;height:210px;object-fit:contain;display:block;background:var(--nv-card);border-radius:var(--r-card);padding:12px;margin-bottom:16px}
+.product-photo{width:100%;height:auto;aspect-ratio:1;object-fit:contain;display:block;background:var(--nv-card);border-radius:var(--r-card);margin-bottom:16px}
 .product-packs{margin-bottom:18px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .pcard button:focus-visible,.bar:focus-visible,.product-packs button:focus-visible,.order-dialog :focus-visible{outline:3px solid currentColor;outline-offset:-3px}
@@ -251,15 +253,22 @@ body:has(.order-dialog){overflow:hidden}
 .pcard h3{font-size:19px}
 .lnk-sm{font-size:13px;font-weight:600;color:var(--nv-green-700);text-decoration:none;white-space:nowrap}
 .vrow .vl{font-weight:600}
+.wkp{font-size:14px;margin-top:2px}
+.wkp b{color:var(--nv-green-700)}
+.wkp s{color:var(--nv-text-muted);margin-left:4px}
 .vrow .vp2{margin-left:8px;white-space:nowrap;color:var(--nv-green-700);font-weight:700;font-size:16px}
 .trustline{display:flex;gap:8px;justify-content:center;align-items:center;font-size:13px;color:var(--nv-text-muted);margin:6px 16px 0;flex-wrap:wrap}
 .trustline a{color:var(--nv-green-700);font-weight:600;text-decoration:none}
 .trustline svg{color:var(--nv-green-700)}
-.calm-badges{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:8px}
-.calm-badges li{display:flex;align-items:center;gap:10px;background:var(--nv-green-100);color:var(--nv-green-900);border-radius:12px;padding:10px 12px;font-size:14px;font-weight:500}
+.calm-badges{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-wrap:wrap;gap:6px}
+.calm-badges li{display:inline-flex;align-items:center;gap:4px;background:var(--nv-green-100);color:var(--nv-green-900);border-radius:var(--r-pill);padding:5px 9px 5px 8px;font-size:12.5px;font-weight:500;white-space:nowrap}
 .calm-badges svg{flex:none;color:var(--nv-green-700)}
 .plan-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 4px}
 .plan-actions .btn{height:48px;padding:0 10px}
+.plan-actions.one{grid-template-columns:1fr}
+.plan-sum{border-top:1px solid var(--nv-border);padding-top:10px;margin-top:4px;font-size:15px;color:var(--nv-green-700)}
+.plan-sum b{color:var(--nv-text)}
+.plan-next{font-size:14px;color:var(--nv-text-muted);margin:4px 0 2px}
 .paused-note{background:#f7ecd0;color:#6d4c00;border-radius:12px;padding:10px 12px;margin:12px 0 8px;font-weight:600;font-size:14px}
 .empty{text-align:center;padding:28px 16px}
 .empty .btn{margin-top:14px}
@@ -294,7 +303,9 @@ body:has(.order-dialog){overflow:hidden}
 .tabsrow{display:flex;gap:6px;overflow:auto;padding:0 16px;margin:10px 0 12px;scrollbar-width:none}
 .orders-page h1{font-size:24px;margin:16px 16px 0}
 .orders-page .chip,.orders-page .btn,.order-detail .btn,.invoice .btn{min-height:44px}
-.orders-page .track>li{min-width:0;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+/* step labels wrap between words only; the tracker borrows 6px of the card padding on each side so "Confirmed" fits a 360px column */
+.orders-page .track{margin-left:-6px;margin-right:-6px}
+.orders-page .track>li{min-width:0;font-size:11.5px;line-height:1.3;overflow-wrap:normal;word-break:normal;hyphens:manual}
 .order-card{isolation:isolate}
 .order-link{min-height:44px;min-width:44px;padding:0;background:none;border:0;color:inherit;font:inherit;cursor:pointer}
 .order-link::after{content:"";position:absolute;inset:0;z-index:2;border-radius:var(--r-card)}
@@ -311,6 +322,10 @@ body:has(.order-dialog){overflow:hidden}
 #app:has(.orders-page,.order-detail) .cartbtn i{font-size:12px}
 .pill-note{font-size:12.5px;color:var(--nv-text-muted)}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14.5px}
+/* FSSAI page: label in a fixed column, value left-aligned beside it */
+.fkv{justify-content:flex-start;gap:12px}
+.fkv>span:first-child{flex:0 0 88px;color:var(--nv-text-muted)}
+.fkv>span:last-child{flex:1;min-width:0;text-align:left}
 .tx-ico{width:34px;height:34px;border-radius:50%;background:var(--nv-green-100);color:var(--nv-green-700);display:flex;align-items:center;justify-content:center;flex:none;font-size:15px;font-weight:700}
 .switch{position:relative;width:46px;height:26px;flex:none}
 .switch input{opacity:0;width:100%;height:100%;margin:0;position:absolute;inset:0;cursor:pointer;z-index:1}
@@ -325,6 +340,15 @@ body:has(.order-dialog){overflow:hidden}
 .photo-ph{border:1.5px dashed var(--nv-border);border-radius:14px;background:var(--nv-bg);text-align:center;padding:26px 12px;color:var(--nv-text-muted);font-size:13.5px;margin-bottom:14px}
 .promise{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .promise div{background:var(--nv-green-100);color:var(--nv-green-900);border-radius:12px;padding:10px 12px;font-size:13.5px;font-weight:600}
+/* loading placeholders and the shared offline message */
+.skel{padding:16px}
+.skel i{display:block;height:96px;margin-bottom:14px;border-radius:var(--r-card);background:linear-gradient(100deg,#e7e5dc,#f1efe8,#e7e5dc)}
+.skel .h20{height:20px;border-radius:8px}.skel .h28{height:28px;border-radius:8px}.skel .h40{height:40px;border-radius:var(--r-pill)}
+.skel .h64{height:64px}.skel .h88{height:88px}.skel .h120{height:120px}.skel .h150{height:150px}.skel .h260{height:260px}.skel .h300{height:300px}
+.skel .w40{width:40%}.skel .w50{width:50%}.skel .w60{width:60%}.skel .w70{width:70%}
+.offline-bar{padding:12px 16px 0}
+.wallet-error.offline-panel p{margin:0 0 12px;color:var(--nv-text);font-weight:500}
+.offline-panel .btn{min-width:140px}
 .invoice h2{font-family:'Lora',serif}
 .invoice table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}
 .invoice td,.invoice th{padding:6px 0;border-bottom:1px solid var(--nv-border);text-align:left}
@@ -392,7 +416,7 @@ const myComm = () => S.me?.community_id || guestComm();
 // Refund wording lives here so it is easy to change. Rule (owner, 9 Dec 2026): a paid online order that is cancelled
 // is refunded to the Navera wallet only, never back to the UPI source. Confirm with Razorpay / the CA before launch.
 const COPY = {
-  upiNote: 'Pay now. If it fails you can retry, we never place the order twice. If you cancel, the refund is added to your Navera wallet.',
+  upiNote: 'Pay now by UPI. If you cancel before the cutoff, the refund goes to your Navera wallet.',
   cancelPaidUpi: total => `${inr(total)} will be added to your Navera wallet. It will not go back to your UPI account.`,
   cancelOther: 'Cancel this order?',
   refunded: 'Refunded to wallet',
@@ -408,11 +432,14 @@ function loadCart() { try { return JSON.parse(sessionStorage.nv_cart || '{}'); }
 function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } catch { /* private mode */ } }
 const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
 const ME = () => S.me || GUEST_ME;
-const S = { guestSlots: [], pauseSheet: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
+const S = { offline: false, loading: true, guestSlots: [], pauseSheet: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
   sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', orderTab: null, detail: null, invoice: null, confirmOrder: null };
 
 async function api(p, m = 'GET', b) {
-  const r = await fetch('/api' + p, { method: m, headers: { 'content-type': 'application/json', ...(S.token ? { authorization: 'Bearer ' + S.token } : {}) }, body: b ? JSON.stringify(b) : undefined });
+  let r;
+  try { r = await fetch('/api' + p, { method: m, headers: { 'content-type': 'application/json', ...(S.token ? { authorization: 'Bearer ' + S.token } : {}) }, body: b ? JSON.stringify(b) : undefined }); }
+  catch { S.offline = true; throw Object.assign(new Error(OFFLINE), { offline: true }); } // no connection: the screen shows the shared offline message
+  S.offline = false;
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && S.token) logout();
   if (!r.ok) throw new Error(j.error || 'Something went wrong');
@@ -439,7 +466,18 @@ function openOrderLayer(key, value) {
   if (key === 'detail') { scrollTo(0, 0); document.querySelector('[data-a="closedetail"]').focus(); }
 }
 let orderReturnFocus = null;
+function closePauseSheet() {
+  const s = S.pauseSheet; S.pauseSheet = null; render();
+  document.querySelector(`[data-a="pausesheet"][data-s="${CSS.escape(s || '')}"]`)?.focus();
+}
+function closeProduct() {
+  const kind = S.prodInfo; S.prodInfo = null; render();
+  document.querySelector(`${productTrigger}[data-kind="${CSS.escape(kind)}"]`)?.focus();
+}
 window.addEventListener('popstate', ({state}) => {
+  // Back closes the top layer first: an open sheet, then a detail screen
+  if (S.pauseSheet && !state?.pauseSheet) return closePauseSheet();
+  if (S.prodInfo && !state?.prod && !S.sheet && !S.done) return closeProduct();
   if (state?.walletCheckout && S.me && cartCount()) {
     S.sheet = true; openWalletPage(state.shortfall); render(); return;
   }
@@ -486,15 +524,29 @@ window.addEventListener('popstate', ({state}) => {
   } else if (S.sub) S.sub = null; else return;
   render();
 });
-function logout() { S.pauseSheet = null; setTimeout(() => loadGuestSlots().then(render), 0); S.review = S.detail = S.invoice = S.confirmOrder = null; S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
+function logout() { S.pauseSheet = null; S.co.picked = false; setTimeout(() => loadGuestSlots().then(render), 0); S.review = S.detail = S.invoice = S.confirmOrder = null; S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
 
 // ---------- data ----------
 async function load() {
-  [S.cat, S.trust] = await Promise.all([api('/catalog'), api('/trust')]);
-  S.co.pay = S.cat.pay_mode !== 'off' ? 'upi' : 'cod'; // paying directly is the default; the wallet is optional
-  if (!S.token) { render(); await loadGuestSlots(); return render(); }
+  S.loading = true; render(); // grey placeholders until the data arrives
+  try {
+    const first = !S.cat;
+    [S.cat, S.trust] = await Promise.all([api('/catalog'), api('/trust')]);
+    if (first) S.co.pay = 'cod'; // openCheckout picks the real default once the customer's orders are known
+    if (!S.token) { S.loading = false; render(); await loadGuestSlots(); return render(); }
+    await refresh();
+    S.loading = false;
+    if (!S.me.community_id) go('account', 'profile'); else render();
+  } catch (e) { S.loading = false; render(); if (!e.offline) throw e; }
+}
+// "Try again" on the offline message: reload the data behind the screen that is open.
+async function reloadScreen() {
+  if (!S.cat || (S.token && !S.me)) return load();
+  if (!S.me) { const r = await Promise.all([api('/catalog'), api('/trust')]); [S.cat, S.trust] = r; await loadGuestSlots(); return render(); }
   await refresh();
-  if (!S.me.community_id) go('account', 'profile'); else render();
+  if (S.sub === 'refer') S.refs = await api('/referrals');
+  if (S.sheet) updateCheckoutFunds();
+  render();
 }
 async function refresh() {
   S.me = await api('/me');
@@ -569,7 +621,7 @@ function productCard(p) {
 function shopView() {
   const me = ME(), next = S.slots[0], pct = S.cat.sub_discount_pct, guest = !S.me;
   const strip = guest
-    ? `<div class="strip"><small>Made fresh after you order</small><span class="big">Fresh paneer &amp; ghee at your door</span><div style="font-size:13.5px;opacity:.9">Browse freely. Sign in only when you check out.</div></div>`
+    ? `<div class="strip"><span class="big">Fresh paneer and ghee at your door</span><div style="font-size:13.5px;opacity:.9">Browse freely. Sign in only when you check out.</div></div>`
     : !me.community_id
     ? `<div class="strip"><b>Where should we deliver?</b><div style="margin-top:4px;font-size:14px;opacity:.9">Add your address to see delivery days.</div><button class="btn sm" style="background:#fff;color:var(--nv-green-700);margin-top:12px" data-a="goto" data-t="account" data-s="profile">Add address</button></div>`
     : next ? `<div class="strip"><small>Your next delivery</small><span class="big">${DL(next.date)}</span><div style="font-size:13.5px;opacity:.9">Order by ${TL(next.cutoff)}</div></div>`
@@ -627,7 +679,7 @@ function nextPlanCard() {
   </div></section>`;
 }
 
-window.pickFreq = k => { if (k === 'once') S.co.mode = 'once'; else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
+window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
 
 // one simple checkout page: items, delivery, payment and the price summary together
 function checkoutPayable(total = cartTotal()) {
@@ -639,7 +691,7 @@ function checkoutPage() {
   const pay = checkoutPayable(total), off = total - pay;
   const slot = S.slots.find(s => s.date === co.date);
   const shortfall = Math.max(0, pay - available), noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
-  if (co.pay === 'wallet' && shortfall) co.pay = onlineOk ? 'upi' : 'cod';
+  if (co.pay === 'wallet' && shortfall) co.pay = 'cod';
   const opt = (k, title, sub, disabled = false) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" data-a="pay" data-p="${k}" aria-pressed="${co.pay === k}" ${disabled ? 'disabled' : ''}><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : repeat ? 'Start weekly plan' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
   const gid = guest && guestComm(), gslot = gid && S.guestSlots?.[0];
@@ -733,22 +785,11 @@ function productDetailPage() {
             ? 'We make your paneer only after you order, from fresh cow milk and lemon juice.'
             : 'Our ghee is made in small batches from cow milk.'}
         </p>
-        <ul style="font-size:14px;color:var(--nv-text);padding-left:18px;margin-bottom:16px;line-height:1.7;">
-          ${isPaneer ? `
-            <li>Made with fresh cow milk and lemon juice</li>
-            <li>No added preservatives or chemicals</li>
-            ${SHOW_NUTRITION ? '<li>Rich in natural protein (23 g per 100 g)</li>' : ''}
-          ` : `
-            <li>Made with fresh cow milk</li>
-            <li>No added water or preservatives</li>
-          `}
-        </ul>
-
         <ul class="calm-badges" aria-label="${isPaneer ? 'About our paneer' : 'About our ghee'}">
           ${(isPaneer
             ? [['droplet', 'Cow milk and lemon only'], ['leaf', 'No preservatives'], ['sparkles', 'Prepared after your order']]
             : [['droplet', 'Made from cow milk'], ['leaf', 'No preservatives'], ['sparkles', 'Small batches']])
-            .map(([ic, t]) => `<li>${ICO[ic](16)}<span>${t}</span></li>`).join('')}
+            .map(([ic, t]) => `<li>${ICO[ic](14)}<span>${t}</span></li>`).join('')}
         </ul>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:16px;">
@@ -772,7 +813,7 @@ function productDetailPage() {
         <p style="font-size:13.5px;color:var(--nv-text-muted);line-height:1.55;">
           ${isPaneer
             ? 'Your paneer is made to order, never stocked ahead. Fresh cow milk is curdled with lemon juice, gently pressed and vacuum-sealed.'
-            : 'Cow milk is churned to separate the cream, which is slowly simmered until the ghee turns golden and granular.'}
+            : 'Cow milk is churned to separate the cream, which is slowly simmered until the ghee turns golden.'}
         </p>
         ${isPaneer ? `<p style="font-size:13.5px;color:var(--nv-text);line-height:1.55;margin-top:8px;">${cutoffRule()}${myComm() && deliveryDays(myComm()) ? ` Delivery days for ${esc(cleanName(community(myComm()).name))}: ${esc(deliveryDays(myComm()))}.` : ''}</p>` : ''}
       </div>
@@ -782,7 +823,6 @@ function productDetailPage() {
 
 // ---------- subscriptions ----------
 // plans with the same frequency and weekday are shown as one group, with one consolidated delivery calendar
-const dayBefore = d => new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10);
 function subGroups() {
   const g = {};
   for (const s of S.subs) (g[s.every + '|' + new Date(s.start_date).getUTCDay()] ||= []).push(s);
@@ -808,18 +848,10 @@ function subGroupCard(g) {
   const next = g.map(s => s.next_delivery).filter(Boolean).sort()[0], change = g.map(s => s.change_from).filter(Boolean).sort()[0];
   const wallet = s0.pay_method === 'wallet';
   const backOn = g.map(s => s.back_on).filter(Boolean).sort().pop(); // deliveries restart once every plan in the group is back
-  // the next delivery that can still be skipped: not paused, not already skipped, not yet being prepared
-  const by = {};
-  for (const s of g) for (const u of s.upcoming) if (!u.paused && !u.skipped && !u.locked) (by[u.date] ||= []).push(s.id);
-  const skipDate = Object.keys(by).sort()[0];
   const weekday = new Date(s0.start_date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
-  const top = paused
-    ? `<div class="paused-note" role="status">${pausedOpen || !backOn ? 'Paused until you resume' : `Paused · Back on ${DS(backOn)}`}</div>
-       <button class="btn full" data-a="resume" data-s="${ids}">Resume</button>`
-    : `<div class="plan-actions">
-        <button class="btn ghost" data-a="skip" data-s="${skipDate ? by[skipDate].join(',') : ids}" data-d="${skipDate || ''}" ${skipDate ? '' : 'disabled'} aria-label="${skipDate ? `Skip next delivery, ${D(skipDate)}` : 'No delivery to skip'}">Skip next delivery</button>
-        <button class="btn ghost" data-a="pausesheet" data-s="${ids}">Pause</button></div>
-       ${skipDate ? `<p class="pill-note" style="margin-bottom:6px">Skip applies to ${D(skipDate)}. You can undo it before the cutoff.</p>` : ''}`;
+  // Paused: Resume. Active: Pause. Single deliveries are skipped from Upcoming deliveries below.
+  const top = paused ? `<div class="plan-actions one"><button class="btn full" data-a="resume" data-s="${ids}">Resume</button></div>`
+    : `<div class="plan-actions one"><button class="btn ghost full" data-a="pausesheet" data-s="${ids}">Pause</button></div>`;
   return `<section class="card"><div class="pb">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${s0.every === 1 ? 'Every week' : `Every ${s0.every} weeks`} · ${weekday}</h3>
     ${paused ? '<span class="badge o">Paused</span>' : '<span class="badge">Active</span>'}</div>
@@ -827,10 +859,9 @@ function subGroupCard(g) {
     ${g.flatMap(s => s.items.map(i => `<div class="vrow"><div>${esc(i.name)} ${esc(i.label)}<div class="muted">${inr(i.price)} each</div></div>
       <span class="step"><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="-1" aria-label="Remove one ${esc(i.name)} ${esc(i.label)} from the plan">−</button><span>${i.qty}</span><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="1" aria-label="Add one ${esc(i.name)} ${esc(i.label)} to the plan">+</button></span></div>`)).join('')}
     ${change ? `<p class="pill-note" style="margin:0 0 6px">Quantity changes apply from ${D(change)}.</p>` : ''}
-    ${save ? `<div class="line" style="color:var(--nv-green-700)"><span>You save ${S.cat.sub_discount_pct}% every delivery</span><span>−${inr(save)}</span></div>` : ''}
-    <div class="line"><b>Per delivery</b><b>${inr(per)}</b></div>
-    <div class="line muted"><span>Next delivery</span><span>${next ? D(next) : '—'}</span></div>
-    <div class="line muted"><span>Next payment</span><span style="text-align:right">${next ? (wallet ? `${inr(per)} from wallet on ${D(dayBefore(next))}` : `${inr(per)} on delivery, ${D(next)}`) : '—'}</span></div>
+    <div class="plan-sum"><b>${inr(per)} per delivery</b>${save ? ` · you save ${inr(save)}` : ''}</div>
+    ${paused ? `<div class="paused-note" role="status">${pausedOpen || !backOn ? 'Paused until you resume' : `Back on ${DS(backOn)}`}</div>`
+      : `<div class="plan-next">${next ? `Next: ${DS(next)} · ${wallet ? 'Pay from wallet' : 'Pay on delivery'}` : 'No delivery scheduled'}</div>`}
     <div class="sec">Payment method</div>
     <div class="row"><button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet">Wallet</button><button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod">Pay on delivery</button></div>
     <div style="margin-top:14px"><button class="btn-text-danger" style="padding:0" data-a="cancelsub" data-s="${ids}">Cancel plan</button></div></div></section>`;
@@ -852,29 +883,33 @@ function pauseSheet() {
   </dialog>`;
 }
 
+// A pack's price on a weekly plan, rounded exactly as checkout and the server round it (checkoutPayable, subDiscount)
+const weekly = price => price - Math.round(price * (S.cat.sub_discount_pct || 0) / 100);
+const weeklyPrice = price => weekly(price) < price
+  ? `<div class="wkp"><b>${inr(weekly(price))} per week</b> <s>${inr(price)}</s></div>`
+  : `<div class="wkp"><b>${inr(price)} per week</b></div>`;
 function subsView() {
   const pct = S.cat.sub_discount_pct, n = cartCount();
   const regular = cartTotal(), mine = regular - Math.round(regular * pct / 100);
   const hero = `<div class="subhero"><h1 style="font-size:22px;color:var(--nv-green-900)">${PLAN_NAME}</h1><p style="color:var(--nv-green-900);font-size:14px;margin-top:4px">${pct ? `Save ${pct}% on every delivery. ` : ''}Skip or pause whenever you need to.</p></div>`;
   const start = `<section class="card" id="builder"><div class="pb"><h3>Build your weekly plan</h3>
-    ${S.cat.products.map(p => `<div class="sec">${esc(p.name)}</div>${p.variants.map(v => `<div class="vrow"><div><span class="vl">${esc(v.label)}</span> <span class="vp2" style="margin-left:10px">${inr(v.price)}</span></div>${stepper(v.id)}</div>`).join('')}`).join('')}
+    ${S.cat.products.map(p => `<div class="sec">${esc(p.name)}</div>${p.variants.map(v => `<div class="vrow"><div><span class="vl">${esc(v.label)}</span>${weeklyPrice(v.price)}</div>${stepper(v.id)}</div>`).join('')}`).join('')}
     ${n ? `<div class="kv" style="margin-top:12px"><span class="muted">Regular price</span><span class="muted" style="text-decoration:line-through">${inr(regular)}</span></div>
       <div class="kv"><b>Weekly price</b><b style="font-size:20px;color:var(--nv-green-700)">${inr(mine)}</b></div><div class="pill-note" style="margin-top:-4px">Per delivery, every week</div>` : ''}
     <button class="btn full" style="margin-top:12px" data-a="startsub" ${n ? '' : 'disabled'}>${n ? `Start weekly plan · ${n} item${n > 1 ? 's' : ''}` : 'Add a product to continue'}</button></div></section>`;
   if (!S.me) return hero + start;
   const groups = subGroups();
-  if (!groups.length) return hero + `<section class="card"><div class="empty"><div class="empty-icon">${ICO.repeat(24)}</div><h3>No weekly plan yet</h3>
-      <p class="muted" style="margin-top:4px">Choose your packs below and we will bring them every week.</p>
-      <button class="btn" data-a="startweekly">Start weekly paneer</button></div></section>` + start;
+  if (!groups.length) return hero + `<p class="muted pad" style="margin:0 0 4px">Choose your packs below and we will bring them every week.</p>` + start;
   return hero + `<div class="pad"><h2 style="margin:8px 0 10px">Your weekly plan</h2></div>` + groups.map(subGroupCard).join('') + subCalendar()
-    + '<p class="muted pad">Quantity changes apply from the next delivery that is not yet being prepared. Cancelling stops all deliveries that are not yet being prepared. We remind you before each delivery is processed.</p>'
-    + `<div class="pad" style="margin:18px 0 10px"><h2>Add to your week</h2></div>` + start;
+    + '<p class="muted pad">Changes apply to deliveries not yet being prepared.</p>'
+    + `<div class="pad" style="margin:18px 0 10px"><h2>Add more to your weekly plan</h2></div>` + start;
 }
 
 // ---------- orders ----------
 const IDX = { placed: 0, sourced: 1, made: 2, out: 3, delivered: 4 };
-const STEPS_PANEER = ['Order confirmed', 'Milk sourced', 'Freshly prepared & packed', 'Out for delivery', 'Delivered'];
-const STEPS_GHEE = ['Order confirmed', 'Packed', 'Out for delivery', 'Delivered']; // ghee is held in ready stock, so no milk sourcing step
+// tracker labels wrap between words only; a 360 px column is too narrow for "Order confirmed", so the first step is "Confirmed"
+const STEPS_PANEER = ['Confirmed', 'Milk sourced', 'Freshly prepared & packed', 'Out for delivery', 'Delivered'];
+const STEPS_GHEE = ['Confirmed', 'Packed', 'Out for delivery', 'Delivered']; // ghee is held in ready stock, so no milk sourcing step
 const isGheeOnly = o => (o.detail || []).length > 0 && o.detail.every(l => l.kind === 'ghee');
 const payText = o => o.status === 'cancelled' ? (o.wallet_refunded ? COPY.refunded : 'No payment due') : o.paid ? (o.pay_method === 'wallet' ? 'Paid from wallet' : 'Paid online') : o.pay_method === 'wallet'
   ? (o.status === 'delivered' ? 'Wallet payment outstanding' : 'Reserved in wallet')
@@ -1013,10 +1048,10 @@ function fssaiView() {
     <h3 style="text-align:center">FSSAI licensed</h3>
     ${certs.map(c => `<p style="text-align:center;font-size:18px;font-weight:700;color:var(--nv-green-700);margin:6px 0">${esc(String(c).replace(/^FSSAI\s*/i, ''))}</p>`).join('')}
     <div class="sec" style="margin-top:16px">Food safety at Navera Fresh</div>
-    <div class="kv"><span>Paneer</span><span style="text-align:right">Made to order. ${esc(PANEER_SHELF)}</span></div>
-    <div class="kv"><span>Ghee</span><span style="text-align:right">Best within 6 months, store in a cool, dry place.</span></div>
-    <div class="kv"><span>Ingredients</span><span style="text-align:right">Paneer: cow milk and lemon. Ghee: pure cow milk fat.</span></div>
-    <div class="kv"><span>Added</span><span style="text-align:right">No preservatives, starch or artificial ingredients.</span></div>
+    <div class="kv fkv"><span>Paneer</span><span>Made to order. ${esc(PANEER_SHELF)}</span></div>
+    <div class="kv fkv"><span>Ghee</span><span>Best within 6 months, store in a cool, dry place.</span></div>
+    <div class="kv fkv"><span>Ingredients</span><span>Paneer: cow milk and lemon. Ghee: pure cow milk fat.</span></div>
+    <div class="kv fkv"><span>Added</span><span>No preservatives, starch or artificial ingredients.</span></div>
     <p style="margin-top:12px"><a href="#" data-a="goto" data-t="account" data-s="farm">How your paneer is made ›</a></p>
   </div></section></div>`;
 }
@@ -1025,7 +1060,7 @@ function termsView() {
   const pct = S.cat?.sub_discount_pct;
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
     <h3>How ordering works</h3>
-    <div class="sec">Made to order</div><p class="muted">Paneer is prepared only after your order is confirmed and delivered fresh on your chosen day.</p>
+    <div class="sec">Made to order</div><p class="muted">We prepare your paneer only after you order, and deliver it fresh on your community's delivery day.</p>
     <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day (${cutoffClock()} the day before delivery). After that, preparation has started.</p>
     <div class="sec">Cancellation and refunds</div><p class="muted">${COPY.terms}</p>
     <div class="sec">Payments</div><p class="muted">Pay by UPI or online, pay on delivery, or use the optional Navera Wallet. You never need to add money to the wallet to place an order.</p>
@@ -1036,10 +1071,10 @@ function termsView() {
 
 function notifView() {
   const n = S.me.notif || {};
-  const row = (k, t, h, on, locked) => `<div class="line" style="border-top:1px solid var(--nv-border)"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div></div>
+  const row = (k, t, h, on, locked, first) => `<div class="line" style="${first ? '' : 'border-top:1px solid var(--nv-border)'}"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div></div>
     ${locked ? '<span class="always">Always on</span>' : `<label class="switch"><input type="checkbox" ${on ? 'checked' : ''} data-a="notif" data-k="${k}" aria-label="${t}"><span></span></label>`}</div>`;
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
-    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered, so you never miss your order.', true, true)}
+    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered, so you never miss your order.', true, true, true)}
     ${row('sub_reminders', 'Weekly plan reminders', 'A reminder before each weekly delivery is prepared, so you can change or skip it.', n.sub_reminders !== false)}
     ${row('offers', 'News and offers', 'Occasional updates from Navera Fresh.', n.offers !== false)}
   </div></section></div>`;
@@ -1182,7 +1217,7 @@ function renderOrderOverlay(app) {
 
 // WhatsApp help button + cart, shown together in the top bar of every screen (see .wabtn in the styles).
 // line-style chat bubble with a handset, drawn in the same 1.75px stroke as the cart icon
-const WA_LINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.2 8.6c.2-.5.6-.6.9-.6h.4c.2 0 .4.1.5.4l.6 1.4c.1.2 0 .5-.1.6l-.5.6c.5 1 1.3 1.8 2.3 2.3l.6-.5c.2-.1.4-.2.6-.1l1.4.6c.2.1.4.3.4.5v.4c0 .3-.1.7-.6.9-.6.3-1.4.4-2.3 0a8 8 0 0 1-4.4-4.4c-.4-.9-.3-1.7 0-2.3Z"/></svg>`;
+const WA_LINE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#25D366" d="M12 2.2a9.8 9.8 0 0 0-8.4 14.9L2.2 21.8l4.8-1.3A9.8 9.8 0 1 0 12 2.2Z"/><path fill="#fff" d="M8.9 7.2c.2-.4.4-.5.7-.5h.6c.2 0 .4 0 .6.5l.8 1.9c.1.2 0 .4 0 .5l-.4.6c-.1.2-.2.3 0 .5.4.7.9 1.3 1.5 1.8.6.6 1.3.9 1.7 1.1.2.1.4.1.5-.1l.7-.8c.2-.2.3-.2.5-.1l1.8.9c.2.1.4.2.4.3.1.2.1.8-.2 1.4-.3.6-1.4 1.2-1.9 1.2-.5.1-1.1.2-3.4-.8a11 11 0 0 1-4.5-4c-.4-.6-1-1.7-1-2.8 0-1.2.6-1.8.9-2Z"/></svg>`;
 function waBtn() {
   return `<a class="wabtn" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_LINE}</a>`;
 }
@@ -1191,9 +1226,30 @@ const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & sup
   addresses: ['Saved addresses', addressesView], notifications: ['Notification preferences', notifView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
 function render() {
   const app = document.getElementById('app');
-  if (!S.cat) return;
+  renderScreen(app);
+  showOfflineBar();
+}
+// One shared offline message, under the screen's top bar, unless the screen already shows it in place of its content.
+// Added without re-rendering, so going offline never clears what someone is typing.
+function showOfflineBar() {
+  const app = document.getElementById('app');
+  if (!S.offline || app.querySelector('.offline-panel')) return;
+  (app.querySelector('header,.page-header') || app.firstElementChild)?.insertAdjacentHTML('afterend', `<div class="offline-bar">${offlinePanel()}</div>`);
+}
+// Grey placeholder blocks in the shape of each main screen, shown while its data loads.
+function skeletonView(tab) {
+  const blocks = { shop: ['h28 w60', 'h120', 'h88', 'h20 w50', 'h260'], subs: ['h96', 'h20 w50', 'h300'], orders: ['h28 w40', 'h40 w70', 'h150', 'h150'],
+    account: ['h96', 'h64', 'h64', 'h64', 'h64'] }[tab] || ['h120', 'h120'];
+  return `<div class="skel" role="status" aria-label="Loading">${blocks.map(c => `<i class="${c}"></i>`).join('')}</div>`;
+}
+const bottomNav = () => `<nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['subs', 'repeat', 'Every Week'], ['orders', 'package', 'Orders'], ['account', 'user', 'Account']].map(([t, ic, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>`;
+function renderScreen(app) {
+  const waiting = !S.cat || (S.token && !S.me && !S.loginOpen) || S.loading; // nothing to show yet: placeholders, or the offline message
+  if (waiting) {
+    app.innerHTML = `<header>${wordmark()}${topBtns(!!S.cat)}</header>${S.offline && !S.loading ? `<div class="pad" style="padding-top:16px">${offlinePanel()}</div>` : skeletonView(S.tab)}${bottomNav()}`;
+    return;
+  }
   if (S.loginOpen) { app.innerHTML = loginView(); updateResend(); return; }
-  if (S.token && !S.me) return; // still signing in
   const guest = !S.me, n = cartCount();
   if (S.sheet && !n) S.sheet = false;
   if (S.done) { app.innerHTML = donePage(); return; }
@@ -1211,7 +1267,7 @@ function render() {
   app.innerHTML = `<header>${wordmark()}${topBtns(true)}</header>
   ${body}
   ${n && S.tab === 'shop' ? `<button type="button" class="bar" data-a="open"><span>${n} item${n > 1 ? 's' : ''} · ${inr(cartTotal())}</span><b>View cart ›</b></button>` : ''}
-  <nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['subs', 'repeat', 'Every Week'], ['orders', 'package', 'Orders'], ['account', 'user', 'Account']].map(([t, ic, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>
+  ${bottomNav()}
   `;
   renderOrderOverlay(app);
   if (S.pauseSheet && S.tab === 'subs') {
@@ -1235,8 +1291,16 @@ function loadRazorpay() {
 }
 const ids = d => String(d.s).split(',').map(Number);
 const cartText = () => cartItems().map(i => { const v = variant(i.variant_id); return `${i.qty} × ${v.pname} ${v.label}`; }).join(', ');
+// Checkout starts on Pay on delivery for a first order, then on the method of the customer's last one-time order.
+// UPI is never the default unless they chose it last time; weekly plans cannot use UPI.
+function defaultPay() {
+  const last = S.orders.filter(o => !o.sub_id).reduce((a, o) => !a || o.id > a.id ? o : a, null)?.pay_method;
+  const pay = last === 'wallet' || (last === 'upi' && S.cat.pay_mode !== 'off') ? last : 'cod';
+  return S.co.mode === 'repeat' && pay === 'upi' ? 'cod' : pay;
+}
 function openCheckout(replace = false) {
   if (!cartCount()) return toast('Your cart is empty');
+  if (!S.co.picked) S.co.pay = defaultPay(); // a choice made earlier in this visit is kept
   S.sheet = true; history[replace ? 'replaceState' : 'pushState']({ co: 1 }, ''); render(); scrollTo(0, 0);
   updateCheckoutFunds();
 }
@@ -1274,6 +1338,11 @@ function stopSmsAutofill() {
 
 const act = {
   ...walletActions,
+  async retryload(d, button) {
+    if (button.disabled) return;
+    button.disabled = true; button.textContent = 'Trying…';
+    try { await reloadScreen(); } catch (e) { if (!e.offline) toast(e.message); render(); }
+  },
   walletShortfall(d) {
     const shortfall = Number(d.n);
     if (!S.me || !S.sheet || !(shortfall > 0)) return;
@@ -1340,21 +1409,18 @@ const act = {
   browse() { stopSmsAutofill(); S.loginOpen = false; S.loginMsg = ''; S.step = 1; render(); },
   async tab(d) {
     if (!S.me && !['shop', 'subs'].includes(d.t)) { S.loginOpen = true; S.step = 1; S.loginMsg = d.t === 'orders' ? 'Sign in to see your orders.' : 'Sign in to open your account.'; return render(); }
-    go(d.t); if (S.me) await refresh().then(render).catch(() => {});
+    go(d.t); if (S.me) await refresh().then(render).catch(() => render());
   },
   goto(d) { go(d.t, d.s || null); },
   back2() { if (history.state?.sub) history.back(); else { S.sub = null; render(); } },
-  product(d, button) {
+  product(d, button) { // a screen of its own in history: phone Back returns to where it was opened
     productTrigger = button.tagName.toLowerCase();
+    history.pushState({ tab: S.tab, prod: d.kind }, '');
     S.prodInfo = d.kind;
     render(); scrollTo(0, 0);
     document.getElementById('product-title').focus();
   },
-  closeproduct() {
-    const kind = S.prodInfo;
-    S.prodInfo = null; render();
-    document.querySelector(`${productTrigger}[data-kind="${CSS.escape(kind)}"]`)?.focus();
-  },
+  closeproduct() { if (history.state?.prod) history.back(); else closeProduct(); },
   qty(d) {
     const v = variant(d.id);
     S.cart[d.id] = Math.max(0, Math.min(50, (S.cart[d.id] || 0) + Number(d.d)));
@@ -1372,7 +1438,7 @@ const act = {
   open() { openCheckout(); },
   closeco() { if (history.state?.co) history.back(); else { S.sheet = false; render(); } },
   close() { S.sheet = false; render(); },
-  date(d) { S.co.date = d.d; render(); }, pay(d) { S.co.pay = d.p; render(); },
+  date(d) { S.co.date = d.d; render(); }, pay(d) { S.co.pay = d.p; S.co.picked = true; render(); },
   async place() {
     if (S.busy) return;
     if (!S.me) { S.loginOpen = true; S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return render(); }
@@ -1385,8 +1451,7 @@ const act = {
       const pay = checkoutPayable();
       const finish = (id, p) => {
         S.done = { sub, id, date: b.date, total: pay, pay: p, items: text };
-        S.cart = {}; saveCart(); S.sheet = false; S.co.mode = 'once'; S.co.ref = null;
-        if (p === 'wallet') S.co.pay = S.cat.pay_mode !== 'off' ? 'upi' : 'cod';
+        S.cart = {}; saveCart(); S.sheet = false; S.co.mode = 'once'; S.co.ref = null; S.co.picked = false;
       };
 
       if (!sub && S.co.pay === 'upi') {
@@ -1459,19 +1524,16 @@ const act = {
   },
   // ---- subscriptions (a group can hold several plans with the same schedule, so each action runs on every plan id) ----
   async skip(d) { if (!d.d) return; try { for (const id of ids(d)) await api(`/subs/${id}/skip`, 'POST', { date: d.d, undo: !!d.u }); await refresh(); render(); toast(d.u ? `${D(d.d)} is back on` : `Skipped ${D(d.d)}. You can undo it on Every Week.`); } catch (e) { toast(e.message); await refresh().then(render).catch(() => {}); } },
-  pausesheet(d) { S.pauseSheet = d.s; render(); document.querySelector('dialog [data-a="pause"]')?.focus(); },
-  closepause() { const s = S.pauseSheet; S.pauseSheet = null; render(); document.querySelector(`[data-a="pausesheet"][data-s="${CSS.escape(s || '')}"]`)?.focus(); },
+  // The Pause sheet has its own history entry, so phone Back closes the sheet and keeps the Every Week screen.
+  pausesheet(d) { history.pushState({ tab: 'subs', pauseSheet: d.s }, ''); S.pauseSheet = d.s; render(); document.querySelector('dialog [data-a="pause"]')?.focus(); },
+  closepause() { if (history.state?.pauseSheet) history.back(); else closePauseSheet(); },
   async pause(d) {
     const body = d.w === 'resume' ? { action: 'pause', until: 'resume' } : { action: 'pause', deliveries: d.w === 'd3' ? 3 : 2 };
     S.pauseSheet = null;
+    if (history.state?.pauseSheet) history.back(); // drop the sheet's history entry; the screen stays on Every Week
     try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', body); await refresh(); render(); toast('Deliveries paused'); } catch (e) { toast(e.message); render(); }
   },
   async resume(d) { try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'resume' }); await refresh(); render(); toast('Deliveries resumed'); } catch (e) { toast(e.message); } },
-  startweekly() {
-    if (cartCount()) return act.startsub();
-    const b = document.getElementById('builder'); b?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    b?.querySelector('[data-a="qty"]')?.focus({ preventScroll: true });
-  },
   // Home "Order again": an empty cart is filled straight away; otherwise the customer chooses replace or add first.
   againcart(d) {
     if (!againLines(+d.o).length) return toast('Those items are not available right now');
@@ -1591,6 +1653,14 @@ document.addEventListener('click', e => {
 });
 const pollOrders = () => S.token && S.me && S.tab === 'orders' && !S.review && !S.detail && !S.invoice && !S.confirmOrder;
 setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); }, 30000);
+addEventListener('offline', () => { S.offline = true; showOfflineBar(); });
+addEventListener('online', () => { // back online: drop the message; a screen that had nothing to show loads again
+  if (!S.offline) return;
+  const blank = !document.querySelector('.offline-bar') && document.querySelector('.offline-panel');
+  S.offline = false; document.querySelector('.offline-bar')?.remove();
+  if (!blank) return;
+  if (S.wallet?.error === OFFLINE) act.walletRetry(); else reloadScreen().catch(() => render());
+});
 load().catch(e => { document.getElementById('app').innerHTML = `<p class="pad" style="padding-top:40px">${esc(e.message)}</p>`; });
 </script>
 </body>
