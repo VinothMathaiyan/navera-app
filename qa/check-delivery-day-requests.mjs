@@ -182,7 +182,10 @@ try {
   // 3. The apartment stops the plan's weekday: the plan moves to its next delivery day, the skipped week stays skipped,
   // Deliveries says so with Change day, and the team gets a "day stopped" request.
   const planDay = dow(first), keep = [6, 0, 1].filter(d => d !== planDay);
+  const onceOrder = await api('/orders', { date: week2, items: [{ variant_id: 3, qty: 1 }], pay: 'cod' }); // one-time, on the day that stops
   await api('/admin/communities/1', { days: keep.join(','), active: 1 }, 'PUT', true);
+  const onceAfter = (await api('/orders')).find(o => o.id === onceOrder.id);
+  assert.deepEqual([onceAfter.date, onceAfter.status], [week2, 'placed'], 'the one-time order is not moved or cancelled');
   const newFirst = (await api('/slots?community_id=1'))[0].date;
   const moved = (await api('/subs'))[0];
   assert.equal(moved.start_date, newFirst); assert.equal(moved.moved_from, planDay); assert.equal(moved.day_closed, false);
@@ -191,6 +194,7 @@ try {
   assert.ok(moved.upcoming.every(u => keep.includes(dow(u.date))), 'every delivery is on a real delivery day');
   reqs = await requests('9876532001');
   assert.deepEqual(reqs.filter(r => r.reason === 'day stopped').map(r => r.day), [planDay], 'one follow-up request for the team');
+  assert.deepEqual(reqs.filter(r => r.reason === 'one-time order on stopped day').map(r => [r.order_id, r.day]), [[onceOrder.id, planDay]], 'a row for the one-time order');
   await reload(); // a fresh visit: the thank-you line from checkout is gone
   await tabTo('deliveries');
   assert.equal(await text('.dnotice.moved p'), `${DAYS[planDay]} deliveries have stopped for your apartment. Your next delivery is ${await DLx(moved.next_delivery)}.`);
@@ -221,13 +225,32 @@ try {
   await evaluate(`localStorage.nv_admin=${JSON.stringify(process.env.ADMIN_KEY)}`); await cdp('Page.reload');
   await until('!!' + q('[data-t="dayreqs"]')); await tap('[data-t="dayreqs"]'); await until('!!' + q('.dayreq-row'));
   const rows = await evaluate(`[...document.querySelectorAll('.dayreq-row')].map(r=>({t:r.innerText.replace(/\\s+/g,' ').trim(), wa:r.querySelector('a.btn').href}))`);
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 4);
   assert.ok(rows.every(r => r.wa.startsWith('https://wa.me/919876532001?text=')), 'a WhatsApp link per row');
   assert.ok(rows.some(r => r.t.includes('Kavya') && r.t.includes('Asked') && r.t.includes('+91 9876532001') && r.t.includes('Casagrand Irene') && r.t.includes('Prefers Wednesday: Wednesday mornings please')), JSON.stringify(rows));
   assert.ok(rows.some(r => r.t.includes('Day stopped') && r.t.includes(DAYS[planDay] + ' stopped; plan moved')), JSON.stringify(rows));
+  assert.ok(rows.some(r => r.t.includes('One-time order on stopped day') && r.t.includes(`${DAYS[planDay]} stopped; one-time order #${onceOrder.id} not moved`)), JSON.stringify(rows));
   await shot('06-owner-day-requests', '.dayreq-row', 'start');
   await api('/admin/communities/1', { days: '6,0,1' }, 'PUT', true);
-  console.log('4. Owner page lists the 3 requests with a WhatsApp link each');
+  console.log('4. Owner page lists the 4 requests (asked twice, day stopped, one-time order #' + onceOrder.id + ') with a WhatsApp link each');
+
+  // 5. The customer moves to an apartment that does not deliver on the plan's weekday: the plan moves and the notice says so.
+  await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat');
+  await signIn('9876532002', 'Latha');
+  const lPlan = await api('/subs', { date: first, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'cod' });
+  await api('/admin/communities/2', { days: keep.join(',') }, 'PUT', true);
+  await api('/me', { community_id: 2 }, 'PUT');
+  const lMoved = (await api('/subs')).find(x => x.id === lPlan.id);
+  assert.equal(lMoved.moved_reason, 'apartment'); assert.ok(keep.includes(dow(lMoved.start_date)));
+  await reload(); await tabTo('deliveries');
+  const apt = await evaluate('commName()');
+  assert.ok(apt && apt !== 'Casagrand Irene', 'shows the new apartment: ' + apt);
+  assert.equal(await text('.dnotice.moved p'), `${DAYS[planDay]} isn't a delivery day for ${apt}. Your next delivery is ${await DLx(lMoved.next_delivery)}.`);
+  assert.ok(await evaluate('!!' + q('.dnotice.moved [data-a="changeday"]')), 'Change day is offered');
+  await shot('07-changed-apartment-notice');
+  assert.deepEqual((await requests('9876532002')).map(r => r.reason), ['changed apartment']);
+  await api('/admin/communities/2', { days: '6,0,1' }, 'PUT', true);
+  console.log('5. Changed apartment: "' + DAYS[planDay] + " isn't a delivery day for " + apt + '", plan moved, request saved');
 
   assert.deepEqual(errors, []);
   console.log('PASS delivery day requests (' + presses + ' Back presses)');

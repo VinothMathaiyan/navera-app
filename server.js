@@ -61,7 +61,9 @@ for (const [t, c, d] of [
   ['orders', 'client_ref', 'text'], ['users', 'notif', 'text'], ['subs', 'paused_from', 'text'],
   ['orders', 'wallet_short', 'int default 0'], // a weekly delivery on wallet that was not charged because the wallet was short
   // a plan moved off a weekday its apartment stopped delivering on: the old weekday, and the first delivery on the new one
-  ['subs', 'moved_from', 'int'], ['subs', 'moved_until', 'text']
+  ['subs', 'moved_from', 'int'], ['subs', 'moved_until', 'text'],
+  ['subs', 'moved_reason', 'text'], // 'stopped' (the apartment stopped the day) or 'apartment' (the customer changed apartment)
+  ['day_requests', 'order_id', 'int'] // for a one-time order already placed on a day that stopped
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
 try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
@@ -244,9 +246,10 @@ function remapPlan(s, start) {
   run('update subs set start_date=?, paused_from=?, paused_until=? where id=?', start, from, until, s.id);
   return newD[0] || start;
 }
-// The apartment stopped delivering on a plan's weekday: the plan moves to the apartment's next delivery day, the customer
-// sees why on Deliveries, and the team gets a delivery-day request to follow up on.
-function moveStoppedPlans(uid = null) {
+// The apartment stopped delivering on a plan's weekday (or the customer moved to an apartment that does not deliver on it):
+// the plan moves to the apartment's next delivery day, the customer sees why on Deliveries, and the team gets a
+// delivery-day request to follow up on.
+function moveStoppedPlans(uid = null, why = 'stopped') {
   const plans = uid ? q("select * from subs where status!='cancelled' and user_id=?", uid) : q("select * from subs where status!='cancelled'");
   for (const s of plans) {
     if (!dayClosed(s)) continue;
@@ -254,9 +257,9 @@ function moveStoppedPlans(uid = null) {
     if (!first) continue; // the apartment has no delivery day open at all: nothing to move to
     tx(() => {
       const until = remapPlan(s, first);
-      run('update subs set moved_from=?, moved_until=? where id=?', dow(s.start_date), until, s.id);
+      run('update subs set moved_from=?, moved_until=?, moved_reason=? where id=?', dow(s.start_date), until, why, s.id);
       run('insert into day_requests(user_id,community_id,day,note,reason,date,ts) values(?,?,?,?,?,?,?)',
-        u.id, u.community_id, dow(s.start_date), '', 'day stopped', today(), clock.now());
+        u.id, u.community_id, dow(s.start_date), '', why === 'apartment' ? 'changed apartment' : 'day stopped', today(), clock.now());
     });
   }
 }
@@ -422,6 +425,8 @@ R('PUT', '/api/me', 'user', c => {
   run('update users set name=?, community_id=?, flat=?, email=?, gender=?, dob=?, family=? where id=?',
     name === undefined ? u.name : String(name).trim(), community_id || u.community_id, flat === undefined ? u.flat : String(flat).trim(),
     keep(email, u.email), keep(gender, u.gender), keep(dob, u.dob), keep(family, u.family), u.id);
+  // a new apartment that does not deliver on the plan's weekday: the plan moves now, and the notice says why
+  if (community_id && u.community_id && Number(community_id) !== u.community_id) moveStoppedPlans(u.id, 'apartment');
   return meOut(one('select * from users where id=?', u.id));
 });
 // Refer & Earn page numbers: what the customer earned, and friends who have joined but not had a first delivery yet.
@@ -523,7 +528,7 @@ const subOut = s => {
     // the apartment has no open delivery day at all, so the plan could not be moved
     day_closed: dayClosed(s),
     // the plan was moved off a weekday the apartment stopped delivering on; shown on Deliveries until its first new delivery
-    moved_from: s.moved_from != null && s.moved_until >= today() ? s.moved_from : null };
+    moved_from: s.moved_from != null && s.moved_until >= today() ? s.moved_from : null, moved_reason: s.moved_reason || 'stopped' };
 };
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const commDays = uid => (one('select c.days from users u join communities c on c.id=u.community_id where u.id=? and c.active=1', uid)?.days || '')
@@ -601,7 +606,7 @@ const patchSub = c => {
     ready(c.u);
     const day = Number(c.b.day), date = slots(c.u.community_id, 12).find(x => dow(x.date) === day)?.date;
     if (!date) bad('That day is not open for your apartment. Pick another.', 409);
-    tx(() => { if (dow(s.start_date) !== day) remapPlan(s, date); run('update subs set moved_from=null, moved_until=null where id=?', s.id); });
+    tx(() => { if (dow(s.start_date) !== day) remapPlan(s, date); run('update subs set moved_from=null, moved_until=null, moved_reason=null where id=?', s.id); });
   }
   else if (a === 'add') { // "Every week" checkout for a customer who already has a plan: the items join it
     ready(c.u);
@@ -813,12 +818,27 @@ R('PUT', '/api/admin/settings', 'admin', c => {
 });
 R('PUT', '/api/admin/variants/(\\d+)', 'admin', c => { run('update variants set price=coalesce(?,price), active=coalesce(?,active) where id=?', c.b.price ?? null, c.b.active ?? null, c.m[1]); return { ok: true }; });
 R('POST', '/api/admin/communities', 'admin', c => { run('insert into communities(name,days) values(?,?)', String(c.b.name).trim(), c.b.days || '6,0,1'); return { ok: true }; });
+// One-time orders already placed for a day the apartment stops are left as they are (never moved or cancelled);
+// each gets a Day requests row so the team can sort it out with the customer.
+function flagStoppedOrders(cid, before) {
+  const c = one('select days, active from communities where id=?', cid), now = c?.active ? String(c.days || '').split(',').filter(Boolean).map(Number) : [];
+  const stopped = before.filter(d => !now.includes(d));
+  if (!stopped.length) return;
+  for (const o of q(`select o.id, o.date, o.user_id from orders o join users u on u.id=o.user_id where u.community_id=? and o.sub_id is null
+      and o.status not in ('cancelled','delivered') and o.date>=?`, cid, today()))
+    if (stopped.includes(dow(o.date)) && !one('select 1 from day_requests where order_id=?', o.id))
+      run('insert into day_requests(user_id,community_id,day,note,reason,date,ts,order_id) values(?,?,?,?,?,?,?,?)',
+        o.user_id, cid, dow(o.date), `Order #${o.id} for ${o.date}`, 'one-time order on stopped day', today(), clock.now(), o.id);
+}
 R('PUT', '/api/admin/communities/(\\d+)', 'admin', c => {
+  const was = one('select days, active from communities where id=?', c.m[1]);
+  const before = was?.active ? String(was.days || '').split(',').filter(Boolean).map(Number) : [];
   run('update communities set days=coalesce(?,days), active=coalesce(?,active) where id=?', c.b.days ?? null, c.b.active ?? null, c.m[1]);
   moveStoppedPlans(); // plans on a weekday that stopped move to the next delivery day now
+  flagStoppedOrders(Number(c.m[1]), before);
   return { ok: true };
 });
-R('GET', '/api/admin/day-requests', 'admin', () => q(`select r.id, r.day, r.note, r.reason, r.date, u.name, u.phone, u.flat, c.name community
+R('GET', '/api/admin/day-requests', 'admin', () => q(`select r.id, r.day, r.note, r.reason, r.date, r.order_id, u.name, u.phone, u.flat, c.name community
   from day_requests r join users u on u.id=r.user_id left join communities c on c.id=r.community_id order by r.id desc limit 200`)
   .map(r => ({ ...r, link: `https://wa.me/91${r.phone}?text=${encodeURIComponent(`Hi ${r.name}, this is Navera Fresh about your delivery day.`)}` })));
 

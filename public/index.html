@@ -1006,7 +1006,8 @@ function movedNotice(g) {
   const s0 = g[0], ids = g.map(s => s.id).join(','), cur = new Date(s0.start_date).getUTCDay();
   const next = g.map(s => s.next_delivery).filter(Boolean).sort()[0];
   const open = S.changeDay === ids;
-  return `<section class="dnotice moved" role="status"><p>${DAY_LONG[s0.moved_from]} deliveries have stopped for your apartment. ${next ? `Your next delivery is ${DL(next)}.` : `Your plan now comes on ${DAY_LONG[cur]}s.`}</p>
+  const why = s0.moved_reason === 'apartment' ? `${DAY_LONG[s0.moved_from]} isn't a delivery day for ${esc(commName())}.` : `${DAY_LONG[s0.moved_from]} deliveries have stopped for your apartment.`;
+  return `<section class="dnotice moved" role="status"><p>${why} ${next ? `Your next delivery is ${DL(next)}.` : `Your plan now comes on ${DAY_LONG[cur]}s.`}</p>
     ${open ? `<div class="sec" style="margin-top:10px">Deliver my weekly plan on</div><div class="row">${weekdayChips().map(d => `<button type="button" class="chip ${d === cur ? 'on' : ''}" aria-pressed="${d === cur}" data-a="planday" data-s="${ids}" data-day="${d}">${DAY_LONG[d]}s</button>`).join('')}</div>${dayReqLink()}`
       : `<div class="row"><button type="button" class="btn ghost sm" data-a="changeday" data-s="${ids}" aria-expanded="false">Change day</button></div>`}</section>`;
 }

@@ -423,7 +423,16 @@ assert.equal(reqs[0].phone, '9876500031'); assert.equal(reqs[0].community, 'Casa
 assert.equal((await call('GET', '/day-requests', null, J.h)).s, 404); // customers cannot read the list
 // skip 19 Dec, then the apartment stops every day: with nowhere to move, the plan stays, adding is refused with the reason
 await call('POST', `/subs/${jp.id}/skip`, { date: '2026-12-19' }, J.h);
+const once = (await call('POST', '/orders', { date: '2026-12-26', items: items(0, 1), pay: 'cod' }, J.h)).j; // a one-time Saturday order
 await call('PUT', '/admin/communities/1', { days: '' }, admin);
+// the one-time order is left as it is, and the team gets a row for it (once, however often the days are saved)
+let onceRows = (await call('GET', '/admin/day-requests', null, admin)).j.filter(x => x.order_id === once.id);
+assert.equal(onceRows.length, 1); assert.equal(onceRows[0].reason, 'one-time order on stopped day'); assert.equal(onceRows[0].day, 6);
+assert.equal(onceRows[0].phone, '9876500031'); assert.match(onceRows[0].note, new RegExp(`Order #${once.id}`));
+await call('PUT', '/admin/communities/1', { days: '' }, admin);
+assert.equal((await call('GET', '/admin/day-requests', null, admin)).j.filter(x => x.order_id === once.id).length, 1);
+let onceNow = (await call('GET', '/orders', null, J.h)).j.find(o => o.id === once.id);
+assert.equal(onceNow.date, '2026-12-26'); assert.equal(onceNow.status, 'placed'); // not moved, not cancelled
 ps = (await call('GET', '/subs', null, J.h)).j[0];
 assert.equal(ps.day_closed, true); assert.equal(ps.start_date, '2026-11-28'); assert.equal(ps.moved_from, null);
 r = await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 0), pay: 'cod' }, J.h);
@@ -435,7 +444,7 @@ assert.equal(dl.some(o => o.phone === '9876500031'), false);
 // Sunday and Monday open again: the plan moves to the next delivery day (Sun 13 Dec), the skipped week stays skipped
 await call('PUT', '/admin/communities/1', { days: '0,1' }, admin);
 ps = (await call('GET', '/subs', null, J.h)).j[0];
-assert.equal(ps.start_date, '2026-12-13'); assert.equal(ps.day_closed, false); assert.equal(ps.moved_from, 6);
+assert.equal(ps.start_date, '2026-12-13'); assert.equal(ps.day_closed, false); assert.equal(ps.moved_from, 6); assert.equal(ps.moved_reason, 'stopped');
 assert.deepEqual(ps.upcoming.slice(0, 2).map(u => [u.date, u.skipped]), [['2026-12-13', true], ['2026-12-20', false]]);
 assert.equal(ps.next_delivery, '2026-12-20'); assert.equal(ps.next_open, '2026-12-20');
 reqs = (await call('GET', '/admin/day-requests', null, admin)).j.filter(x => x.reason === 'day stopped' && x.phone === '9876500031');
@@ -456,6 +465,16 @@ assert.equal(ps.start_date, '2026-12-21'); assert.equal(ps.moved_from, null);
 assert.equal(ps.paused_from, '2026-12-21'); assert.equal(ps.paused_until, '2026-12-28'); assert.equal(ps.next_delivery, '2027-01-04');
 await call('PATCH', `/subs/${jp.id}`, { action: 'resume' }, J.h);
 await call('PUT', '/admin/communities/1', { days: '6,0,1' }, admin);
+// a customer moves to an apartment that does not deliver on the plan's weekday: the plan moves, and says why
+const K = await signup('9876500041', 'Kiran');
+const kp = (await call('POST', '/subs', { date: '2026-12-26', items: items(1, 0), every: 1, pay: 'cod' }, K.h)).j;
+await call('PUT', '/admin/communities/2', { days: '0,1' }, admin);
+assert.equal((await call('PUT', '/me', { community_id: 2 }, K.h)).s, 200);
+let kps = (await call('GET', '/subs', null, K.h)).j.find(x => x.id === kp.id);
+assert.equal(kps.start_date, '2026-12-21'); assert.equal(kps.moved_from, 6); assert.equal(kps.moved_reason, 'apartment');
+const kreq = (await call('GET', '/admin/day-requests', null, admin)).j.filter(x => x.phone === '9876500041');
+assert.deepEqual(kreq.map(x => [x.reason, x.day]), [['changed apartment', 6]]);
+await call('PUT', '/admin/communities/2', { days: '6,0,1' }, admin);
 
 // a COMMIT that fails (here: a deferred foreign key) leaves the next save fully all-or-nothing
 const { db, tx } = testHooks;
