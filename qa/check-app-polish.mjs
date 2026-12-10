@@ -95,10 +95,11 @@ try {
   assert.ok((await text()).includes('Next delivery'));
   await shot('01-home-signed-out-apartment-picker');
 
-  // 2. Signed in: next weekly delivery with Skip, and Order again for the delivered order.
+  // 2. Signed in: the weekly plan in one line (opens Deliveries), and Order again for the delivered order.
   await evaluate('localStorage.nv_token=' + JSON.stringify(token)); await cdp('Page.reload');
   await until('typeof S!=="undefined" && S.me?.flat==="B-204" && S.subs.length===1');
-  await until('!!' + q('[data-a="againcart"]') + ' && !!' + q('.pb [data-a="skip"]'));
+  await until('!!' + q('[data-a="againcart"]') + ' && !!' + q('.subpromo .rowbtn[data-t="deliveries"]'));
+  assert.match(await evaluate(q('.subpromo .rowbtn') + '.innerText'), /^Your weekly plan · Next: [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/);
   await shot('02-home-signed-in-order-again');
   await tap('[data-a="againcart"]'); await until('S.cart[1]===2 && !document.querySelector("dialog")'); // empty cart: filled in one tap
   // cart not empty: ask first, replace or add
@@ -113,16 +114,15 @@ try {
   await until('JSON.stringify(S.cart)===\'{"1":2}\' && !document.querySelector("dialog")'); // Keep my cart changes nothing
   await evaluate('S.cart={};saveCart();render()');
 
-  // 3–6. Every Week page, plan card, pause sheet, paused card.
-  await tap('[data-a="tab"][data-t="subs"]'); await until('!!' + q('.plan-actions'));
-  assert.equal(await evaluate('document.querySelector("nav.bottom-nav .on span").textContent'), 'Every Week');
-  assert.equal(await evaluate(q('.subhero h1') + '.textContent'), 'Fresh Paneer, Every Week');
-  assert.ok(!/every 2 weeks|every 4 weeks|subscri/i.test(await text()), 'no old plan words on Every Week');
+  // 3–6. Deliveries, the plan strip, Manage (pause options), paused strip.
+  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-strip'));
+  assert.equal(await evaluate('document.querySelector("nav.bottom-nav .on span").textContent'), 'Deliveries');
+  assert.ok(!/every 2 weeks|every 4 weeks|subscri/i.test(await text()), 'no old plan words on Deliveries');
   await shot('03-every-week-page');
-  await shot('04-plan-card-skip-pause', '.plan-actions');
+  await shot('04-plan-card-skip-pause', '.plan-strip');
   // the plan's real delivery days that can still be changed, as the sheet should word them ("Sat 12 Dec")
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
-  await tap('[data-a="pausesheet"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
+  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
   const sheet = await evaluate(q('dialog[open]') + '.innerText');
   assert.ok(!/1 week|4 weeks/.test(sheet), 'no week-based options');
   assert.ok(sheet.includes(`Pause 2 deliveries\n${days[0]} and ${days[1]} · Back on ${days[2]}`), sheet);
@@ -130,23 +130,23 @@ try {
   assert.ok(sheet.includes('Until I resume\nNo deliveries until you tap Resume'), sheet);
   assert.match(days[0], /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/);
   await shot('05-pause-sheet');
-  await tap('dialog [data-w="resume"]'); await until('S.subs[0]?.paused_open===true && !!' + q('[data-a="resume"]'));
-  assert.equal(await evaluate(q('.paused-note') + '.textContent'), 'Paused until you resume');
+  await tap('dialog [data-w="resume"]'); await until('S.subs[0]?.paused_open===true && !!' + q('.plan-strip [data-a="resume"]'));
+  assert.equal(await evaluate(q('.plan-strip b') + '.textContent'), 'Paused until you resume');
   assert.equal(await evaluate('document.querySelectorAll(".card [data-a=resume]").length'), 1);
-  await shot('06-paused-card-until-resume', '.paused-note');
-  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-actions'));
-  await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !S.subs[0].paused_open');
-  assert.equal(await evaluate(q('.paused-note') + '.textContent'), `Back on ${days[2]}`);
+  await shot('06-paused-card-until-resume', '.plan-strip');
+  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-strip [data-a="manage"]'));
+  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !S.subs[0].paused_open');
+  assert.equal(await evaluate(q('.plan-strip b') + '.textContent'), `Paused · Back on ${days[2]}`);
   assert.equal(await evaluate('S.subs[0].upcoming.filter(u=>u.paused).length'), 2);
-  await shot('06b-paused-card-2-deliveries', '.paused-note');
-  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-actions'));
-  await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d3"]'); await until('S.subs[0]?.paused===true');
-  assert.equal(await evaluate(q('.paused-note') + '.textContent'), `Back on ${days[3]}`);
+  await shot('06b-paused-card-2-deliveries', '.plan-strip');
+  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-strip [data-a="manage"]'));
+  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d3"]'); await until('S.subs[0]?.paused===true');
+  assert.equal(await evaluate(q('.plan-strip b') + '.textContent'), `Paused · Back on ${days[3]}`);
   assert.equal(await evaluate('S.subs[0].upcoming.filter(u=>u.paused).length'), 3);
-  await shot('06d-paused-card-3-deliveries', '.paused-note');
-  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');
-  await tap('[data-a="skip"][data-d]'); await until('S.subs[0].upcoming.some(u=>u.skipped)');
-  await shot('06c-after-skip-next-delivery', '.cal');
+  await shot('06d-paused-card-3-deliveries', '.plan-strip');
+  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('.next-card [data-a="skip"][data-d]'); await until('S.subs[0].upcoming.some(u=>u.skipped)');
+  await shot('06c-after-skip-next-delivery', '.dl-page');
 
   // 7. Product page: calm badges, shelf life, no nutrition table, live cutoff wording.
   await tap('[data-a="tab"][data-t="shop"]'); await tap('button.pimg[data-kind="paneer"]'); await until('!!' + q('.calm-badges'));
@@ -164,11 +164,12 @@ try {
   await shot('07c-product-page-ghee', '.calm-badges');
   await tap('[data-a="closeproduct"]');
 
-  // 8. Empty Orders (the only order is delivered, so Upcoming is empty).
-  await tap('[data-a="tab"][data-t="orders"]'); await tap('[data-a="otab"][data-k="upcoming"]');
-  await until('document.body.innerText.includes("No upcoming orders")');
-  assert.ok((await text()).includes('Order fresh paneer'));
+  // 8. Past deliveries: the delivered order with Rate, Invoice and Order again.
+  await tap('[data-a="tab"][data-t="deliveries"]'); await tap('[data-a="goto"][data-s="past"]');
+  await until('S.sub==="past" && !!' + q('.orders-page [data-a="reorder"]'));
+  assert.ok(/Rate/.test(await text()) && !!(await evaluate(q('.orders-page [data-a="invoice"]'))));
   await shot('08-orders-empty');
+  await evaluate('history.back()'); await until('S.sub===null');
 
   // 9. Edit profile, and notification preferences.
   await tap('[data-a="tab"][data-t="account"]'); await tap('.vp[data-s="profile"]'); await until('!!' + q('#pname'));

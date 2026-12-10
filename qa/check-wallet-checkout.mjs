@@ -111,8 +111,8 @@ try {
   await tap(a('place'));await until('!!S.done && !S.busy');
   const first=await evaluate('S.done.id');const s=await available();assert.deepEqual([s.balance,s.reserved,s.available],[500,165,335]);
   const orderTitle='Order #'+first;
-  assert.equal(await evaluate(q('h2 + p')+'.textContent'),orderTitle);
-  await tap(a('donecl'));await wallet();
+  assert.match(await evaluate(q('.done-next')+'.textContent'),/^Delivery on /);
+  await tap(a('donego'));await wallet();
   assert.ok((await evaluate(q('.wallet-reserved')+'.textContent')).includes('₹165 reserved for upcoming wallet orders'));
   assert.equal(await evaluate(q('.wallet-available')+'.textContent'),'₹335 available for new orders');
   await shot('02-reserved-and-available');
@@ -152,9 +152,9 @@ try {
     } else await api('/wallet/topups/'+attempt.id+'/test-confirm',{outcome:name});
   }
   const banner='button.wallet-low';
-  for (const [page,file] of [['shop','04-home-wallet-banner'],['orders','05-orders-wallet-banner']]) {
+  for (const [page,file] of [['shop','04-home-wallet-banner'],['deliveries','05-orders-wallet-banner']]) {
     await tab(page);await until('!!'+q(banner));
-    if(page==='orders') assert.equal(await evaluate(q('.order-link')+'.textContent'),orderTitle);
+    if(page==='deliveries') assert.ok(await evaluate('!!'+q('[data-a="goto"][data-s="past"]')),'the delivered '+orderTitle+' is under Past deliveries');
     const size=await evaluate('(()=>{const r='+q(banner)+'.getBoundingClientRect();return [r.width,r.height]})()');
     assert.ok(size.every(n=>n>=44));console.log(page+' banner '+size.join(' × ')+' CSS px');
     await shot(file);await tap(banner);await until('!!'+q('#wallet-amount'));

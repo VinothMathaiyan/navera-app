@@ -18,9 +18,11 @@ async function fetchWalletPage(w) {
   Object.assign(w, { summary, entries: page.entries, hasTransactions: page.has_transactions, next: page.next, error: '' });
   Object.assign(S.me, {balance:summary.balance, available:summary.available, reserved:summary.reserved, is_low:summary.is_low});
   if (w.amount === null) w.amount = String(summary.settings.recommended);
+  else if (w.prefilled && Number(w.amount) < summary.settings.min) w.amount = String(summary.settings.min); // a notice's amount, raised to the minimum top-up
 }
 function openWalletPage(shortfall = null) {
-  const w = S.wallet = { checkout:shortfall !== null, loading:true, amount:shortfall === null ? null : String(shortfall), entries:[], next:null, error:'', flow:null };
+  const prefill = shortfall === null ? S.walletPrefill : null; S.walletPrefill = null; // from a wallet notice on Deliveries or Home
+  const w = S.wallet = { checkout:shortfall !== null, loading:true, amount:shortfall !== null ? String(shortfall) : prefill ? String(prefill) : null, prefilled:!!prefill, entries:[], next:null, error:'', flow:null };
   fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t load your wallet. Please try again.'; })
     .finally(() => { w.loading = false; if (walletActive(w)) render(); });
 }
@@ -165,6 +167,8 @@ const walletActions = {
   },
   walletClose() {
     if (S.wallet.flow?.busy) return;
+    // opened from a wallet notice: once the money is added, Done goes straight back to Deliveries
+    if (S.walletReturn && S.wallet.flow?.stage === 'succeeded' && history.state?.walletFlow) { S.walletReturn = false; return history.go(-2); }
     if (S.wallet.checkout || history.state?.walletFlow) history.back();
     else { S.wallet.flow = null; render(); }
   },

@@ -52,8 +52,16 @@ The local server prints its owner key at startup. Set `ADMIN_KEY` to keep the sa
 - Paneer 200 g price in the starting data is now ₹165 (matches the app screens). Your existing database keeps its own prices.
 - Business number is now **+91 63859 11104** (call and WhatsApp on Help & support and the WhatsApp button in the top bar): one place, `WA_NUM` / `WA_SHOW` in `public/index.html`.
 
+## Deliveries tab (December 2026)
+- Tabs are **Home · Deliveries · Account**. Shopping happens only on Home. Old links to Orders or Every Week open Deliveries.
+- **Deliveries**: one wallet notice when needed; the **Next delivery** card (a weekly delivery and a one-time order on the same date share one card), with one action per part: *Skip* (with *Undo*), *Cancel*, or the tracker once it is being prepared; the weekly plan strip with **Manage** (pause or resume, change items, payment method, cancel plan); other one-time orders; *Later weekly dates* (collapsed); *Past deliveries* with Rate, Invoice and Order again.
+- Plans start only at checkout (*Just once / Every week*). A customer with a plan who chooses *Every week* again is asked *Add these to your weekly plan from <date>?*; the server refuses a second plan (`POST /api/subs` returns 409) and adds with `PATCH /api/subs/:id {action:'add'}`.
+- **Paneer is weekly, ghee is ordered when needed.** The server refuses ghee in a new or changed plan; a plan that already holds ghee keeps it (it can go down, never up). With *Every week* and ghee in the cart, the ghee becomes a one-time order with the first delivery (`extra` items). A one-time cart is offered *Add to your <date> delivery* first.
+- Wallet: a plan can use the wallet only when the available balance covers one delivery (also checked by the server). A wallet plan covering fewer than 3 deliveries shows *Your wallet covers n more deliveries…* with *Add ₹…* and *Switch to pay on delivery*. A weekly delivery the wallet could not pay is not charged (as before) and is marked `orders.wallet_short = 1` so the app says so.
+- Screenshots: `node qa/check-deliveries-tab.mjs` (needs desktop Chrome) writes 360 px screenshots to `qa/deliveries-tab/`.
+
 ## App polish (December 2026)
-- *Subscribe* is now **Fresh Paneer, Every Week** for customers (tab: *Every Week*). Code and API names (`subs`, `/api/subs`) are unchanged.
+- *Subscribe* is now **Fresh Paneer, Every Week** for customers (since December 2026 it lives in the *Deliveries* tab). Code and API names (`subs`, `/api/subs`) are unchanged.
 - Each weekly plan card has **Skip next delivery** and **Pause**: *Pause 2 deliveries*, *Pause 3 deliveries* (each showing the real dates and the restart date) or *Until I resume*. A pause starts at the first delivery still before its cutoff, so one already being prepared still arrives. It covers exactly `subs.paused_from` to `paused_until` (the new `paused_from` column is added automatically on start; *Until I resume* uses `paused_until = 9999-12-31`). Older week-based pauses keep working. A paused card shows *Paused · Back on …* or *Paused until you resume* and one **Resume** button.
 - Home: signed-out visitors pick their apartment and see its next delivery day (kept on the phone and preselected at sign-up); signed-in customers see their next weekly delivery with **Skip** and an **Order again** card for the last delivered order.
 - Product claims: paneer shelf life is *Best within 7 days from date of packing. Store at 2-4°C.* Nutrition figures and the protein claim are hidden behind `SHOW_NUTRITION` in `public/index.html`.

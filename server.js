@@ -56,7 +56,8 @@ for (const [t, c, d] of [
   ['orders', 'sourced_at', 'int'], ['orders', 'made_at', 'int'], ['orders', 'out_at', 'int'],
   ['orders', 'discount', 'int default 0'], ['otps', 'tries', 'int default 0'],
   ['users', 'email', 'text'], ['users', 'gender', 'text'], ['users', 'dob', 'text'], ['users', 'family', 'int'],
-  ['orders', 'client_ref', 'text'], ['users', 'notif', 'text'], ['subs', 'paused_from', 'text']
+  ['orders', 'client_ref', 'text'], ['users', 'notif', 'text'], ['subs', 'paused_from', 'text'],
+  ['orders', 'wallet_short', 'int default 0'] // a weekly delivery on wallet that was not charged because the wallet was short
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
 try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
@@ -67,7 +68,12 @@ const bad = (m, s = 400) => { throw new HttpError(s, m); };
 const q = (sql, ...a) => db.prepare(sql).all(...a);
 const one = (sql, ...a) => db.prepare(sql).get(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
-const tx = fn => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+let txDepth = 0; // a transaction inside a transaction joins the outer one
+const tx = fn => {
+  if (txDepth) return fn();
+  db.exec('BEGIN IMMEDIATE'); txDepth++;
+  try { const r = fn(); txDepth--; db.exec('COMMIT'); return r; } catch (e) { txDepth--; db.exec('ROLLBACK'); throw e; }
+};
 const hmac = (secret, s) => crypto.createHmac('sha256', secret).update(s).digest('hex');
 const safeEq = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 
@@ -162,12 +168,13 @@ function createOrder(u, date, items, pay, subId = null, clientRef = null) {
       const existing = one('select id from orders where user_id=? and client_ref=?', u.id, clientRef);
       if (existing) return existing.id;
     }
+    let short = 0;
     if (pay === 'wallet' && walletStore.funds(u.id).available < total) {
-      if (subId) pay = 'cod'; // existing fallback for materialised repeat deliveries
+      if (subId) { pay = 'cod'; short = 1; } // existing fallback for materialised repeat deliveries: not charged, the owner settles
       else bad('Not enough available in your wallet. Choose another payment method or add money.', 402);
     }
-    const id = run('insert into orders(user_id,date,total,discount,pay_method,sub_id,created_at,client_ref) values(?,?,?,?,?,?,?,?)',
-      u.id, date, total, discount, pay, subId, clock.now(), clientRef).lastInsertRowid;
+    const id = run('insert into orders(user_id,date,total,discount,pay_method,sub_id,created_at,client_ref,wallet_short) values(?,?,?,?,?,?,?,?,?)',
+      u.id, date, total, discount, pay, subId, clock.now(), clientRef, short).lastInsertRowid;
     for (const r of rows) run('insert into order_items values(?,?,?,?)', id, r.id, r.qty, r.price);
     return id;
   });
@@ -446,6 +453,19 @@ const subOut = s => {
     paused: pausedNow, paused_open: pausedNow && s.paused_until === PAUSED_OPEN, back_on: backOn,
     next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null };
 };
+// Weekly plans hold paneer only; ghee is ordered when needed. A plan that already holds ghee keeps it (it can be lowered, never raised).
+const kindOf = vid => one('select p.kind from variants v join products p on p.id=v.product_id where v.id=?', vid)?.kind;
+function weeklyRows(items, current = []) {
+  const rows = priceItems(items);
+  for (const r of rows) if (kindOf(r.id) !== 'paneer' && r.qty > (current.find(i => i.variant_id === r.id)?.qty || 0))
+    bad('Weekly plans are for paneer. Add ghee to a delivery when you need it.');
+  return rows;
+}
+const planItems = id => q('select variant_id, qty from sub_items where sub_id=?', id);
+// The plan's first delivery that will really happen and can still be changed: open, not skipped, not paused.
+const nextPlanDate = s => { for (const d of openPlanDates(s, 12)) if (!isPaused(s, d) && !one('select 1 from skips where sub_id=? and date=?', s.id, d)) return d; return null; };
+// Wallet can pay a weekly plan only when the available balance covers at least one delivery.
+const walletCovers = (u, amount) => walletStore.funds(u.id).available >= amount;
 const mySub = c => one("select * from subs where id=? and user_id=? and status!='cancelled'", c.m[1], c.u.id) || bad('Not found', 404);
 const setSubItems = (id, rows) => { run('delete from sub_items where sub_id=?', id); for (const r of rows) run('insert into sub_items values(?,?,?)', id, r.id, r.qty); };
 
@@ -456,12 +476,22 @@ R('POST', '/api/subs', 'user', c => {
   // New plans are weekly only. Older plans every 2 or 4 weeks keep running unchanged.
   if (Number(every ?? 1) !== 1) bad('Plans are weekly. Choose every week.');
   if (!slots(c.u.community_id, 12).some(s => s.date === date)) bad('That delivery day is closed. Pick another.', 409);
-  const rows = priceItems(items);
-  const id = tx(() => {
-    const sid = run('insert into subs(user_id,start_date,every,pay_method) values(?,?,?,?)', c.u.id, date, 1, pay === 'wallet' ? 'wallet' : 'cod').lastInsertRowid;
-    setSubItems(sid, rows); return sid;
+  // One plan per customer: a second "Every week" checkout adds to the plan they have (PATCH action 'add').
+  const plan = one("select id from subs where user_id=? and status!='cancelled'", c.u.id);
+  if (plan) bad('You already have a weekly plan. Add these to it instead.', 409);
+  const rows = weeklyRows(items), extra = c.b.extra?.length ? priceItems(c.b.extra) : [];
+  const method = pay === 'wallet' ? 'wallet' : 'cod';
+  if (method === 'wallet' && !walletCovers(c.u, subTotal(rows) - subDiscount(subTotal(rows)) + subTotal(extra)))
+    bad('Your wallet does not cover the first delivery. Choose Pay on delivery or add money.', 402);
+  const r = tx(() => {
+    const sid = run('insert into subs(user_id,start_date,every,pay_method) values(?,?,?,?)', c.u.id, date, 1, method).lastInsertRowid;
+    setSubItems(sid, rows);
+    // ghee in the same cart comes once, with the first weekly delivery
+    const order = extra.length ? createOrder(c.u, date, c.b.extra, method) : null;
+    return { id: sid, order_id: order };
   });
-  return { id };
+  if (r.order_id) msg(c.u.phone, `Hi ${c.u.name}, order #${r.order_id} is confirmed for ${fmt(date)}: ${itemsText(r.order_id)}. It comes with your first weekly delivery. Thank you, Navera Fresh!`);
+  return r;
 });
 const patchSub = c => {
   const s = mySub(c);
@@ -480,7 +510,21 @@ const patchSub = c => {
     run('update subs set paused_from=null, paused_until=? where id=?', addDays(today(), days), s.id);
   } else if (a === 'resume') run('update subs set paused_from=null, paused_until=null where id=?', s.id);
   else if (a === 'cancel') run("update subs set status='cancelled', paused_from=null, paused_until=null where id=?", s.id);
-  else if (a === 'items') { const rows = priceItems(c.b.items); setSubItems(s.id, rows); }
+  else if (a === 'items') { const rows = weeklyRows(c.b.items, planItems(s.id)); setSubItems(s.id, rows); }
+  else if (a === 'add') { // "Every week" checkout for a customer who already has a plan: the items join it
+    const date = nextPlanDate(s) || bad('Your plan has no delivery coming up. Resume it first.', 409);
+    if (c.b.date && c.b.date !== date) bad('Your plan changed. Please check the date and try again.', 409);
+    const add = weeklyRows(c.b.items || []), merged = planItems(s.id);
+    for (const r of add) { const m = merged.find(i => i.variant_id === r.id); if (m) m.qty += r.qty; else merged.push({ variant_id: r.id, qty: r.qty }); }
+    const extra = c.b.extra?.length ? c.b.extra : null;
+    if (extra && !slots(c.u.community_id, 12).some(x => x.date === date)) bad('That delivery day is closed. Pick another.', 409);
+    const orderId = tx(() => {
+      setSubItems(s.id, weeklyRows(merged, planItems(s.id)));
+      return extra ? createOrder(c.u, date, extra, c.b.pay === 'wallet' ? 'wallet' : 'cod') : null;
+    });
+    if (orderId) msg(c.u.phone, `Hi ${c.u.name}, order #${orderId} is confirmed for ${fmt(date)}: ${itemsText(orderId)}. It comes with your weekly delivery. Thank you, Navera Fresh!`);
+    return { ...subOut(one('select * from subs where id=?', s.id)), added_from: date, order_id: orderId };
+  }
   else if (a === 'every') { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
   else bad('Unknown action');
   return subOut(one('select * from subs where id=?', s.id));
@@ -489,9 +533,13 @@ R('PATCH', '/api/subs/(\\d+)', 'user', patchSub);
 R('PUT', '/api/subs/(\\d+)', 'user', c => {
   if (c.b.action) return patchSub(c);
   const s = mySub(c);
-  if (c.b.items) setSubItems(s.id, priceItems(c.b.items));
+  if (c.b.items) setSubItems(s.id, weeklyRows(c.b.items, planItems(s.id)));
   if (c.b.every !== undefined) { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
-  if (c.b.pay !== undefined) run('update subs set pay_method=? where id=?', c.b.pay === 'wallet' ? 'wallet' : 'cod', s.id);
+  if (c.b.pay !== undefined) {
+    if (c.b.pay === 'wallet' && s.pay_method !== 'wallet' && !walletCovers(c.u, subOut(s).per_delivery))
+      bad('Your wallet does not cover one delivery. Add money first, or keep Pay on delivery.', 402);
+    run('update subs set pay_method=? where id=?', c.b.pay === 'wallet' ? 'wallet' : 'cod', s.id);
+  }
   if (c.b.status !== undefined) {
     if (!['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
     run('update subs set status=?, paused_from=null, paused_until=null where id=?', c.b.status, s.id);

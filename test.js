@@ -290,7 +290,9 @@ assert.equal(upd.items.length, 2); assert.equal(upd.change_from, '2026-11-29'); 
 assert.equal((await patch({ action: 'items', items: [] })).s, 400);
 assert.equal((await patch({ action: 'nonsense' })).s, 400);
 assert.equal((await call('PATCH', `/subs/${fs1.id}`, { action: 'pause', days: 7 }, A.h)).s, 404); // not someone else's plan
-assert.equal((await call('PUT', `/subs/${fs1.id}`, { pay: 'wallet' }, F.h)).j.pay_method, 'wallet');
+// wallet pays a plan only when the available balance covers one delivery (Farah has no wallet money)
+assert.equal((await call('PUT', `/subs/${fs1.id}`, { pay: 'wallet' }, F.h)).s, 402);
+assert.equal((await call('GET', '/subs', null, F.h)).j[0].pay_method, 'cod');
 assert.equal((await call('POST', `/subs/${fs1.id}/skip`, { date: '2026-11-29' }, F.h)).j.upcoming[0].skipped, true);
 assert.equal((await call('POST', `/subs/${fs1.id}/skip`, { date: '2026-11-29', undo: true }, F.h)).j.upcoming[0].skipped, false);
 
@@ -352,6 +354,45 @@ await call('GET', '/admin/production?date=2026-11-29', null, admin); // the cuto
 assert.ok((await call('GET', '/orders', null, H.h)).j.some(o => o.sub_id === hPlan.id && o.date === '2026-11-29'));
 const hu = (await call('PATCH', `/subs/${hPlan.id}`, { action: 'pause', until: 'resume' }, H.h)).j; // "Until I resume" also spares it
 assert.equal(hu.upcoming[0].paused, false); assert.ok(hu.upcoming.slice(1).every(u => u.paused)); assert.equal(hu.back_on, null);
+
+// ---- Deliveries tab: one weekly plan per customer, paneer only; ghee comes once with a delivery ----
+clock.now = () => IST('2026-11-26T12:00:00');
+const J = await signup('9876500031', 'Jaya');
+const ghee = id => [{ variant_id: id, qty: 1 }]; // variants 3 and 4 are ghee
+assert.equal((await call('POST', '/subs', { date: '2026-11-28', items: ghee(3), every: 1, pay: 'cod' }, J.h)).s, 400); // no ghee in a weekly plan
+assert.equal((await call('POST', '/subs', { date: '2026-11-28', items: [...items(1, 0), ...ghee(3)], every: 1, pay: 'cod' }, J.h)).s, 400);
+assert.equal((await call('POST', '/subs', { date: '2026-11-28', items: items(1, 0), every: 1, pay: 'wallet' }, J.h)).s, 402); // empty wallet
+// paneer every week, ghee once with the first delivery; the 5% saving is on the paneer only
+const jp = (await call('POST', '/subs', { date: '2026-11-28', items: items(1, 0), extra: ghee(3), every: 1, pay: 'cod' }, J.h)).j;
+let js = (await call('GET', '/subs', null, J.h)).j[0];
+assert.equal(js.per_delivery, 157); assert.deepEqual(js.items.map(i => i.variant_id), [1]);
+let jo = (await call('GET', '/orders', null, J.h)).j;
+assert.equal(jo.length, 1); assert.equal(jo[0].id, jp.order_id); assert.equal(jo[0].date, '2026-11-28'); assert.equal(jo[0].total, 350); assert.equal(jo[0].sub_id, null);
+// a second "Every week" never makes a second plan: it is refused, and 'add' puts the items into the plan from its next delivery
+assert.equal((await call('POST', '/subs', { date: '2026-11-28', items: items(1, 0), every: 1, pay: 'cod' }, J.h)).s, 409);
+assert.equal((await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: ghee(4) }, J.h)).s, 400); // ghee cannot join a plan
+assert.equal((await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 1), date: '2026-12-05' }, J.h)).s, 409); // stale date
+await call('POST', `/subs/${jp.id}/skip`, { date: '2026-11-28' }, J.h); // skipped: the next real delivery is 5 Dec
+const ja = (await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 1), extra: ghee(4), date: '2026-12-05', pay: 'cod' }, J.h)).j;
+assert.equal(ja.added_from, '2026-12-05'); assert.deepEqual(ja.items.map(i => [i.variant_id, i.qty]), [[1, 2], [2, 1]]);
+assert.equal(ja.per_delivery, 730 - Math.round(730 * 0.05));
+assert.equal((await call('GET', '/subs', null, J.h)).j.length, 1);
+jo = (await call('GET', '/orders', null, J.h)).j;
+assert.ok(jo.some(o => o.id === ja.order_id && o.date === '2026-12-05' && o.total === 680));
+// Manage > Change items: ghee cannot be added to a plan
+assert.equal((await call('PATCH', `/subs/${jp.id}`, { action: 'items', items: [...items(1, 0), ...ghee(3)] }, J.h)).s, 400);
+assert.equal((await call('PATCH', `/subs/${jp.id}`, { action: 'items', items: items(1, 1) }, J.h)).s, 200);
+// wallet-short weekly delivery: not charged, Pay on delivery, marked so the app can say so
+await call('POST', '/admin/wallet', { phone: '9876500031', amount: 200 }, admin);
+assert.equal((await call('PUT', `/subs/${jp.id}`, { pay: 'wallet' }, J.h)).s, 402); // ₹200 does not cover ₹694
+assert.equal((await call('PATCH', `/subs/${jp.id}`, { action: 'items', items: items(1, 0) }, J.h)).s, 200); // back to ₹157
+assert.equal((await call('PUT', `/subs/${jp.id}`, { pay: 'wallet' }, J.h)).j.pay_method, 'wallet');
+await call('POST', '/admin/wallet', { phone: '9876500031', amount: -100 }, admin); // the wallet runs short before the cutoff
+clock.now = () => IST('2026-12-04T19:00:00');
+await call('GET', '/admin/production?date=2026-12-05', null, admin);
+const short = (await call('GET', '/orders', null, J.h)).j.find(o => o.sub_id === jp.id && o.date === '2026-12-05');
+assert.equal(short.pay_method, 'cod'); assert.equal(short.paid, 0); assert.equal(short.wallet_short, 1);
+assert.equal(await bal(J.h), 100); // nothing debited
 
 srv.close(); mockSrv.close();
 console.log('all checks passed');
