@@ -91,20 +91,27 @@ try {
     await until('S.cart['+variant+']>0');await tap('.cartbtn');
     await until('!!document.querySelector("[data-p=wallet]")');
   };
-  const walletOpt='[data-p=wallet]', shortfall=a('walletShortfall');
+  const walletOpt='[data-p=wallet]';
   const chosen=method=>q('[data-p='+method+']')+'?.getAttribute("aria-pressed")==="true"';
-  const openShortfall=async()=>{await tap(shortfall);await until('!!'+q('#wallet-amount'));};
+  // short, tapping Wallet opens the Add money sheet over checkout (the only way in from checkout)
+  const openShortfall=async()=>{await tap(walletOpt);await until('!!S.wallet?.inline && !S.wallet.loading && !!'+q('dialog.qtop #wallet-amount'));};
   const available=()=>api('/wallet/summary');
   // On the Wallet page the payment sheet stays open after paying; Done closes it. On Add money (opened from checkout or a
   // notice) a successful payment closes the sheet by itself and shows "₹… added" with Done, which returns to where it was
   // opened. A pending or failed payment leaves the sheet open: Close returns to Add money, and its Back returns from there.
   const topup=async(result,beforeClose)=>{
-    const addMoney=await evaluate('!!S.wallet?.topup');
+    const addMoney=await evaluate('!!S.wallet?.topup'), inline=await evaluate('!!S.wallet?.inline');
     await tap('#wallet-add');await tap(a('walletContinue'));await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
+    // the inline sheet closes by itself on success. To act in between, a Back is made to look still on its way (NAV.busy):
+    // the sheet must wait for it and then close anyway (never stay stuck), which leaves time to run beforeClose.
+    if (inline && beforeClose) await evaluate('navWait()');
     await tap('[data-result="'+result+'"]');
+    if (inline && beforeClose) { await until('!!S.wallet?.added && NAV.busy');await beforeClose(); }
+    if (inline && result==='Success') { await until('!S.wallet && !document.querySelector("dialog") && !NAV.busy');return; }
     if (addMoney && result==='Success') { await until('!!S.wallet?.added && !document.querySelector("dialog") && !!'+q(a('walletDone')));if (beforeClose) await beforeClose();await tap(a('walletDone'));return; }
     await until('S.wallet.flow && !S.wallet.flow.busy && S.wallet.flow.stage!=="provider"');
-    if (beforeClose) await beforeClose();
+    if (beforeClose && !inline) await beforeClose();
+    if (inline) { await tap('dialog '+a('walletClose'));await until('topLayer()?.k==="qtop" && !S.wallet.flow && !NAV.busy');await tap(a('walletInlineClose'));await until('!S.wallet && !NAV.busy');return; }
     await close();
     if (addMoney) { await until('!!S.wallet?.topup && !S.wallet.flow');await tap('.wallet-header '+a('back2')); }
   };
@@ -128,11 +135,11 @@ try {
   await tap(a('back2'));await tab('shop');await checkout(2);
   // the Wallet option is never disabled: short, it offers to add money in place
   assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet₹335 · Tap to add money');
-  assert.equal(await evaluate(q(shortfall)+'.textContent'),'Add ₹65 to use wallet');
+  assert.equal(await evaluate('!!document.querySelector("[data-a=walletShortfall]")'),false,'no separate Add link: tapping Wallet is the way');
   assert.ok(await evaluate('!document.querySelector("[data-p=cod]").disabled && !document.querySelector("[data-p=upi]").disabled'));
   const cart=await evaluate('JSON.stringify(S.cart)'),date=await evaluate('S.co.date');
   await tap('[data-p=cod]');
-  await openShortfall();await tap('.wallet-header '+a('back2'));await until(chosen('cod'));
+  await openShortfall();await tap(a('walletInlineClose'));await until(chosen('cod')+' && !S.wallet');
   for (const outcome of ['Pending','Failed']) {
     await openShortfall();await topup(outcome);await until(chosen('cod'));
     assert.equal((await available()).available,335);
@@ -146,7 +153,7 @@ try {
   await tap('[data-a=qty][data-id="2"][data-d="1"]');await tap('[data-p=cod]');await openShortfall();
   assert.equal(await evaluate(q('#wallet-amount')+'.value'),'400');
   await evaluate('document.querySelector("#wallet-amount").select()');await cdp('Input.insertText',{text:'50'});
-  await topup('Success');await until(chosen('cod'));await until(q(shortfall)+'?.textContent==="Add ₹350 to use wallet"');
+  await topup('Success');await until(chosen('cod'));await until(q(walletOpt)+'?.textContent==="Pay from wallet₹450 · Tap to add money"');
   assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);assert.match(await evaluate(q(walletOpt)+'.textContent'),/· Tap to add money$/);
   await tap(a('closeco'));await until('!S.sheet');
   await api('/admin/orders/'+first,{delivered:true},'POST',true);
@@ -190,7 +197,7 @@ try {
   await tap(a('back2'));await until('!!'+q('#wallet-amount'));await tap(a('back2'));await until('!S.sub');
   await tab('shop');await tap('.cartbtn');await openShortfall();
   await topup('Success',()=>api('/orders',{date,items:[{variant_id:1,qty:1}],pay:'wallet',client_ref:'parallel-order'}));
-  await until(q(shortfall)+'?.textContent==="Add ₹165 to use wallet"');
+  await until('!S.wallet && /· Tap to add money$/.test('+q(walletOpt)+'?.textContent)'); // the other order took the money: Wallet is not selected
   assert.ok(await evaluate(chosen('cod')));
   assert.deepEqual(errors,[]);
   console.log('PASS 360px checkout, shortfall round trip, history polish, banners and zero wallet. No uncaught page errors.');

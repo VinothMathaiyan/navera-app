@@ -249,8 +249,21 @@ try {
   assert.ok(await evaluate('!!' + q('.dnotice.moved [data-a="changeday"]')), 'Change day is offered');
   await shot('07-changed-apartment-notice');
   assert.deepEqual((await requests('9876532002')).map(r => r.reason), ['changed apartment']);
+  // (review finding 5) Change day offers every weekday the apartment delivers on, not only the next 4 open dates
+  const six = [0, 1, 2, 3, 4, 5].filter(d => d !== planDay || keep.includes(d)).slice(0, 6);
+  await api('/admin/communities/2', { days: six.join(',') }, 'PUT', true);
+  await reload(); await tabTo('deliveries');
+  await tap('.dnotice.moved [data-a="changeday"]'); await until('!!' + q('.dnotice.moved [data-a="planday"]'));
+  const all = await evaluate(`[...document.querySelectorAll('.dnotice.moved [data-a="planday"]')].map(b=>+b.dataset.day)`);
+  assert.deepEqual([...all].sort(), [...six].sort(), 'all ' + six.length + ' delivery weekdays');
+  assert.ok(six.length > 4 && (await api('/slots?community_id=2')).length === 4, 'more weekdays than open dates listed');
+  // (review finding 6) logging out clears the thank-you line and the open Change day for the next person on this phone
+  await tap('.dnotice.moved [data-a="dayreq"]'); await until('!!' + q('dialog.dayreq[open]'));
+  await tap('[data-a="drday"][data-day="2"]'); await tap('[data-a="senddayreq"]'); await until('S.dayReqSent && !S.dayReq && !NAV.busy');
+  await evaluate('logout()'); await until('!S.me && !NAV.busy');
+  assert.deepEqual(await evaluate('[S.dayReqSent, S.changeDay]'), [false, null]);
   await api('/admin/communities/2', { days: '6,0,1' }, 'PUT', true);
-  console.log('5. Changed apartment: "' + DAYS[planDay] + " isn't a delivery day for " + apt + '", plan moved, request saved');
+  console.log('5. Changed apartment: "' + DAYS[planDay] + " isn't a delivery day for " + apt + '", plan moved, request saved; Change day offers all ' + six.length + ' weekdays; logout clears the thank-you line');
 
   assert.deepEqual(errors, []);
   console.log('PASS delivery day requests (' + presses + ' Back presses)');

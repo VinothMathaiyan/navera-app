@@ -603,7 +603,7 @@ function applyNav(tab, L, d, how) {
   if (S.wallet && !has('flow')) S.wallet.flow = null;
   const leftWallet = wallet && S.wallet !== wallet && S.me, payBefore = S.co.pay;
   if (leftWallet) { // money may have been added: back in checkout, the wallet is chosen when it now covers the order
-    if (wallet.added && !wallet.inline && topScreen()?.k === 'co' && (wallet.summary?.available ?? 0) >= checkoutPayable()) S.co.pay = 'wallet';
+    if (wallet.added && !wallet.inline && topScreen()?.k === 'co' && coWalletFits(wallet.summary?.available ?? 0)) S.co.pay = 'wallet';
     refresh().then(render).catch(() => {}); // and the wallet notices on Home and Deliveries change
   }
   if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
@@ -624,6 +624,7 @@ function applyNav(tab, L, d, how) {
 function logout() {
   S.co.picked = S.co.dateTouched = false; S.co.mode = 'once'; setTimeout(() => loadGuestSlots().then(render), 0);
   S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1;
+  S.dayReqSent = false; S.changeDay = null; // the next person on this phone starts fresh
   if (NAV.busy) { NAV.pending = { tab: 'shop', then: null }; return; }
   nav.tab('shop');
 }
@@ -790,6 +791,13 @@ const myPlan = () => S.me ? S.subs[0] || null : null;
 const planFrom = s => s?.next_open || null; // the server's own answer (it looks 12 deliveries ahead), so both always agree
 // What checkout charges now (and what the wallet must cover): one-time, the cart; a new plan, its first delivery;
 // adding to a plan, only the items that come once.
+// Can the wallet pay this checkout? With a wallet plan and items that come once, choosing the wallet for those items
+// also makes the plan's grown delivery count, so both must fit.
+function coWalletFits(available) {
+  const plan = weeklyOn() ? myPlan() : null, split = cartSplit();
+  if (plan?.pay_method === 'wallet' && split.once.length) return available >= weeklyPayable(plan.full_price + split.weeklyTotal) + split.onceTotal;
+  return available >= checkoutPayable();
+}
 function checkoutPayable() {
   if (!weeklyOn()) return cartTotal();
   const { weeklyTotal, onceTotal } = cartSplit();
@@ -850,7 +858,7 @@ function checkoutPage() {
       ${onlineOk ? opt('upi', 'UPI / Online payment', COPY.upiNote) : ''}
       ${opt('cod', 'Pay on delivery', '')}
       ${guest ? '' : shortfall ? opt('wallet', 'Pay from wallet', `${inr(Math.max(0, available))} · Tap to add money`) : opt('wallet', `Pay from wallet (${inr(available)} available)`, 'Deducted after delivery.')}
-      ${!guest && shortfall ? `<button type="button" class="wallet-link" data-a="walletShortfall" data-n="${shortfall}">Add ${inr(shortfall)} to use wallet</button>` : ''}${planShortNote}`;
+      ${planShortNote}`;
   return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1>${topBtns(false)}</div>
   <div class="cwrap">
     <div class="ccard"><h3>Your order</h3>${mixed ? `<div class="citem-k">Every week: ${esc(names(split.weekly))}</div>${split.weekly.map(itemRow).join('')}
@@ -1005,7 +1013,8 @@ function dayClosedBlock(g) {
 const dayReqLink = () => S.dayReqSent
   ? '<p class="dayreq-thanks" role="status">Thanks. For now we deliver on the days above. Our team may reach out on WhatsApp.</p>'
   : '<p class="dayreq-link"><button type="button" class="linkbtn" data-a="dayreq">None of these days work?</button></p>';
-const weekdayChips = () => [...new Set(S.slots.map(x => new Date(x.date).getUTCDay()))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+// every weekday the apartment delivers on (not only those among the next few open dates), Monday first
+const weekdayChips = () => String(community(S.me?.community_id)?.days || '').split(',').filter(Boolean).map(Number).sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
 // The apartment stopped delivering on the plan's weekday, so the plan moved to its next delivery day. Change day picks another.
 function movedNotice(g) {
   const s0 = g[0], ids = g.map(s => s.id).join(','), cur = new Date(s0.start_date).getUTCDay();
@@ -1061,7 +1070,7 @@ async function walletToppedUp(w) {
     } catch (e) { render(); toast(`${added} added. ${e.message}`); }
     return;
   }
-  if (topScreen()?.k === 'co' && (S.me.available ?? 0) >= checkoutPayable()) { S.co.pay = 'wallet'; S.co.picked = true; render(); toast(`${added} added. You can pay from wallet.`); }
+  if (topScreen()?.k === 'co' && coWalletFits(S.me.available ?? 0)) { S.co.pay = 'wallet'; S.co.picked = true; render(); toast(`${added} added. You can pay from wallet.`); }
   else { render(); toast(`${added} added.`); }
 }
 const DONE_SHORT = 'Not charged: your wallet was short. Add money or pay on delivery.';
@@ -1618,7 +1627,7 @@ async function updateCheckoutFunds(paymentBeforeTopup = null) {
     const changed = user.available !== available || user.balance !== balance || user.is_low !== is_low;
     Object.assign(user, {balance, reserved, available, is_low});
     if (paymentBeforeTopup !== null && S.co.pay === previousPay) {
-      S.co.pay = available >= checkoutPayable() ? 'wallet' : paymentBeforeTopup;
+      S.co.pay = coWalletFits(available) ? 'wallet' : paymentBeforeTopup;
     }
     if (changed || S.co.pay !== previousPay) render();
   } catch { /* Placement checks available funds again on the server. */ }
@@ -1646,7 +1655,6 @@ const act = {
     button.disabled = true; button.textContent = 'Trying…';
     try { await reloadScreen(); } catch (e) { if (!e.offline) toast(e.message); render(); }
   },
-  walletShortfall(d) { act.walletTopup(d); },
   async otp() {
     const phoneField = document.getElementById('phone');
     const phone = phoneField ? phoneField.value.trim() : S.phone;

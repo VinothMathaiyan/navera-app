@@ -266,9 +266,10 @@ function moveStoppedPlans(uid = null, why = 'stopped') {
 
 // A weekly delivery the wallet could not pay went to pay on delivery (wallet_short). Once the wallet covers it again and
 // it is not yet being prepared, it goes back to the wallet, oldest first, and the "wallet was short" notice disappears.
+// Never on or after its delivery day: by then it is on the owner's cash list, and switching it could charge it twice.
 function reclaimShort(uid) {
   tx(() => {
-    for (const o of q("select id,total from orders where user_id=? and wallet_short=1 and paid=0 and status='placed' order by date, id", uid))
+    for (const o of q("select id,total from orders where user_id=? and wallet_short=1 and paid=0 and status='placed' and date>? order by date, id", uid, today()))
       if (walletStore.funds(uid).available >= o.total) run("update orders set pay_method='wallet', wallet_short=0 where id=?", o.id);
   });
 }
@@ -494,7 +495,7 @@ R('POST', '/api/day-requests', 'user', c => {
   const day = Number(c.b.day), note = String(c.b.note ?? '').trim();
   if (!Number.isInteger(day) || day < 0 || day > 6) bad('Pick a day');
   if (note.length > 200) bad('Keep the note to 200 characters');
-  if (one('select count(*) n from day_requests where user_id=? and date=?', c.u.id, today()).n >= 5) bad('Thanks, we already have your request.', 429);
+  if (one("select count(*) n from day_requests where user_id=? and date=? and reason='asked'", c.u.id, today()).n >= 5) bad('Thanks, we already have your request.', 429);
   run('insert into day_requests(user_id,community_id,day,note,reason,date,ts) values(?,?,?,?,?,?,?)', c.u.id, c.u.community_id, day, note, 'asked', today(), clock.now());
   return { ok: true };
 });
@@ -606,6 +607,8 @@ const patchSub = c => {
     ready(c.u);
     const day = Number(c.b.day), date = slots(c.u.community_id, 12).find(x => dow(x.date) === day)?.date;
     if (!date) bad('That day is not open for your apartment. Pick another.', 409);
+    // a delivery on the old day that is past its cutoff is already being prepared: lock its order in before the plan moves
+    for (let d = today(); d < date; d = addDays(d, 1)) if (isDue(s, d) && !isOpen(d)) materialise(d);
     tx(() => { if (dow(s.start_date) !== day) remapPlan(s, date); run('update subs set moved_from=null, moved_until=null, moved_reason=null where id=?', s.id); });
   }
   else if (a === 'add') { // "Every week" checkout for a customer who already has a plan: the items join it
@@ -850,7 +853,7 @@ export function sendReminders() {
     const u = one('select * from users where id=?', s.user_id);
     if (!u || !notifOf(u).sub_reminders) continue;
     for (let d = today(), n = 0; n < 45; d = addDays(d, 1), n++) {
-      if (!isDue(s, d) || isPaused(s, d) || !isOpen(d)) continue;
+      if (!isDue(s, d) || isPaused(s, d) || !isOpen(d) || !commDays(s.user_id).includes(dow(d))) continue; // never for a day with no delivery
       if (cutoffTs(d) - now > lead) break; // later deliveries are not due a reminder yet
       if (one('select 1 from skips where sub_id=? and date=?', s.id, d) || one('select 1 from reminders where sub_id=? and date=?', s.id, d)) continue;
       run('insert into reminders values(?,?)', s.id, d);

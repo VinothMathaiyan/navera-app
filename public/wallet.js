@@ -164,6 +164,12 @@ function openWalletFlow(f) { // the payment sheet is its own history entry, on t
   S.wallet.flow = f;
   nav.open({ k:'flow' });
 }
+// Close the payment sheet once the money is in. A Back or tab switch still on its way is waited for first, so the
+// sheet never stays on screen; if that already closed the sheet, the screen is simply drawn again.
+function closeFlow(then = null, tries = 60) {
+  if (NAV.busy && tries) return void setTimeout(() => closeFlow(then, tries - 1), 50);
+  if (topLayer()?.k === 'flow') nav.back(then); else render();
+}
 async function requestWalletStatus(w, f, path, body) {
   if (f.busy) return;
   f.busy = true; f.error = ''; render();
@@ -175,10 +181,10 @@ async function requestWalletStatus(w, f, path, body) {
     await fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t refresh the wallet balance. Please try again.'; });
     // Add money opened from somewhere else: once the money is in, the payment sheet closes (one Back) and the screen
     // shows "₹… added" with Done, which returns to where Add money was opened.
-    if (w.topup && f.stage === 'succeeded' && walletActive(w)) { w.added = f.amount; f.busy = false; return nav.back(); }
+    if (w.topup && f.stage === 'succeeded' && walletActive(w)) { w.added = f.amount; f.busy = false; return closeFlow(); }
     // the inline sheet: only once the server confirms the money is in, both sheets close (one Back each) and the
     // screen underneath selects and saves Wallet
-    if (w.inline && f.stage === 'succeeded' && walletActive(w)) { w.added = f.amount; f.busy = false; return nav.back(() => nav.back(() => walletToppedUp(w))); }
+    if (w.inline && f.stage === 'succeeded' && walletActive(w)) { w.added = f.amount; f.busy = false; return closeFlow(() => nav.back(() => walletToppedUp(w))); }
   } catch (e) {
     f.error = e.message;
     if (e.message === 'Not configured') f.stage = 'unavailable';

@@ -476,6 +476,42 @@ const kreq = (await call('GET', '/admin/day-requests', null, admin)).j.filter(x 
 assert.deepEqual(kreq.map(x => [x.reason, x.day]), [['changed apartment', 6]]);
 await call('PUT', '/admin/communities/2', { days: '6,0,1' }, admin);
 
+// Change day after the cutoff: the delivery already being prepared on the old day still gets its order
+clock.now = () => IST('2026-12-24T12:00:00'); // Thursday
+const Q = await signup('9876500042', 'Qadir');
+await call('POST', '/admin/wallet', { phone: '9876500042', amount: 100 }, admin); // less than one delivery
+const qp = (await call('POST', '/subs', { date: '2026-12-26', items: items(1, 0), every: 1, pay: 'cod' }, Q.h)).j;
+await testHooks.db.prepare("update subs set pay_method='wallet' where id=?").run(qp.id); // a wallet plan that has run short
+clock.now = () => IST('2026-12-25T19:00:00'); // Saturday 26 Dec is past its cutoff
+let qs = (await call('PATCH', `/subs/${qp.id}`, { action: 'day', day: 0 }, Q.h)).j;
+assert.equal(qs.start_date, '2026-12-27');
+const qOrder = (await call('GET', '/orders', null, Q.h)).j.find(o => o.sub_id === qp.id && o.date === '2026-12-26');
+assert.ok(qOrder, 'the Saturday being prepared is not lost');
+assert.deepEqual([qOrder.pay_method, qOrder.wallet_short], ['cod', 1]); // the wallet was short
+// on its delivery day it is on the cash list: adding money no longer switches it back to the wallet
+clock.now = () => IST('2026-12-26T08:00:00');
+await call('POST', '/admin/wallet', { phone: '9876500042', amount: 200 }, admin);
+const qAfter = (await call('GET', '/orders', null, Q.h)).j.find(o => o.id === qOrder.id);
+assert.deepEqual([qAfter.pay_method, qAfter.wallet_short], ['cod', 1]);
+
+// no reminder for a delivery the apartment will not make
+clock.now = () => IST('2026-12-31T19:00:00'); // Thursday evening; the reminder for Sat 2 Jan is due
+const R2 = await signup('9876500043', 'Revathi');
+await call('PUT', '/me', { community_id: 3 }, R2.h);
+await call('POST', '/subs', { date: '2027-01-02', items: items(1, 0), every: 1, pay: 'cod' }, R2.h);
+const remR = () => mock.wa.filter(m => m.to === '919876500043' && m.text.includes('coming up')).length;
+await call('PUT', '/admin/communities/3', { days: '' }, admin); // nowhere to move the plan to
+sendReminders(); await sleep(300);
+assert.equal(remR(), 0);
+await call('PUT', '/admin/communities/3', { days: '6,0,1' }, admin);
+sendReminders(); await sleep(300);
+assert.equal(remR(), 1); // the same delivery, once it is a delivery day again
+
+// rows the system adds do not count toward the customer's 5 requests a day
+for (let i = 0; i < 5; i++) testHooks.db.prepare("insert into day_requests(user_id,community_id,day,note,reason,date,ts) values(?,?,?,?,?,?,?)")
+  .run(R2.me.id, 3, 6, '', 'day stopped', '2026-12-31', 0);
+assert.equal((await call('POST', '/day-requests', { day: 2 }, R2.h)).s, 200);
+
 // a COMMIT that fails (here: a deferred foreign key) leaves the next save fully all-or-nothing
 const { db, tx } = testHooks;
 db.exec('create table tp(id integer primary key); create table tc(pid integer references tp(id) deferrable initially deferred)');
