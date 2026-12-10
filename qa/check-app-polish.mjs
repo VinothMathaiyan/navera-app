@@ -95,11 +95,11 @@ try {
   assert.ok((await text()).includes('Next delivery'));
   await shot('01-home-signed-out-apartment-picker');
 
-  // 2. Signed in: the weekly plan in one line (opens Deliveries), and Order again for the delivered order.
+  // 2. Signed in with a plan: the Delivery schedule (no separate plan bar), and Order again for the delivered order.
   await evaluate('localStorage.nv_token=' + JSON.stringify(token)); await cdp('Page.reload');
   await until('typeof S!=="undefined" && S.me?.flat==="B-204" && S.subs.length===1');
-  await until('!!' + q('[data-a="againcart"]') + ' && !!' + q('.subpromo .rowbtn[data-t="deliveries"]'));
-  assert.match(await evaluate(q('.subpromo .rowbtn') + '.innerText'), /^Your weekly plan · Next: [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/);
+  await until('!!' + q('[data-a="againcart"]') + ' && !!' + q('.cal-card [data-a="tab"][data-t="deliveries"]'));
+  assert.equal(await evaluate('!!' + q('.subpromo')), false, 'no plan bar and no Every Week card with a plan');
   await shot('02-home-signed-in-order-again');
   await tap('[data-a="againcart"]'); await until('S.cart[1]===2 && !document.querySelector("dialog")'); // empty cart: filled in one tap
   // cart not empty: ask first, replace or add

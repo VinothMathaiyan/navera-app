@@ -137,15 +137,19 @@ try {
   // 3. Calendar: a Saturday plan (one week skipped) and a one-time ghee order
   const IST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   const add = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  await tabTo('shop'); // no plan yet: Home offers one
+  assert.equal(await evaluate('!!' + q('.subpromo [data-a="startweekly"]')), true, 'without a plan: the Every Week card');
   const slots = await api('/slots?community_id=1');
   const sat = slots.find(s => new Date(s.date).getUTCDay() === 6).date;
   const plan = await api('/subs', { date: sat, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'cod' });
   const skipped = add(sat, 7);
   await api(`/subs/${plan.id}/skip`, { date: skipped });
   const sun = slots.find(s => new Date(s.date).getUTCDay() === 0 && s.date > sat).date;
-  const once = await api('/orders', { date: sun, items: [{ variant_id: 3, qty: 1 }], pay: 'cod' });
+  // a long one-time order: four packs, so the day line has to shorten the item names
+  const once = await api('/orders', { date: sun, items: [{ variant_id: 3, qty: 1 }, { variant_id: 4, qty: 2 }, { variant_id: 2, qty: 1 }, { variant_id: 1, qty: 3 }], pay: 'cod' });
   await tabTo('shop'); await evaluate('refresh().then(render)'); await until('!!' + q('.cal-card'));
   assert.equal(await evaluate('!!' + q('.strip')), false, 'the next-delivery strip is replaced');
+  assert.equal(await evaluate('!!' + q('.subpromo') + ' || /Your weekly plan ·/.test(document.body.innerText)'), false, 'with a plan: no plan bar and no Every Week card');
   const today = IST(), mon = add(today, -((new Date(today).getUTCDay() + 6) % 7));
   const strip = () => evaluate(`[...document.querySelectorAll('.cal-strip button')].map(b=>[b.dataset.d,b.querySelector('i').className,b.classList.contains('today'),b.getAttribute('aria-pressed')==='true'])`);
   let cells = await strip();
@@ -153,7 +157,7 @@ try {
   assert.deepEqual(cells.filter(c => c[2]).map(c => c[0]), [today], 'today highlighted');
   // the selected day defaults to the next delivery: the first Saturday of the plan
   assert.deepEqual(cells.filter(c => c[3]).map(c => c[0]), [sat]);
-  const line = () => text('.cal-day p');
+  const line = () => evaluate(`${q('.cal-day p')}.textContent.replace(/\\s+/g,' ').trim()`);
   const satLabel = await evaluate(`DS(${JSON.stringify(sat)})`);
   assert.equal(await line(), `${satLabel} · 1 × Fresh Paneer 200 g · ₹${await evaluate('S.subs[0].per_delivery')} · Upcoming`);
   assert.equal(await evaluate(`[...document.querySelectorAll('.cal-legend span')].map(s=>s.textContent).join('|')`), 'Delivered|Upcoming|Skipped/Paused');
@@ -165,7 +169,13 @@ try {
   await findWeek(sun);
   await tap(`[data-a="calday"][data-d="${sun}"]`);
   assert.equal((await strip()).find(c => c[0] === sun)[1], 'upcoming');
-  assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(sun)})`)} · ${await evaluate(`S.orders.find(o=>o.id===${once.id}).items`)} · ₹${await evaluate(`S.orders.find(o=>o.id===${once.id}).total`)} · Upcoming`);
+  assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(sun)})`)} · ${await evaluate(`S.orders.find(o=>o.id===${once.id}).items`)} · ${await evaluate(`inr(S.orders.find(o=>o.id===${once.id}).total)`)} · Upcoming`);
+  // one line: the item names end in an ellipsis; the date, total and status stay in view
+  const fit = await evaluate(`(()=>{const p=${q('.cal-day p')},ci=p.querySelector('.ci'),card=${q('.cal-card')}.getBoundingClientRect(),last=p.lastElementChild.getBoundingClientRect();
+    return {lines:Math.round(p.getBoundingClientRect().height/parseFloat(getComputedStyle(p).lineHeight||20)),cut:ci.scrollWidth>ci.clientWidth,ellipsis:getComputedStyle(ci).textOverflow,inside:last.right<=card.right,status:p.lastElementChild.textContent.trim(),title:p.title}})()`);
+  assert.equal(fit.cut, true, 'long item names are shortened'); assert.equal(fit.ellipsis, 'ellipsis'); assert.equal(fit.inside, true);
+  assert.equal(await evaluate(q('.cal-day p') + '.getBoundingClientRect().height < 30'), true, 'one line');
+  assert.match(fit.status, /^· ₹[\d,]+ · Upcoming$/); assert.ok(fit.title.endsWith('· Upcoming'), 'the full line is in the title');
   await shot('04-calendar-one-time-order', '.cal-card');
   await findWeek(skipped);
   await tap(`[data-a="calday"][data-d="${skipped}"]`);
@@ -198,7 +208,35 @@ try {
   assert.ok(marks[skipped] === 'off' && marks[sun] === 'upcoming' && marks[sat] === 'upcoming');
   console.log('Calendar: plan, skipped week, one-time order, no-delivery day, arrows limited to 4 weeks; agrees with Deliveries');
 
-  // 4. No sideways scroll on Home with the calendar or on the Wallet tab
+  // 4. The badge follows a delivery debit and a refund made away from this screen: on Home, and on the Wallet tab
+  await tabTo('shop');
+  const mon2 = slots.find(x => new Date(x.date).getUTCDay() === 1).date;
+  const wo = await api('/orders', { date: mon2, items: [{ variant_id: 1, qty: 1 }], pay: 'wallet' }); // reserved, not taken
+  await api('/admin/orders/' + wo.id, { delivered: true }, 'POST', true); // the owner marks it delivered: the wallet is debited
+  const total = (await api('/orders')).find(o => o.id === wo.id).total;
+  assert.equal(await badge(), '₹500', 'not yet seen by the app');
+  await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`); // the app comes back to the front
+  await until(`document.querySelector('nav.bottom-nav [data-t="wallet"] .tab-badge')?.textContent===${JSON.stringify('₹' + (500 - total))}`);
+  assert.equal(await evaluate(`calDays()[${JSON.stringify(mon2)}].status`), 'delivered', 'the calendar marks it delivered');
+  await evaluate(`S.cal={sel:${JSON.stringify(mon2)},week:null};render()`);
+  assert.equal(await evaluate(`document.querySelector('.cal-strip [data-d="${mon2}"] i').className`), 'delivered');
+  assert.match(await evaluate(`${q('.cal-day p')}.textContent`), /· Delivered$/);
+  await shot('07-home-badge-after-delivery-debit');
+  await tabTo('wallet'); await until('!S.wallet.loading && !!' + q('#wallet-balance'));
+  const paidOnline = await api('/orders/pay/verify', { date: mon2, items: [{ variant_id: 3, qty: 1 }], pay: 'cod', test_mode: true, client_ref: 'qa-wtab-refund' });
+  await api(`/orders/${paidOnline.id}/cancel`, {}); // cancelled on another phone: refunded to the wallet
+  const after = 500 - total + paidOnline.total;
+  await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+  await until(`document.querySelector('nav.bottom-nav [data-t="wallet"] .tab-badge')?.textContent===${JSON.stringify('₹' + after.toLocaleString('en-IN'))} && document.getElementById('wallet-balance')?.textContent===${JSON.stringify('₹' + after.toLocaleString('en-IN'))}`);
+  assert.ok((await text()).includes('Refund'), 'the refund is in Recent transactions');
+  await shot('08-wallet-tab-after-refund');
+  // the 30-second check does the same without the app leaving the front
+  await api('/admin/wallet', { phone, amount: 25 }, 'POST', true);
+  await evaluate('syncBalance()');
+  await until(`document.querySelector('nav.bottom-nav [data-t="wallet"] .tab-badge')?.textContent===${JSON.stringify('₹' + (after + 25).toLocaleString('en-IN'))}`);
+  console.log('Badge follows a delivery debit (Home) and a refund (Wallet tab) without a tab switch');
+
+  // 5. No sideways scroll on Home with the calendar or on the Wallet tab
   await tabTo('shop');
   await noSideways('Home with calendar');
   await tabTo('wallet'); await noSideways('Wallet tab');

@@ -258,7 +258,9 @@ body:has(.order-dialog){overflow:hidden}
 .cal-legend span{display:inline-flex;align-items:center;gap:5px}
 .cal-legend i{width:8px;height:8px;border-radius:50%}
 .cal-day{border-top:1px solid var(--nv-border);margin:10px 8px 0;padding-top:10px}
-.cal-day p{margin:0;font-size:14.5px;overflow-wrap:anywhere}
+.cal-day p{margin:0;font-size:14.5px;display:flex;gap:4px;white-space:nowrap;min-width:0}
+.cal-day p .ci{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cal-day p .ct{flex:none}
 .cal-day .linkbtn{min-height:44px;padding:0;margin-top:2px}
 .strip .big{font-family:'Lora',Georgia,serif;font-size:22px;font-weight:700;display:block;margin:2px 0}
 .rowcard{display:flex;gap:12px;align-items:center;justify-content:space-between}
@@ -776,11 +778,11 @@ function shopView() {
       <div style="min-width:0"><b>Order again</b><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(last.items)}</div>
         <div class="pill-note">Delivered ${last.delivered_at ? TS(last.delivered_at).replace(/,.*$/, '') : D(last.date)}</div></div>
       <button class="btn sm" data-a="againcart" data-o="${last.id}" aria-label="Add order #${last.id} to cart again">Add to cart</button></div></section>` : '';
-  const plan = guest ? '' : homePlanCard();
-  const sub = !plan ? `<section class="card subpromo"><div class="pb rowcard">
+  // a customer with a plan sees it in the Delivery schedule; everyone else is offered one
+  const sub = guest || !S.subs.length ? `<section class="card subpromo"><div class="pb rowcard">
       <div><b>${PLAN_NAME}</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause anytime.</div></div>
       <button class="btn sm" data-a="startweekly">Start</button></div></section>` : '';
-  return loc + walletNotice() + strip + plan + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2 id="products" tabindex="-1">Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
+  return loc + walletNotice() + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2 id="products" tabindex="-1">Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
     + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
 }
 
@@ -826,12 +828,14 @@ function calendarCard() {
     return `<button type="button" data-a="calday" data-d="${d}" class="${d === today ? 'today' : ''}${d === c.sel ? ' sel' : ''}" aria-pressed="${d === c.sel}"
       aria-label="${DL(d)}${d === today ? ', today' : ''}${x ? ', ' + mark[x.status] : ''}"><small>${DAY_LONG[n.getUTCDay()].slice(0, 3)}</small><b>${n.getUTCDate()}</b><i class="${x?.status || ''}"></i></button>`; }).join('');
   const sel = by[c.sel], label = DS(c.sel);
-  let line = `<b>${label}</b> · No delivery`;
+  let line = `<b class="ct">${label} ·</b> <span>No delivery</span>`, full = '';
   if (sel) {
     const items = [...sel.orders.map(o => o.items), ...sel.plan.map(e => lineText(e.s.items)), ...sel.off.map(e => lineText(e.s.items))].filter(Boolean).join(', ');
     const total = sel.orders.reduce((t, o) => t + o.total, 0) + sel.plan.reduce((t, e) => t + e.s.per_delivery, 0);
     const st = sel.status === 'off' ? (sel.off.every(e => e.u.skipped) ? 'Skipped' : 'Paused') : mark[sel.status];
-    line = `<b>${label}</b> · ${esc(items)}${total ? ` · ${inr(total)}` : ''} · ${st}`;
+    // one line: only the item names shorten, so the date, total and status always show
+    line = `<b class="ct">${label} ·</b> <span class="ci">${esc(items)}</span> <span class="ct">${total ? `· ${inr(total)} ` : ''}· ${st}</span>`;
+    full = `${label} · ${items}${total ? ` · ${inr(total)}` : ''} · ${st}`; // the whole line for screen readers and a long press
   }
   const end = isoAdd(start, 6), range = `${new Date(start).getUTCDate()}${start.slice(5, 7) !== end.slice(5, 7) ? ' ' + D(start).split(' ').pop() : ''} – ${new Date(end).getUTCDate()} ${D(end).split(' ').pop()}`;
   return `<section class="card cal-card" aria-labelledby="cal-title"><div class="cal-head"><h2 id="cal-title">Delivery schedule</h2>
@@ -840,14 +844,7 @@ function calendarCard() {
       <button type="button" data-a="calweek" data-d="1" aria-label="Next week" ${week >= CAL_AHEAD ? 'disabled' : ''}>${ICO['chevron-right'](20)}</button></div></div>
     <div class="cal-strip" data-week="${start}">${cells}</div>
     <div class="cal-legend"><span><i style="background:#2E8B57"></i>Delivered</span><span><i style="background:#2F6FD6"></i>Upcoming</span><span><i style="background:#D99A1E"></i>Skipped/Paused</span></div>
-    <div class="cal-day"><p>${line}</p><button type="button" class="linkbtn" data-a="tab" data-t="deliveries">View in Deliveries ›</button></div></section>`;
-}
-function homePlanCard() {
-  if (!S.subs.length) return '';
-  const next = upcomingDays().find(d => d.plan.length || d.orders.some(o => o.sub_id));
-  const paused = S.subs.every(s => s.paused);
-  return `<section class="card subpromo"><button type="button" class="rowbtn" data-a="tab" data-t="deliveries">
-    <span><b>Your weekly plan · ${next ? `Next: ${DS(next.date)}` : paused ? 'Paused' : 'No delivery scheduled'}</b></span>${ICO['chevron-right'](20)}</button></section>`;
+    <div class="cal-day"><p${full ? ` title="${esc(full)}"` : ''}>${line}</p><button type="button" class="linkbtn" data-a="tab" data-t="deliveries">View in Deliveries ›</button></div></section>`;
 }
 
 window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
@@ -2163,7 +2160,23 @@ document.addEventListener('click', e => {
   e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
 });
 const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.invoice && !S.confirmOrder && !S.dayReq && !S.wallet;
-setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); }, 30000);
+setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); else syncBalance(); }, 30000);
+// The Wallet badge follows the balance on every tab: a delivery debit or a refund made on the server shows within 30 s,
+// and at once when the app comes back to the front. Nothing is redrawn while a screen or sheet is open or the amount is being typed.
+const balanceQuiet = () => S.token && S.me && !S.loading && !NAV.busy && !topScreen() && !document.querySelector('dialog[open]') && !document.hidden
+  && document.activeElement?.id !== 'wallet-amount' && !(S.wallet && (S.wallet.flow || S.wallet.inline || S.wallet.loading));
+async function syncBalance() {
+  if (!balanceQuiet()) return;
+  try {
+    const me = await api('/me');
+    if (!balanceQuiet() || (me.balance === S.me.balance && me.available === S.me.available && me.reserved === S.me.reserved)) return;
+    await refresh(); // orders and plans too, so the delivered or refunded order shows with its new balance
+    if (!balanceQuiet()) return;
+    if (S.wallet && !S.wallet.topup) await fetchWalletPage(S.wallet).catch(() => {}); // the open Wallet page's balance and history, amount kept
+    if (balanceQuiet()) render();
+  } catch { /* offline: try again next time */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncBalance(); });
 addEventListener('offline', () => { S.offline = true; showOfflineBar(); });
 addEventListener('online', () => { // back online: drop the message; a screen that had nothing to show loads again
   if (!S.offline) return;
