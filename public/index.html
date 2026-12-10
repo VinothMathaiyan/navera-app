@@ -258,9 +258,10 @@ body:has(.order-dialog){overflow:hidden}
 .cal-legend span{display:inline-flex;align-items:center;gap:5px}
 .cal-legend i{width:8px;height:8px;border-radius:50%}
 .cal-day{border-top:1px solid var(--nv-border);margin:10px 8px 0;padding-top:10px}
-.cal-day p{margin:0;font-size:14.5px;display:flex;gap:4px;white-space:nowrap;min-width:0}
-.cal-day p .ci{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.cal-day p .ct{flex:none}
+.cal-day p{margin:0;font-size:14.5px}
+.cal-day .cl2{display:flex;gap:6px;white-space:nowrap;min-width:0;margin-top:2px;color:var(--nv-text-muted)}
+.cal-day .cl2 .ci{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cal-day .cl2 .ct{flex:none}
 .cal-day .linkbtn{min-height:44px;padding:0;margin-top:2px}
 .strip .big{font-family:'Lora',Georgia,serif;font-size:22px;font-weight:700;display:block;margin:2px 0}
 .rowcard{display:flex;gap:12px;align-items:center;justify-content:space-between}
@@ -828,13 +829,14 @@ function calendarCard() {
     return `<button type="button" data-a="calday" data-d="${d}" class="${d === today ? 'today' : ''}${d === c.sel ? ' sel' : ''}" aria-pressed="${d === c.sel}"
       aria-label="${DL(d)}${d === today ? ', today' : ''}${x ? ', ' + mark[x.status] : ''}"><small>${DAY_LONG[n.getUTCDay()].slice(0, 3)}</small><b>${n.getUTCDate()}</b><i class="${x?.status || ''}"></i></button>`; }).join('');
   const sel = by[c.sel], label = DS(c.sel);
-  let line = `<b class="ct">${label} ·</b> <span>No delivery</span>`, full = '';
+  let line = `<p class="cl1"><b>${label}</b> · No delivery</p>`, full = '';
   if (sel) {
     const items = [...sel.orders.map(o => o.items), ...sel.plan.map(e => lineText(e.s.items)), ...sel.off.map(e => lineText(e.s.items))].filter(Boolean).join(', ');
     const total = sel.orders.reduce((t, o) => t + o.total, 0) + sel.plan.reduce((t, e) => t + e.s.per_delivery, 0);
     const st = sel.status === 'off' ? (sel.off.every(e => e.u.skipped) ? 'Skipped' : 'Paused') : mark[sel.status];
     // one line: only the item names shorten, so the date, total and status always show
-    line = `<b class="ct">${label} ·</b> <span class="ci">${esc(items)}</span> <span class="ct">${total ? `· ${inr(total)} ` : ''}· ${st}</span>`;
+    // two lines: the date and status, then the items and total; only the items shorten, and only when they don't fit
+    line = `<p class="cl1"><b>${label}</b> · ${st}</p><p class="cl2"><span class="ci">${esc(items)}</span>${total ? ` <span class="ct">· ${inr(total)}</span>` : ''}</p>`;
     full = `${label} · ${items}${total ? ` · ${inr(total)}` : ''} · ${st}`; // the whole line for screen readers and a long press
   }
   const end = isoAdd(start, 6), range = `${new Date(start).getUTCDate()}${start.slice(5, 7) !== end.slice(5, 7) ? ' ' + D(start).split(' ').pop() : ''} – ${new Date(end).getUTCDate()} ${D(end).split(' ').pop()}`;
@@ -844,7 +846,7 @@ function calendarCard() {
       <button type="button" data-a="calweek" data-d="1" aria-label="Next week" ${week >= CAL_AHEAD ? 'disabled' : ''}>${ICO['chevron-right'](20)}</button></div></div>
     <div class="cal-strip" data-week="${start}">${cells}</div>
     <div class="cal-legend"><span><i style="background:#2E8B57"></i>Delivered</span><span><i style="background:#2F6FD6"></i>Upcoming</span><span><i style="background:#D99A1E"></i>Skipped/Paused</span></div>
-    <div class="cal-day"><p${full ? ` title="${esc(full)}"` : ''}>${line}</p><button type="button" class="linkbtn" data-a="tab" data-t="deliveries">View in Deliveries ›</button></div></section>`;
+    <div class="cal-day"${full ? ` title="${esc(full)}"` : ''}>${line}<button type="button" class="linkbtn" data-a="tab" data-t="deliveries">View in Deliveries ›</button></div></section>`;
 }
 
 window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };

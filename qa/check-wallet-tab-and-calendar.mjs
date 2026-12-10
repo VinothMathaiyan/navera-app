@@ -141,7 +141,7 @@ try {
   assert.equal(await evaluate('!!' + q('.subpromo [data-a="startweekly"]')), true, 'without a plan: the Every Week card');
   const slots = await api('/slots?community_id=1');
   const sat = slots.find(s => new Date(s.date).getUTCDay() === 6).date;
-  const plan = await api('/subs', { date: sat, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'cod' });
+  const plan = await api('/subs', { date: sat, items: [{ variant_id: 1, qty: 2 }], every: 1, pay: 'cod' }); // "2 × Fresh Paneer 200 g"
   const skipped = add(sat, 7);
   await api(`/subs/${plan.id}/skip`, { date: skipped });
   const sun = slots.find(s => new Date(s.date).getUTCDay() === 0 && s.date > sat).date;
@@ -157,9 +157,14 @@ try {
   assert.deepEqual(cells.filter(c => c[2]).map(c => c[0]), [today], 'today highlighted');
   // the selected day defaults to the next delivery: the first Saturday of the plan
   assert.deepEqual(cells.filter(c => c[3]).map(c => c[0]), [sat]);
-  const line = () => evaluate(`${q('.cal-day p')}.textContent.replace(/\\s+/g,' ').trim()`);
+  // the day under the strip, as "line 1 / line 2"
+  const line = () => evaluate(`[...document.querySelectorAll('.cal-day p')].map(p=>p.textContent.replace(/\\s+/g,' ').trim()).join(' / ')`);
+  const itemsFit = () => evaluate(`(()=>{const ci=${q('.cal-day .ci')},l2=${q('.cal-day .cl2')},card=${q('.cal-card')}.getBoundingClientRect();
+    return {cut:ci.scrollWidth>ci.clientWidth,ellipsis:getComputedStyle(ci).textOverflow,oneLine:l2.getBoundingClientRect().height<30,inside:l2.lastElementChild.getBoundingClientRect().right<=card.right}})()`);
   const satLabel = await evaluate(`DS(${JSON.stringify(sat)})`);
-  assert.equal(await line(), `${satLabel} · 1 × Fresh Paneer 200 g · ₹${await evaluate('S.subs[0].per_delivery')} · Upcoming`);
+  assert.equal(await line(), `${satLabel} · Upcoming / 2 × Fresh Paneer 200 g · ₹${await evaluate('S.subs[0].per_delivery')}`);
+  // a single item shows in full; the line is not cut
+  assert.deepEqual(await itemsFit(), { cut: false, ellipsis: 'ellipsis', oneLine: true, inside: true }, 'a single item shows in full at 360 px');
   assert.equal(await evaluate(`[...document.querySelectorAll('.cal-legend span')].map(s=>s.textContent).join('|')`), 'Delivered|Upcoming|Skipped/Paused');
   assert.equal(await evaluate('!!document.querySelector(".cal-card [data-a=pause],.cal-card [data-a=manage]") || /vacation/i.test(' + q('.cal-card') + '.textContent)'), false, 'no pause or vacation on Home');
   await tapTargets('.cal-card button');
@@ -169,18 +174,17 @@ try {
   await findWeek(sun);
   await tap(`[data-a="calday"][data-d="${sun}"]`);
   assert.equal((await strip()).find(c => c[0] === sun)[1], 'upcoming');
-  assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(sun)})`)} · ${await evaluate(`S.orders.find(o=>o.id===${once.id}).items`)} · ${await evaluate(`inr(S.orders.find(o=>o.id===${once.id}).total)`)} · Upcoming`);
-  // one line: the item names end in an ellipsis; the date, total and status stay in view
-  const fit = await evaluate(`(()=>{const p=${q('.cal-day p')},ci=p.querySelector('.ci'),card=${q('.cal-card')}.getBoundingClientRect(),last=p.lastElementChild.getBoundingClientRect();
-    return {lines:Math.round(p.getBoundingClientRect().height/parseFloat(getComputedStyle(p).lineHeight||20)),cut:ci.scrollWidth>ci.clientWidth,ellipsis:getComputedStyle(ci).textOverflow,inside:last.right<=card.right,status:p.lastElementChild.textContent.trim(),title:p.title}})()`);
-  assert.equal(fit.cut, true, 'long item names are shortened'); assert.equal(fit.ellipsis, 'ellipsis'); assert.equal(fit.inside, true);
-  assert.equal(await evaluate(q('.cal-day p') + '.getBoundingClientRect().height < 30'), true, 'one line');
-  assert.match(fit.status, /^· ₹[\d,]+ · Upcoming$/); assert.ok(fit.title.endsWith('· Upcoming'), 'the full line is in the title');
+  const sunTotal = await evaluate(`inr(S.orders.find(o=>o.id===${once.id}).total)`);
+  assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(sun)})`)} · Upcoming / ${await evaluate(`S.orders.find(o=>o.id===${once.id}).items`)} · ${sunTotal}`);
+  // four packs don't fit: only the items end in "…"; the total stays in view, on one line
+  assert.deepEqual(await itemsFit(), { cut: true, ellipsis: 'ellipsis', oneLine: true, inside: true });
+  assert.equal(await evaluate(q('.cal-day .cl2 .ct') + '.textContent'), '· ' + sunTotal);
+  assert.ok((await evaluate(q('.cal-day') + '.title')).endsWith('· Upcoming'), 'the full line is in the title');
   await shot('04-calendar-one-time-order', '.cal-card');
   await findWeek(skipped);
   await tap(`[data-a="calday"][data-d="${skipped}"]`);
   assert.equal((await strip()).find(c => c[0] === skipped)[1], 'off');
-  assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(skipped)})`)} · 1 × Fresh Paneer 200 g · Skipped`);
+  assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(skipped)})`)} · Skipped / 2 × Fresh Paneer 200 g`);
   await shot('05-calendar-skipped-week', '.cal-card');
   // a day without a delivery
   const empty = (await strip()).find(c => !c[1])[0];
@@ -220,7 +224,7 @@ try {
   assert.equal(await evaluate(`calDays()[${JSON.stringify(mon2)}].status`), 'delivered', 'the calendar marks it delivered');
   await evaluate(`S.cal={sel:${JSON.stringify(mon2)},week:null};render()`);
   assert.equal(await evaluate(`document.querySelector('.cal-strip [data-d="${mon2}"] i').className`), 'delivered');
-  assert.match(await evaluate(`${q('.cal-day p')}.textContent`), /· Delivered$/);
+  assert.match(await line(), /· Delivered \/ 1 × Fresh Paneer 200 g · ₹165$/);
   await shot('07-home-badge-after-delivery-debit');
   await tabTo('wallet'); await until('!S.wallet.loading && !!' + q('#wallet-balance'));
   const paidOnline = await api('/orders/pay/verify', { date: mon2, items: [{ variant_id: 3, qty: 1 }], pay: 'cod', test_mode: true, client_ref: 'qa-wtab-refund' });
@@ -236,7 +240,31 @@ try {
   await until(`document.querySelector('nav.bottom-nav [data-t="wallet"] .tab-badge')?.textContent===${JSON.stringify('₹' + (after + 25).toLocaleString('en-IN'))}`);
   console.log('Badge follows a delivery debit (Home) and a refund (Wallet tab) without a tab switch');
 
-  // 5. No sideways scroll on Home with the calendar or on the Wallet tab
+  // 5. A plan paused across a whole week: every plan day in that week is amber and reads Paused; the week after is blue again
+  await tabTo('shop');
+  const pausedSat = add(sat, 14), backSat = add(sat, 21);
+  const pausedWeek = add(pausedSat, -5); // its Monday
+  const days = Math.round((Date.parse(add(pausedSat, 2)) - Date.parse(IST())) / 864e5); // through that week's Sunday
+  await api(`/subs/${plan.id}`, { action: 'pause', days }, 'PATCH');
+  await evaluate('S.cal=null; refresh().then(render)'); await until('S.subs[0]?.paused===true && !!' + q('.cal-card'));
+  await findWeek(pausedSat);
+  cells = await strip();
+  assert.equal(cells[0][0], pausedWeek);
+  const planDays = cells.filter(c => new Date(c[0]).getUTCDay() === 6).map(c => [c[0], c[1]]);
+  assert.deepEqual(planDays, [[pausedSat, 'off']], 'the paused Saturday is amber');
+  assert.deepEqual(cells.filter(c => c[1] === 'upcoming'), [], 'nothing upcoming in the paused week');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.cal-strip [data-d="${pausedSat}"] i')).backgroundColor`), 'rgb(217, 154, 30)', 'amber');
+  await tap(`[data-a="calday"][data-d="${pausedSat}"]`);
+  assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(pausedSat)})`)} · Paused / 2 × Fresh Paneer 200 g`);
+  await shot('09-calendar-paused-week', '.cal-card');
+  // this week's Saturday is paused too, and the plan is back the week after
+  assert.equal(await evaluate(`calDays()[${JSON.stringify(sat)}].status`), 'off');
+  await tap('[data-a="calweek"][data-d="1"]');
+  assert.equal((await strip()).find(c => c[0] === backSat)?.[1], 'upcoming', 'back on the week after');
+  await api(`/subs/${plan.id}`, { action: 'resume' }, 'PATCH');
+  console.log('Calendar: a plan paused across a whole week is amber and reads Paused; the next week is blue');
+
+  // 6. No sideways scroll on Home with the calendar or on the Wallet tab
   await tabTo('shop');
   await noSideways('Home with calendar');
   await tabTo('wallet'); await noSideways('Wallet tab');
