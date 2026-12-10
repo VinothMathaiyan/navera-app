@@ -90,8 +90,10 @@ try {
   await evaluate('document.fonts.ready.then(()=>1)'); await sleep(300);
 
   // 1. Home, signed out: header WhatsApp button and the hero.
-  assert.equal(await evaluate(q('.strip small') + '.textContent'), 'Prepared after your order');
-  assert.equal(await evaluate(q('.strip .big') + '.textContent'), 'Fresh paneer, prepared after your order');
+  assert.ok(!(await evaluate('!!' + q('.strip small'))), 'no eyebrow line');
+  assert.equal(await evaluate(q('.strip .big') + '.textContent'), 'Fresh paneer and ghee at your door');
+  assert.equal(await evaluate(q('header .logo small') + '.textContent'), 'Prepared after your order');
+  assert.equal(await evaluate('(document.getElementById("app").innerText.match(/Prepared after your order/gi) || []).length'), 1, 'only in the tagline');
   assert.match(await evaluate(q('.strip') + '.textContent'), /Browse freely/);
   const wa = await evaluate(`(()=>{const w=${q('header .wabtn')},c=${q('header .cartbtn')},s=getComputedStyle(w),a=w.getBoundingClientRect(),b=c.getBoundingClientRect();
     return {bg:s.backgroundColor,border:s.borderTopColor,bw:parseFloat(s.borderTopWidth),w:a.width,h:a.height,cw:b.width,ch:b.height,

@@ -621,7 +621,7 @@ function productCard(p) {
 function shopView() {
   const me = ME(), next = S.slots[0], pct = S.cat.sub_discount_pct, guest = !S.me;
   const strip = guest
-    ? `<div class="strip"><small>Prepared after your order</small><span class="big">Fresh paneer, prepared after your order</span><div style="font-size:13.5px;opacity:.9">Browse freely. Sign in only when you check out.</div></div>`
+    ? `<div class="strip"><span class="big">Fresh paneer and ghee at your door</span><div style="font-size:13.5px;opacity:.9">Browse freely. Sign in only when you check out.</div></div>`
     : !me.community_id
     ? `<div class="strip"><b>Where should we deliver?</b><div style="margin-top:4px;font-size:14px;opacity:.9">Add your address to see delivery days.</div><button class="btn sm" style="background:#fff;color:var(--nv-green-700);margin-top:12px" data-a="goto" data-t="account" data-s="profile">Add address</button></div>`
     : next ? `<div class="strip"><small>Your next delivery</small><span class="big">${DL(next.date)}</span><div style="font-size:13.5px;opacity:.9">Order by ${TL(next.cutoff)}</div></div>`
