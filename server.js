@@ -69,11 +69,16 @@ const q = (sql, ...a) => db.prepare(sql).all(...a);
 const one = (sql, ...a) => db.prepare(sql).get(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
 let txDepth = 0; // a transaction inside a transaction joins the outer one
+// The counter is set and cleared in exactly one place each, so a failed COMMIT can never leave it below 0 (which would
+// make every later save skip BEGIN/COMMIT). A failed COMMIT leaves the transaction open, so it is rolled back here too.
 const tx = fn => {
-  if (txDepth) return fn();
-  db.exec('BEGIN IMMEDIATE'); txDepth++;
-  try { const r = fn(); txDepth--; db.exec('COMMIT'); return r; } catch (e) { txDepth--; db.exec('ROLLBACK'); throw e; }
+  if (txDepth > 0) return fn();
+  db.exec('BEGIN IMMEDIATE'); txDepth = 1;
+  try { const r = fn(); db.exec('COMMIT'); return r; }
+  catch (e) { try { db.exec('ROLLBACK'); } catch { /* no transaction left to roll back */ } throw e; }
+  finally { txDepth = 0; }
 };
+export const testHooks = { db, tx }; // test.js forces a failed COMMIT through these
 const hmac = (secret, s) => crypto.createHmac('sha256', secret).update(s).digest('hex');
 const safeEq = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 
@@ -114,7 +119,7 @@ const fmt = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day
 const cutoffTs = d => Date.parse(addDays(d, -1)) - IST + setting('cutoff_hour') * 3600e3;
 const isOpen = d => clock.now() < cutoffTs(d);
 
-const walletStore = setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode: walletTestMode });
+const walletStore = setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode: walletTestMode, onCredit: uid => reclaimShort(uid) });
 const { balance } = walletStore;
 const adjustment = (uid, amount, note, orderId) => walletStore.append(uid, 'adjustment', amount, note, orderId);
 
@@ -213,6 +218,15 @@ function materialise(date) {
         msg(u.phone, `Hi ${u.name}, your Navera Fresh wallet balance is ₹${balance(u.id)}. Please add money so your next repeat order is paid automatically.`);
     } catch (e) { console.error('repeat order failed for plan', s.id, e.message); } // e.g. product switched off
   }
+}
+
+// A weekly delivery the wallet could not pay went to pay on delivery (wallet_short). Once the wallet covers it again and
+// it is not yet being prepared, it goes back to the wallet, oldest first, and the "wallet was short" notice disappears.
+function reclaimShort(uid) {
+  tx(() => {
+    for (const o of q("select id,total from orders where user_id=? and wallet_short=1 and paid=0 and status='placed' order by date, id", uid))
+      if (walletStore.funds(uid).available >= o.total) run("update orders set pay_method='wallet', wallet_short=0 where id=?", o.id);
+  });
 }
 
 // ---------- the batch calculator ----------
@@ -398,7 +412,8 @@ R('POST', '/api/orders', 'user', c => {
   msg(c.u.phone, `Hi ${c.u.name}, order #${id} is confirmed for ${fmt(date)}: ${itemsText(id)}. Total ₹${o.total} (${o.pay_method === 'wallet' ? 'reserved in wallet' : 'pay on delivery'}). Thank you, Navera Fresh!`);
   return { id, total: o.total };
 });
-R('GET', '/api/orders', 'user', c => q('select * from orders where user_id=? order by date desc, id desc limit 30', c.u.id)
+R('GET', '/api/orders', 'user', c => { reclaimShort(c.u.id); return ordersOut(c); });
+const ordersOut = c => q('select * from orders where user_id=? order by date desc, id desc limit 30', c.u.id)
   .map(o => ({ ...o, wallet_refunded: o.status === 'cancelled' && (o.pay_method === 'wallet' || o.pay_method === 'upi') && !!(
       one("select 1 from wallet_ledger where order_id=? and entry_type='adjustment'", o.id) ||
       one('select 1 from wallet_tx where user_id=? and note=?', c.u.id, `Refund order #${o.id}`)),
@@ -406,7 +421,7 @@ R('GET', '/api/orders', 'user', c => q('select * from orders where user_id=? ord
     detail: q(`select oi.qty, oi.price, v.label, p.name, p.kind from order_items oi join variants v on v.id=oi.variant_id
       join products p on p.id=v.product_id where oi.order_id=?`, o.id),
     cutoff: new Date(cutoffTs(o.date)).toISOString(),
-    reviewed: !!one('select 1 from reviews where order_id=?', o.id), can_cancel: o.status === 'placed' && !o.sub_id && isOpen(o.date) })));
+    reviewed: !!one('select 1 from reviews where order_id=?', o.id), can_cancel: o.status === 'placed' && !o.sub_id && isOpen(o.date) }));
 R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
   const o = one('select * from orders where id=? and user_id=?', c.m[1], c.u.id) || bad('Not found', 404);
   if (o.status !== 'placed' || o.sub_id || !isOpen(o.date)) bad('This order can no longer be cancelled. Message us on WhatsApp.', 409);
@@ -451,8 +466,26 @@ const subOut = s => {
   if (pausedNow && s.paused_until !== PAUSED_OPEN) for (let d = addDays(s.paused_until, 1), i = 0; !backOn && i < 60; d = addDays(d, 1), i++) if (isDue(s, d)) backOn = d;
   return { ...s, items, upcoming, full_price: full, saving: off, per_delivery: full - off,
     paused: pausedNow, paused_open: pausedNow && s.paused_until === PAUSED_OPEN, back_on: backOn,
-    next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null };
+    next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null,
+    // the first delivery items can still join: the same look-ahead the server uses when adding (checkout reads this)
+    next_open: nextPlanDate(s),
+    // the community no longer delivers on this plan's weekday: the app asks the customer to pick a new day
+    day_closed: dayClosed(s) };
 };
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const commDays = uid => (one('select c.days from users u join communities c on c.id=u.community_id where u.id=? and c.active=1', uid)?.days || '')
+  .split(',').filter(Boolean).map(Number);
+const dayClosed = s => !commDays(s.user_id).includes(dow(s.start_date));
+const dayClosedMsg = s => `${DAY_NAMES[dow(s.start_date)]} deliveries have stopped for your apartment. Pick a new day.`;
+const perDelivery = rows => subTotal(rows) - subDiscount(subTotal(rows));
+// A wallet plan must cover at least one delivery at its new amount (with any one-time items paid from the wallet).
+// Lowering a plan is never refused.
+function checkWalletRaise(u, s, rows, extraTotal = 0) {
+  if (s.pay_method !== 'wallet') return;
+  const now = subOut(s).per_delivery, next = perDelivery(rows) + extraTotal;
+  if (next > now && !walletCovers(u, next))
+    bad(`Your wallet does not cover one delivery at ₹${next}. Add money, or switch your plan to pay on delivery.`, 402);
+}
 // Weekly plans hold paneer only; ghee is ordered when needed. A plan that already holds ghee keeps it (it can be lowered, never raised).
 const kindOf = vid => one('select p.kind from variants v join products p on p.id=v.product_id where v.id=?', vid)?.kind;
 function weeklyRows(items, current = []) {
@@ -510,16 +543,26 @@ const patchSub = c => {
     run('update subs set paused_from=null, paused_until=? where id=?', addDays(today(), days), s.id);
   } else if (a === 'resume') run('update subs set paused_from=null, paused_until=null where id=?', s.id);
   else if (a === 'cancel') run("update subs set status='cancelled', paused_from=null, paused_until=null where id=?", s.id);
-  else if (a === 'items') { const rows = weeklyRows(c.b.items, planItems(s.id)); setSubItems(s.id, rows); }
+  else if (a === 'items') { const rows = weeklyRows(c.b.items, planItems(s.id)); checkWalletRaise(c.u, s, rows); setSubItems(s.id, rows); }
+  else if (a === 'day') { // the community stopped delivering on the plan's weekday: the customer picks a new one
+    ready(c.u);
+    const day = Number(c.b.day), date = slots(c.u.community_id, 12).find(x => dow(x.date) === day)?.date;
+    if (!date) bad('That day is not open for your apartment. Pick another.', 409);
+    run('update subs set start_date=? where id=?', date, s.id);
+  }
   else if (a === 'add') { // "Every week" checkout for a customer who already has a plan: the items join it
+    ready(c.u);
+    if (dayClosed(s)) bad(dayClosedMsg(s), 409);
     const date = nextPlanDate(s) || bad('Your plan has no delivery coming up. Resume it first.', 409);
     if (c.b.date && c.b.date !== date) bad('Your plan changed. Please check the date and try again.', 409);
     const add = weeklyRows(c.b.items || []), merged = planItems(s.id);
     for (const r of add) { const m = merged.find(i => i.variant_id === r.id); if (m) m.qty += r.qty; else merged.push({ variant_id: r.id, qty: r.qty }); }
     const extra = c.b.extra?.length ? c.b.extra : null;
     if (extra && !slots(c.u.community_id, 12).some(x => x.date === date)) bad('That delivery day is closed. Pick another.', 409);
+    const rows = weeklyRows(merged, planItems(s.id));
+    checkWalletRaise(c.u, s, rows, extra && c.b.pay === 'wallet' ? subTotal(priceItems(extra)) : 0);
     const orderId = tx(() => {
-      setSubItems(s.id, weeklyRows(merged, planItems(s.id)));
+      setSubItems(s.id, rows);
       return extra ? createOrder(c.u, date, extra, c.b.pay === 'wallet' ? 'wallet' : 'cod') : null;
     });
     if (orderId) msg(c.u.phone, `Hi ${c.u.name}, order #${orderId} is confirmed for ${fmt(date)}: ${itemsText(orderId)}. It comes with your weekly delivery. Thank you, Navera Fresh!`);
@@ -533,7 +576,7 @@ R('PATCH', '/api/subs/(\\d+)', 'user', patchSub);
 R('PUT', '/api/subs/(\\d+)', 'user', c => {
   if (c.b.action) return patchSub(c);
   const s = mySub(c);
-  if (c.b.items) setSubItems(s.id, weeklyRows(c.b.items, planItems(s.id)));
+  if (c.b.items) { const rows = weeklyRows(c.b.items, planItems(s.id)); checkWalletRaise(c.u, s, rows); setSubItems(s.id, rows); }
   if (c.b.every !== undefined) { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
   if (c.b.pay !== undefined) {
     if (c.b.pay === 'wallet' && s.pay_method !== 'wallet' && !walletCovers(c.u, subOut(s).per_delivery))

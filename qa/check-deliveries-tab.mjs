@@ -117,7 +117,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".dl-page .card").length'), 1);
   await shot('01-no-plan-no-orders', null);
   await evaluate("act.tab({t:'orders'})"); await until('S.tab==="deliveries"'); await evaluate("act.tab({t:'subs'})"); await until('S.tab==="deliveries"');
-  await evaluate("go('orders')"); assert.equal(await evaluate('S.tab'), 'deliveries');
+  await evaluate("nav.tab('orders')"); assert.equal(await evaluate('S.tab'), 'deliveries');
   console.log('Empty state and old tab links checked');
 
   // 13. Ghee only: Every week is not offered; a normal one-time order.
@@ -208,7 +208,7 @@ try {
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
   await tap('.plan-strip [data-a="manage"]'); await tap('dialog.manage [data-w="d2"]');
   await until('S.subs[0]?.paused===true && !document.querySelector("dialog")'); await settle();
-  assert.equal(await evaluate('[S.tab, S.sub, S.manage, !!history.state?.manage]').then(JSON.stringify), JSON.stringify(['deliveries', null, null, false]));
+  assert.equal(await evaluate('[S.tab, S.sub, S.manage, !!history.state?.L?.some(l=>l.k==="manage")]').then(JSON.stringify), JSON.stringify(['deliveries', null, null, false]));
   assert.match(await text('.plan-strip'), new RegExp(`^Paused · Back on ${days[2]} .*Resume Manage plan$`));
   await shot('06b-paused-strip', '.plan-strip');
   await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-strip [data-a="manage"]'));
@@ -286,9 +286,12 @@ try {
   assert.equal(await evaluate(q('#wallet-amount') + '.value'), '71');
   await shot('08c-add-money-prefilled', '.wallet-panel');
   await tap('#wallet-add'); await tap('[data-a="walletContinue"]'); await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
-  await tap('[data-result="Success"]'); await until('S.wallet.flow?.stage==="succeeded" && !S.wallet.flow.busy');
-  await tap('[data-a="walletClose"]'); await until('S.tab==="deliveries" && !S.sub && !!' + q('.dl-page')); await settle();
+  // paid: the payment sheet closes by itself, "₹71 added" shows with Done, and Done returns to Home, where Add was tapped
+  await tap('[data-result="Success"]'); await until('S.wallet?.added===71 && !document.querySelector("dialog") && !!' + q('[data-a="walletDone"]'));
+  await shot('08d-money-added', '.wallet-added');
+  await tap('[data-a="walletDone"]'); await until('S.tab==="shop" && !S.wallet && !!' + q('.pcard')); await settle();
   assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0, '₹471 covers 3 deliveries: no notice');
+  await deliveries(); assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0);
   // switch to pay on delivery from the notice (balance lowered again)
   await api('/admin/wallet', { phone: '9876521004', amount: -200 }, 'POST', true);
   await evaluate('refresh().then(render)'); await until('!!' + q('.dnotice [data-a="switchcod"]'));
@@ -299,7 +302,7 @@ try {
   await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
   assert.ok(await evaluate(q('dialog.manage [data-p="wallet"]') + '.disabled'), 'wallet off below one delivery');
   await back(); await until('!S.manage');
-  console.log('Wallet notice, Add ₹71 (prefilled), back to Deliveries, Switch to pay on delivery');
+  console.log('Wallet notice, Add ₹71 (prefilled), back to Home, Switch to pay on delivery');
 
   // 9. A weekly delivery the wallet could not pay: not charged, and the customer is told on that delivery.
   await signIn('9876521005', 'Esha');

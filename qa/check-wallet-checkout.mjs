@@ -60,7 +60,7 @@ try {
   const until=async expression=>{
     try {return await wait(()=>evaluate(expression),expression);}
     catch(e) {
-      const state=await evaluate('({title:document.title, text:document.body.innerText.slice(0,330), tab:S.tab, sub:S.sub, sheet:S.sheet, cart:S.cart, checkoutWallet:S.wallet?.checkout})');
+      const state=await evaluate('({title:document.title, text:document.body.innerText.slice(0,330), tab:S.tab, sub:S.sub, sheet:S.sheet, cart:S.cart, topup:S.wallet?.topup, nav:history.state})');
       throw Error(e.message+' '+JSON.stringify({state,errors}));
     }
   };
@@ -95,11 +95,18 @@ try {
   const chosen=method=>q('[data-p='+method+']')+'?.getAttribute("aria-pressed")==="true"';
   const openShortfall=async()=>{await tap(shortfall);await until('!!'+q('#wallet-amount'));};
   const available=()=>api('/wallet/summary');
+  // On the Wallet page the payment sheet stays open after paying; Done closes it. On Add money (opened from checkout or a
+  // notice) a successful payment closes the sheet by itself and shows "₹… added" with Done, which returns to where it was
+  // opened. A pending or failed payment leaves the sheet open: Close returns to Add money, and its Back returns from there.
   const topup=async(result,beforeClose)=>{
+    const addMoney=await evaluate('!!S.wallet?.topup');
     await tap('#wallet-add');await tap(a('walletContinue'));await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
-    await tap('[data-result="'+result+'"]');await until('S.wallet.flow && !S.wallet.flow.busy && S.wallet.flow.stage!=="provider"');
+    await tap('[data-result="'+result+'"]');
+    if (addMoney && result==='Success') { await until('!!S.wallet?.added && !document.querySelector("dialog") && !!'+q(a('walletDone')));if (beforeClose) await beforeClose();await tap(a('walletDone'));return; }
+    await until('S.wallet.flow && !S.wallet.flow.busy && S.wallet.flow.stage!=="provider"');
     if (beforeClose) await beforeClose();
     await close();
+    if (addMoney) { await until('!!S.wallet?.topup && !S.wallet.flow');await tap('.wallet-header '+a('back2')); }
   };
 
   await wallet();
@@ -123,7 +130,7 @@ try {
   assert.ok(await evaluate('!document.querySelector("[data-p=cod]").disabled && !document.querySelector("[data-p=upi]").disabled'));
   const cart=await evaluate('JSON.stringify(S.cart)'),date=await evaluate('S.co.date');
   await tap('[data-p=cod]');
-  await openShortfall();await tap('.wallet-header '+a('walletClose'));await until(chosen('cod'));
+  await openShortfall();await tap('.wallet-header '+a('back2'));await until(chosen('cod'));
   for (const outcome of ['Pending','Failed']) {
     await openShortfall();await topup(outcome);await until(chosen('cod'));
     assert.equal((await available()).available,335);

@@ -60,6 +60,14 @@ The local server prints its owner key at startup. Set `ADMIN_KEY` to keep the sa
 - Wallet: a plan can use the wallet only when the available balance covers one delivery (also checked by the server). A wallet plan covering fewer than 3 deliveries shows *Your wallet covers n more deliveries…* with *Add ₹…* and *Switch to pay on delivery*. A weekly delivery the wallet could not pay is not charged (as before) and is marked `orders.wallet_short = 1` so the app says so.
 - Screenshots: `node qa/check-deliveries-tab.mjs` (needs desktop Chrome) writes 360 px screenshots to `qa/deliveries-tab/`.
 
+
+## Navigation and Back (December 2026)
+- One model for the whole app (`nav` in `public/index.html`). Each history entry holds the tab and the stack of screens and sheets open on it. Opening a screen or sheet pushes exactly one entry. Every close and Back button goes back once. The Back handler only shows the entry it lands on.
+- Bottom tabs return to the tab's root entry and replace it, so Back never lands on a stale screen. After a reload the app starts on Home and does not reopen old screens.
+- Every top-up entry point (wallet notices on Home and Deliveries, checkout, a plan the wallet does not cover) opens the same **Add money** screen with the amount filled in, capped at the top-up maximum. Once paid, it shows *₹… added* with **Done**, which returns to where it was opened.
+- Wallet plans: adding items (at checkout or in Manage) needs the wallet to cover one delivery at the new amount, or the customer adds money or switches to pay on delivery. A weekly delivery that was short goes back to the wallet once the wallet covers it, if it is not yet being prepared.
+- If an apartment stops delivering on a plan's weekday, Deliveries and checkout say *<Day> deliveries have stopped for your apartment. Pick a new day.* and offer the days it delivers now (`PATCH /api/subs/:id {action:'day', day}`). The plan is never moved without the customer.
+- Browser checks: `node qa/check-nav-and-review-fixes.mjs` (Back sweep over every screen and sheet, double taps, reloads, and the review fixes).
 ## App polish (December 2026)
 - *Subscribe* is now **Fresh Paneer, Every Week** for customers (since December 2026 it lives in the *Deliveries* tab). Code and API names (`subs`, `/api/subs`) are unchanged.
 - Each weekly plan card has **Skip next delivery** and **Pause**: *Pause 2 deliveries*, *Pause 3 deliveries* (each showing the real dates and the restart date) or *Until I resume*. A pause starts at the first delivery still before its cutoff, so one already being prepared still arrives. It covers exactly `subs.paused_from` to `paused_until` (the new `paused_from` column is added automatically on start; *Until I resume* uses `paused_until = 9999-12-31`). Older week-based pauses keep working. A paused card shows *Paused · Back on …* or *Paused until you resume* and one **Resume** button.

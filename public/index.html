@@ -368,6 +368,8 @@ body:has(.order-dialog){overflow:hidden}
 .dnotice{margin:12px 16px;background:#fff1d1;color:#634512;border-radius:12px;padding:12px 14px;font-size:14px;font-weight:500}
 .dnotice .row{margin-top:10px}
 .dnotice .btn.sm{height:42px}
+.dnotice .short-note{color:inherit;margin-top:0}
+.wallet-added p{margin:6px 0 16px}
 .plan-strip b{display:block}
 .plan-line{display:flex;justify-content:space-between;gap:8px;padding:6px 0}
 .rowbtn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;padding:16px;min-height:56px}
@@ -434,6 +436,7 @@ const cutoffClock = () => { const h = Number(S.cat?.cutoff_hour ?? 18), m = Math
   return `${hh % 12 || 12}:${String(m).padStart(2, '0')} ${hh < 12 ? 'am' : 'pm'}`; }; // same style as the dated cutoffs, e.g. 6:00 pm
 const cutoffRule = () => `Order by ${cutoffClock()} the day before your delivery day.`;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const community = id => S.cat?.communities.find(c => c.id === id);
 const cleanName = n => String(n || '').replace(/Villupuram/gi, 'Viluppuram');
 const deliveryDays = id => (community(id)?.days || '').split(',').filter(Boolean).map(d => DAY_NAMES[+d]).join(', ');
@@ -469,7 +472,7 @@ async function api(p, m = 'GET', b) {
   S.offline = false;
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && S.token) logout();
-  if (!r.ok) throw new Error(j.error || 'Something went wrong');
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status });
   return j;
 }
 // A toast can carry one action, such as Undo after a skip; it then stays a little longer.
@@ -481,98 +484,142 @@ function toast(t, action = null) {
 }
 // Old links to Orders or Every Week open Deliveries.
 const TAB = t => t === 'orders' || t === 'subs' ? 'deliveries' : t;
-// Product pages and checkout record their depth in history. Switching screens from one of them first goes back past
-// those entries, so the next phone Back is never a dead press; the popstate that follows only finishes the switch.
-let finishGo = null;
-function go(tab, sub = null) {
-  tab = TAB(tab);
-  S.detail = S.invoice = S.review = S.confirmOrder = S.manage = S.confirmPlan = null; S.later = false;
-  S.tab = tab; S.sub = sub; S.sheet = false; S.prodInfo = null;
-  const push = () => { if (sub) history.pushState({ tab, sub }, ''); };
-  const depth = history.state?.depth || 0;
-  if (depth) { finishGo = push; history.go(-depth); } else push();
-  if (isWalletPage(sub)) openWalletPage();
-  if (sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
-  if (sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
-  render(); scrollTo(0, 0);
+// ---------- navigation ----------
+// One model for the whole app. Every history entry holds { nv: 1, tab, L, d }: the tab, the stack of screens and sheets
+// open on it (L, each { k: kind, ...its data }) and d, how many entries above the tab's root this entry is.
+// - nav.open pushes exactly one entry for each screen or sheet it opens.
+// - nav.back is the only way to close one, and every Back button uses it: one history.back(), never more.
+// - The popstate handler only renders the entry it lands on. It never calls history.back() itself.
+// - nav.tab switches tabs: it returns to the root entry, replaces it with the new tab, and so closes anything open.
+// A layer whose data is gone (an order no longer listed, an empty cart) is left out when its entry is shown.
+const SCREENS = new Set(['login', 'done', 'co', 'topup', 'detail', 'prod', 'sub']); // full screens; the other kinds are sheets over them
+const ROOTS = ['shop', 'deliveries', 'account'];
+const OPEN_SUBS = new Set(['farm', 'fssai', 'terms', 'contact']); // pages a signed-out visitor can open
+const NAV = { tab: 'shop', L: [], d: 0, busy: false, pending: null, after: null, timer: 0 };
+const navEntry = (tab, L, d) => ({ nv: 1, tab, L, d });
+const topLayer = () => NAV.L[NAV.L.length - 1] || null;
+const layerOf = k => NAV.L.findLast(l => l.k === k) || null;
+const topScreen = () => NAV.L.findLast(l => SCREENS.has(l.k)) || null;
+const navId = () => Math.random().toString(36).slice(2, 9);
+// the control that opened a layer, so closing it puts focus back there
+function triggerSel() {
+  const t = document.activeElement?.closest('[data-a]');
+  return t ? Object.entries(t.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('') : null;
 }
-function openOrderLayer(key, value) {
-  const trigger = document.activeElement?.closest('[data-a]');
-  const focus = trigger && Object.entries(trigger.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
-  orderReturnFocus = focus;
-  history.pushState({ orderLayer: key, detail: S.detail, value, focus }, '');
-  S[key] = value;
-  render();
-  if (key === 'detail') { scrollTo(0, 0); document.querySelector('[data-a="closedetail"]').focus(); }
+function navWait() { // a Back or tab switch is on its way; if the browser never answers, nothing stays locked
+  NAV.busy = true; clearTimeout(NAV.timer);
+  NAV.timer = setTimeout(() => { if (!NAV.busy) return; NAV.busy = false; const p = NAV.pending; NAV.pending = NAV.after = null; if (p) landTab(p); }, 1500);
 }
-let orderReturnFocus = null;
-function closeManage() {
-  const s = S.manage; S.manage = null; render();
-  document.querySelector(`[data-a="manage"][data-s="${CSS.escape(s || '')}"]`)?.focus();
-}
-function closeProduct() {
-  const kind = S.prodInfo; S.prodInfo = null; render();
-  document.querySelector(`${productTrigger}[data-kind="${CSS.escape(kind)}"]`)?.focus();
-}
-window.addEventListener('popstate', ({state}) => {
-  if (finishGo) { const f = finishGo; finishGo = null; return f(); }
-  // Back closes the top layer first: an open sheet, then a detail screen
-  if (S.manage && !state?.manage) return closeManage();
-  if (S.confirmPlan && !state?.planConfirm) { S.confirmPlan = null; return render(); }
-  if (S.later && !state?.later) { S.later = false; render(); return document.querySelector('[data-a="later"]')?.focus(); }
-  if (S.prodInfo && !state?.prod && !S.sheet && !S.done) return closeProduct();
-  if (state?.walletCheckout && S.me && cartCount()) {
-    S.sheet = true; openWalletPage(state.shortfall); render(); return;
-  }
-  if (S.wallet?.checkout) {
-    const wallet = S.wallet, previousPay = S.co.pay;
-    const confirmed = wallet.flow?.stage === 'succeeded';
-    S.wallet = null; S.sheet = !!state?.co && !!cartCount();
-    if (S.sheet && confirmed && !wallet.error && wallet.summary.available >= checkoutPayable()) S.co.pay = 'wallet';
-    render();
-    if (S.sheet) {
-      document.querySelector('[data-p="wallet"]')?.scrollIntoView({block:'center'});
-      updateCheckoutFunds(confirmed ? previousPay : null);
-    }
-    return;
-  }
-  if (isWalletPage(S.sub) || isWalletPage(state?.sub)) {
-    S.sub = state?.sub || null;
-    if (isWalletPage(S.sub) && S.me) {
-      S.tab = 'account';
-      if (S.wallet?.flow && !state?.walletFlow) { S.wallet.flow = null; render(); document.getElementById('wallet-add')?.focus(); return; }
-      openWalletPage();
-    } else {
-      S.wallet = null; S.walletReturn = false;
-      if (state?.tab) S.tab = TAB(state.tab);
-      if (S.me) refresh().then(render).catch(() => {}); // a top-up changes what the wallet notices say
-    }
-    render(); return;
-  }
-  if (S.sheet || S.done) {
-    S.sheet = false; S.done = null;
-    if (!state?.orderLayer) S.detail = null;
-  } else if (S.review || S.confirmOrder || S.invoice || S.detail || state?.orderLayer) {
-    const focus = orderReturnFocus; orderReturnFocus = state?.focus;
-    S.review = S.confirmOrder = S.invoice = S.detail = null;
-    if (state?.orderLayer && S.me) {
-      const {orderLayer, value} = state, id = value.order_id || value.id || value;
-      const order = S.orders.find(o => o.id === id);
-      S.detail = S.orders.some(o => o.id === state.detail) ? state.detail : null;
-      if (order && (orderLayer !== 'review' || (order.status === 'delivered' && !order.reviewed))
-          && (value.kind !== 'cancel' || order.can_cancel)) S[orderLayer] = value;
-    }
-    render();
-    if (focus) document.querySelector(focus)?.focus({preventScroll:true});
-    return;
-  } else if (S.sub) S.sub = null; else return;
-  render();
+function landTab(p) { history.replaceState(navEntry(p.tab, [], 0), ''); applyNav(p.tab, [], 0, 'tab'); p.then?.(); }
+const nav = {
+  open(layer) {
+    if (NAV.busy) return; // a second tap while a screen closes or a tab switches
+    const top = topLayer();
+    if (top && top.k === layer.k && top.s === layer.s && top.o === layer.o && top.kind === layer.kind) return; // double tap on the same opener
+    const L = [...NAV.L, { ...layer, f: triggerSel(), y: scrollY }], d = NAV.d + 1;
+    history.pushState(navEntry(NAV.tab, L, d), '');
+    applyNav(NAV.tab, L, d, 'open');
+  },
+  back(then = null) {
+    if (NAV.busy || NAV.d < 1) return; // never goes back past the app's own root entry
+    for (const b of document.querySelectorAll('dialog [data-a], .page-header [data-a], .ctabar [data-a]')) b.disabled = true; // first tap only
+    NAV.after = then; navWait(); history.back();
+  },
+  replaceTop(layer) { // the open screen becomes another one in the same entry, e.g. checkout becomes the confirmation
+    const top = topLayer(), L = [...NAV.L.slice(0, -1), { ...layer, f: top?.f ?? null, y: top?.y ?? 0 }], d = Math.max(NAV.d, 1);
+    history.replaceState(navEntry(NAV.tab, L, d), '');
+    applyNav(NAV.tab, L, d, 'open');
+  },
+  tab(t, then = null) {
+    if (NAV.busy) return;
+    t = TAB(t);
+    if (NAV.d > 0) { NAV.pending = { tab: t, then }; navWait(); history.go(-NAV.d); return; }
+    landTab({ tab: t, then });
+  },
+};
+window.addEventListener('popstate', ({ state }) => {
+  const p = NAV.pending, after = NAV.after;
+  NAV.busy = false; clearTimeout(NAV.timer); NAV.pending = NAV.after = null;
+  if (p) return landTab(p);
+  // an entry from an older version of the app, or from before this page was opened, shows its tab's root
+  const st = state?.nv ? state : navEntry(TAB(state?.tab), [], 0);
+  applyNav(st.tab, st.L || [], st.d ?? (st.L || []).length, 'back');
+  after?.();
 });
-function logout() { S.manage = S.confirmPlan = null; S.later = false; S.co.picked = S.co.dateTouched = false; S.co.mode = 'once'; setTimeout(() => loadGuestSlots().then(render), 0); S.review = S.detail = S.invoice = S.confirmOrder = null; S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
+// On app start, leftover screens from before a reload are not reopened: go back to that tab's root entry and start on Home.
+const navStart = new Promise(ok => {
+  const st = history.state, d = st?.nv ? st.d ?? st.L?.length ?? 0 : 0;
+  if (d > 0) { NAV.pending = { tab: 'shop', then: ok }; navWait(); history.go(-d); }
+  else { history.replaceState(navEntry('shop', [], 0), ''); ok(); }
+});
+function validLayers(L) {
+  const out = [], order = id => S.orders.find(o => o.id === id);
+  for (const l of L) {
+    const ok = {
+      login: !S.me, done: true, later: true,
+      co: cartCount() > 0,
+      plan: out.some(x => x.k === 'co') && !!myPlan(),
+      topup: !!S.me,
+      flow: !!S.wallet?.flow && out.some(x => x.k === 'topup' || (x.k === 'sub' && isWalletPage(x.s))),
+      prod: !!S.cat?.products.some(p => p.kind === l.kind),
+      sub: (!!SUBPAGES[l.s] || l.s === 'past' || isWalletPage(l.s)) && (!!S.me || OPEN_SUBS.has(l.s)),
+      manage: !!S.me && S.subs.some(s => String(l.s).split(',').map(Number).includes(s.id)),
+      detail: !!order(l.o), invoice: !!order(l.o),
+      review: order(l.o)?.status === 'delivered' && !order(l.o).reviewed,
+      confirm: !!order(l.o) && (l.kind !== 'cancel' || order(l.o).can_cancel),
+    }[l.k];
+    if (ok) out.push(l);
+  }
+  return out;
+}
+// Show the entry: work out every screen and sheet from its stack, render, then put focus and scroll where they belong.
+function applyNav(tab, L, d, how) {
+  const before = NAV.L, wallet = S.wallet;
+  NAV.tab = ROOTS.includes(tab) ? tab : 'shop'; NAV.d = d; NAV.L = validLayers(L);
+  const has = k => layerOf(k), sub = has('sub')?.s || null, enteredSub = sub && !before.some(l => l.k === 'sub' && l.s === sub);
+  S.tab = NAV.tab; S.sub = sub; S.prodInfo = has('prod')?.kind || null; S.sheet = !!has('co'); S.loginOpen = !!has('login');
+  const done = has('done'); S.done = done ? { kind: done.kind, id: done.id, date: done.date } : null;
+  S.confirmPlan = has('plan') ? { date: has('plan').date } : null;
+  S.manage = has('manage')?.s || null; S.later = !!has('later');
+  S.detail = has('detail')?.o ?? null; S.invoice = has('invoice')?.o ?? null;
+  const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
+  const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
+  // the wallet: the Add money screen (topup) or the Wallet pages; leaving them clears the top-up and its "return to" screen
+  const tp = has('topup'), mode = tp ? 'topup' : isWalletPage(sub) && S.me ? sub : null;
+  if (!mode) S.wallet = null;
+  else if (!wallet || wallet.mode !== mode || (tp && wallet.id !== tp.id)) openWalletPage(tp);
+  if (S.wallet && !has('flow')) S.wallet.flow = null;
+  const leftWallet = wallet && S.wallet !== wallet && S.me, payBefore = S.co.pay;
+  if (leftWallet) { // money may have been added: back in checkout, the wallet is chosen when it now covers the order
+    if (wallet.added && topScreen()?.k === 'co' && (wallet.summary?.available ?? 0) >= checkoutPayable()) S.co.pay = 'wallet';
+    refresh().then(render).catch(() => {}); // and the wallet notices on Home and Deliveries change
+  }
+  if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
+  if (enteredSub && sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
+  render();
+  if (topScreen()?.k === 'co' && (leftWallet || !before.some(l => l.k === 'co'))) updateCheckoutFunds(leftWallet && wallet.added ? payBefore : null); // funds may have changed elsewhere
+  if (how === 'open') {
+    const top = topLayer();
+    if (SCREENS.has(top?.k)) scrollTo(0, 0);
+    document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', later: '#later-title', login: '#phone',
+      manage: 'dialog.manage [data-a="pause"],dialog.manage [data-a="resume"]' }[top?.k] || null)?.focus();
+  } else if (how === 'back') {
+    const closed = before[NAV.L.length]; // the lowest layer that closed knows where its screen was scrolled and what opened it
+    if (closed && SCREENS.has(closed.k)) scrollTo(0, closed.y || 0);
+    if (closed?.f) document.querySelector(closed.f)?.focus({ preventScroll: true });
+  } else scrollTo(0, 0);
+}
+function logout() {
+  S.co.picked = S.co.dateTouched = false; S.co.mode = 'once'; setTimeout(() => loadGuestSlots().then(render), 0);
+  S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1;
+  if (NAV.busy) { NAV.pending = { tab: 'shop', then: null }; return; }
+  nav.tab('shop');
+}
 
 // ---------- data ----------
 async function load() {
   S.loading = true; render(); // grey placeholders until the data arrives
+  await navStart;
   try {
     const first = !S.cat;
     [S.cat, S.trust] = await Promise.all([api('/catalog'), api('/trust')]);
@@ -580,7 +627,7 @@ async function load() {
     if (!S.token) { S.loading = false; render(); await loadGuestSlots(); return render(); }
     await refresh();
     S.loading = false;
-    if (!S.me.community_id) go('account', 'profile'); else render();
+    if (!S.me.community_id) nav.open({ k: 'sub', s: 'profile' }); else render();
   } catch (e) { S.loading = false; render(); if (!e.offline) throw e; }
 }
 // "Try again" on the offline message: reload the data behind the screen that is open.
@@ -589,7 +636,7 @@ async function reloadScreen() {
   if (!S.me) { const r = await Promise.all([api('/catalog'), api('/trust')]); [S.cat, S.trust] = r; await loadGuestSlots(); return render(); }
   await refresh();
   if (S.sub === 'refer') S.refs = await api('/referrals');
-  if (S.sheet) updateCheckoutFunds();
+  if (topScreen()?.k === 'co') updateCheckoutFunds();
   render();
 }
 async function refresh() {
@@ -728,7 +775,7 @@ const weeklyPayable = total => total - Math.round(total * (S.cat.sub_discount_pc
 const weeklyOn = () => S.co.mode === 'repeat' && cartSplit().weekly.length > 0;
 // The customer's weekly plan, if they have one: a second "Every week" checkout adds to it. Its first delivery the items can join.
 const myPlan = () => S.me ? S.subs[0] || null : null;
-const planFrom = s => s?.upcoming.find(u => !u.locked && !u.skipped && !u.paused)?.date || null;
+const planFrom = s => s?.next_open || null; // the server's own answer (it looks 12 deliveries ahead), so both always agree
 // What checkout charges now (and what the wallet must cover): one-time, the cart; a new plan, its first delivery;
 // adding to a plan, only the items that come once.
 function checkoutPayable() {
@@ -755,8 +802,12 @@ function checkoutPage() {
   const names = list => list.map(i => { const v = variant(i.variant_id); return `${v.pname} ${v.label}`; }).join(', ');
   const chips = list => `<div class="row">${list.map(s => `<button class="chip ${co.date === s.date ? 'on' : ''}" data-a="date" data-d="${s.date}">${D(s.date)}</button>`).join('') || '<span class="muted">No open days</span>'}</div>`;
   const weekday = plan ? new Date(plan.start_date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' }) : '';
+  // a wallet plan that would grow past what the wallet covers for one delivery: add money or switch the plan first
+  const planNeed = plan?.pay_method === 'wallet' ? weeklyPayable(plan.full_price + split.weeklyTotal) + (mixed && co.pay === 'wallet' ? split.onceTotal : 0) : 0;
+  const planShort = plan && planNeed > plan.per_delivery && available < planNeed ? planNeed - Math.max(0, available) : 0;
   let dateCard;
   if (guest) dateCard = gslot ? `<p><b>${esc(cleanName(community(gid).name))}: next delivery ${DL(gslot.date)}</b></p><p class="muted">Sign in to pick your delivery day. ${cutoffRule()}</p>` : `<p class="muted">Sign in to see the delivery days for your apartment. ${cutoffRule()}</p>`;
+  else if (plan?.day_closed) dateCard = dayClosedBlock([plan]);
   else if (plan) dateCard = from ? `<p><b>From ${DL(from)}</b></p><p class="muted">Your weekly plan comes on ${weekday}s.${mixed ? ' The ghee comes once, with that delivery.' : ''}</p>`
     : `<p class="muted">Your weekly plan is paused. Resume it in Deliveries to add to it.</p>`;
   else if (addTo) dateCard = `<button type="button" class="radio ${co.date === addTo.date ? 'on' : ''}" data-a="date" data-d="${addTo.date}" aria-pressed="${co.date === addTo.date}"><span class="dot"></span><span>Add to your ${DS(addTo.date)} delivery<small>Comes together with what is already on the way.</small></span></button>
@@ -779,12 +830,14 @@ function checkoutPage() {
       ${mixed ? `<div class="sumk">This delivery only</div><div class="sumline"><span>Ghee</span><span>${inr(split.onceTotal)}</span></div>` : ''}
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
       <div class="sumline tot"><span>${mixed ? 'First delivery total' : 'Total payable'}</span><span>${inr(pay)}${mixed ? '' : '<span class="pill-note"> / delivery</span>'}</span></div>`;
-  const payCard = plan && !mixed ? `<p class="muted">Paid like your plan: ${plan.pay_method === 'wallet' ? 'from your wallet' : 'on delivery'}. You can change it in Deliveries.</p>`
+  const planShortNote = planShort ? `<p class="short-note" role="status">Your wallet has ${inr(Math.max(0, available))} available. With these items your plan needs ${inr(planNeed)} a delivery.</p>
+      <div class="row"><button type="button" class="btn sm" data-a="walletTopup" data-n="${planShort}">Add ${inr(planShort)}</button><button type="button" class="btn ghost sm" data-a="switchcod" data-s="${plan.id}">Switch plan to pay on delivery</button></div>` : '';
+  const payCard = plan && !mixed ? `<p class="muted">Paid like your plan: ${plan.pay_method === 'wallet' ? 'from your wallet' : 'on delivery'}. You can change it in Deliveries.</p>${planShortNote}`
     : `${plan ? '<p class="muted" style="margin-bottom:4px">For the items that come once.</p>' : ''}
       ${onlineOk ? opt('upi', 'UPI / Online payment', COPY.upiNote) : ''}
       ${opt('cod', 'Pay on delivery', '')}
       ${guest ? '' : opt('wallet', `Pay from wallet (${inr(available)} available)`, shortfall ? (repeat && !plan ? 'Wallet can pay a weekly plan when it covers one delivery.' : '') : 'Deducted after delivery.', shortfall > 0)}
-      ${!guest && shortfall ? `<button type="button" class="wallet-link" data-a="walletShortfall" data-n="${shortfall}">Add ${inr(shortfall)} to use wallet</button>` : ''}`;
+      ${!guest && shortfall ? `<button type="button" class="wallet-link" data-a="walletShortfall" data-n="${shortfall}">Add ${inr(shortfall)} to use wallet</button>` : ''}${planShortNote}`;
   return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1>${topBtns(false)}</div>
   <div class="cwrap">
     <div class="ccard"><h3>Your order</h3>${mixed ? `<div class="citem-k">Every week: ${esc(names(split.weekly))}</div>${split.weekly.map(itemRow).join('')}
@@ -793,6 +846,7 @@ function checkoutPage() {
     <div class="ccard"><h3>How often?</h3>
       <div class="seg" style="grid-template-columns:1fr 1fr">${[['once', 'Just once'], ['1', 'Every week']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" aria-pressed="${freqType === k}" ${k === '1' && !canWeekly ? 'disabled' : ''} onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
       <p class="muted" style="margin-top:8px">${!canWeekly ? 'Ghee is ordered when you need it. Weekly plans are for paneer.'
+        : plan?.day_closed ? 'Pick a new day for your weekly plan below, then these are added to it.'
         : plan ? `These are added to your weekly plan${from ? ` from ${DS(from)}` : ''}.`
         : repeat ? `${pct ? `You save ${pct}% on paneer every week. ` : ''}Skip, pause or cancel before the cutoff.${mixed ? ' Ghee is not weekly: it comes once.' : ''}`
         : pct ? `Order just this once, or get paneer every week and save ${pct}%.` : ''}</p>
@@ -809,7 +863,7 @@ function checkoutPage() {
 
     <div class="ccard"><h3>Price summary</h3>${summary}</div>
   </div>
-  <div class="ctabar"><button class="btn full" data-a="place" ${!guest && ((!plan && !co.date) || (plan && !from) || S.busy || noAddr) ? 'disabled' : ''}>${cta}${guest || plan ? '' : ' · ' + inr(pay)}</button>
+  <div class="ctabar"><button class="btn full" data-a="place" ${!guest && ((!plan && !co.date) || (plan && (!from || plan.day_closed || planShort)) || S.busy || noAddr) ? 'disabled' : ''}>${cta}${guest || plan ? '' : ' · ' + inr(pay)}</button>
     <div class="note">Prepared only after order confirmation.</div></div>
   ${S.confirmPlan ? planConfirmSheet() : ''}`;
 }
@@ -838,7 +892,6 @@ function donePage() {
   <div class="ctabar"><button class="btn full" data-a="donego">View in Deliveries</button></div>`;
 }
 
-let productTrigger = 'button';
 
 function productDetailPage() {
   const k = S.prodInfo;
@@ -919,13 +972,24 @@ const hasOrderFor = (s, date) => S.orders.some(o => o.sub_id === s.id && o.date 
 function upcomingDays() {
   const by = {}, day = d => by[d] ||= { date: d, plan: [], orders: [] };
   for (const o of S.orders) if (!isPastOrder(o)) day(o.date).orders.push(o);
-  for (const s of S.subs) for (const u of s.upcoming) if (!u.skipped && !u.paused && !hasOrderFor(s, u.date)) day(u.date).plan.push({ s, u });
+  for (const s of S.subs) if (!s.day_closed) for (const u of s.upcoming) if (!u.skipped && !u.paused && !hasOrderFor(s, u.date)) day(u.date).plan.push({ s, u });
   return Object.values(by).sort((a, b) => a.date < b.date ? -1 : 1);
 }
 const dayOpen = day => day.plan.some(e => !e.u.locked) || day.orders.some(o => o.status === 'placed' && before(o.cutoff));
-// The first delivery still before its cutoff: a one-time cart can join it ("Add to your Sat 12 Dec delivery").
-const addToDay = () => S.me ? upcomingDays().find(dayOpen) || null : null;
+// The first delivery still before its cutoff that is also an open delivery day: a one-time cart can join it
+// ("Add to your Sat 12 Dec delivery"). A date the apartment no longer delivers on is never offered.
+const addToDay = () => S.me ? upcomingDays().find(d => dayOpen(d) && S.slots.some(x => x.date === d.date)) || null : null;
+// The apartment stopped delivering on the plan's weekday. The plan is not moved for the customer: they pick a new day.
+function dayClosedBlock(g) {
+  const ids = g.map(s => s.id).join(','), day = DAY_LONG[new Date(g[0].start_date).getUTCDay()];
+  const days = [...new Set(S.slots.map(x => new Date(x.date).getUTCDay()))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  return `<p class="short-note" role="status">${day} deliveries have stopped for your apartment. Pick a new day.</p>
+    ${days.length ? `<div class="row">${days.map(d => `<button type="button" class="chip" data-a="planday" data-s="${ids}" data-day="${d}">${DAY_LONG[d]}s</button>`).join('')}</div>`
+      : `<p class="muted">No delivery days are open right now. <a href="${waLink('Hi Navera, which day can my weekly plan move to?')}" target="_blank" rel="noopener">Message us</a>.</p>`}`;
+}
 const DONE_SHORT = 'Not charged: your wallet was short. Add money or pay on delivery.';
+// once it is being prepared it can no longer go back to the wallet, so only pay on delivery is offered
+const shortText = o => o.status === 'placed' ? DONE_SHORT : 'Not charged: your wallet was short. This delivery is pay on delivery.';
 const walletShort = o => !!o.wallet_short && !o.paid && !isPastOrder(o);
 // One delivery date. Each part has one action: Skip a weekly delivery, Cancel a one-time order, or the tracker once it is being prepared.
 function dayCard(day, next) {
@@ -945,7 +1009,7 @@ function dayCard(day, next) {
     parts.push(`<div class="part" data-part="order" data-o="${o.id}">${both ? `<div class="part-k">${o.sub_id ? 'Every week' : 'This delivery only'}</div>` : ''}
       <div class="part-items">${esc(orderText(o))}</div>
       <div class="part-meta">${inr(o.total)} · ${walletShort(o) ? 'Not charged' : payText(o)} · <button class="linkbtn" style="min-height:0" data-a="detail" data-o="${o.id}" aria-label="Details for order #${o.id}">Order #${o.id}</button></div>
-      ${walletShort(o) ? `<p class="short-note">${DONE_SHORT}</p>` : ''}
+      ${walletShort(o) ? `<p class="short-note">${shortText(o)}</p>` : ''}
       ${o.can_cancel ? `<div class="part-act"><span class="pill-note">You can cancel until ${T(o.cutoff)}</span><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel</button></div>` : tracker(o)}</div>`);
   }
   return `<section class="card next-card" data-date="${day.date}"><div class="pb">
@@ -969,13 +1033,13 @@ function planStrip(g) {
   </div></section>`;
 }
 // Weekly dates after the next delivery, so a customer can skip a week ahead. Collapsed until asked for.
-function laterDates(skip) {
+function laterDates(shown) {
   const by = {};
-  for (const s of S.subs) for (const u of s.upcoming) if (u.date !== skip && !hasOrderFor(s, u.date)) (by[u.date] ||= []).push({ s, u });
+  for (const s of S.subs) if (!s.day_closed) for (const u of s.upcoming) if (!shown.has(u.date) && !hasOrderFor(s, u.date)) (by[u.date] ||= []).push({ s, u });
   return Object.keys(by).sort().slice(0, 4).map(d => ({ date: d, es: by[d] }));
 }
-function laterBlock(skip) {
-  const dates = laterDates(skip);
+function laterBlock(shown) {
+  const dates = laterDates(shown);
   if (!dates.length) return '';
   if (!S.later) return `<button class="later-link" data-a="later" aria-expanded="false">Later weekly dates <span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>`;
   return `<section class="card later"><div class="pb"><div class="rowcard"><h3 id="later-title" tabindex="-1">Later weekly dates</h3><button class="linkbtn" data-a="later" aria-expanded="true">Hide</button></div>
@@ -992,7 +1056,9 @@ function walletNotice() {
   if (!S.me) return '';
   const box = (msg, buttons) => `<section class="dnotice" role="status"><p>${msg}</p><div class="row">${buttons}</div></section>`;
   const short = S.orders.find(walletShort);
-  if (short) return box(DONE_SHORT, `<button class="btn sm" data-a="walletTopup" data-n="${short.total}">Add money</button>`);
+  if (short) return short.status === 'placed'
+    ? box(DONE_SHORT, `<button class="btn sm" data-a="walletTopup" data-n="${Math.max(1, short.total - Math.max(0, S.me.available ?? 0))}">Add money</button>`)
+    : box(shortText(short), '');
   const plans = S.subs.filter(s => s.pay_method === 'wallet' && s.next_delivery);
   if (plans.length) {
     const per = plans.reduce((t, s) => t + s.per_delivery, 0), have = Math.max(0, S.me.available ?? 0), n = Math.floor(have / per);
@@ -1011,11 +1077,12 @@ function deliveriesView() {
       <button class="btn" data-a="tab" data-t="shop">Order fresh paneer</button>
       <p class="muted" style="margin-top:10px">Or get it every week${pct ? ` and save ${pct}%` : ''}.</p></div></section>${pastLink}</main>`;
   const others = days.slice(1).filter(d => d.orders.length);
-  return `<main class="dl-page"><h1>Deliveries</h1>${walletNotice()}
+  const closed = groups.filter(g => g[0].day_closed).map(g => `<section class="dnotice">${dayClosedBlock(g)}</section>`).join('');
+  return `<main class="dl-page"><h1>Deliveries</h1>${closed}${walletNotice()}
     ${next ? dayCard(next, true) : '<p class="muted pad" style="margin-bottom:12px">No delivery coming up.</p>'}
     ${groups.map(planStrip).join('')}
     ${others.map(d => dayCard(d, false)).join('')}
-    ${laterBlock(next?.date)}
+    ${laterBlock(new Set([next?.date, ...others.map(d => d.date)]))}
     ${pastLink}</main>`;
 }
 // Manage: pause or resume, change items, payment method and cancel, in one sheet.
@@ -1388,25 +1455,25 @@ function renderScreen(app) {
     app.innerHTML = `<header>${wordmark()}${topBtns(!!S.cat)}</header>${S.offline && !S.loading ? `<div class="pad" style="padding-top:16px">${offlinePanel()}</div>` : skeletonView(S.tab)}${bottomNav()}`;
     return;
   }
-  if (S.loginOpen) { app.innerHTML = loginView(); updateResend(); return; }
-  const guest = !S.me, n = cartCount();
-  if (S.sheet && !n) S.sheet = false;
-  if (S.done) { app.innerHTML = donePage(); return; }
-  if (S.sheet && S.wallet?.checkout) { renderWallet(app); return; }
-  if (S.sheet) {
+  // the top screen of the open history entry decides what shows; sheets render over it
+  const screen = topScreen()?.k, n = cartCount();
+  if (screen === 'login') { app.innerHTML = loginView(); updateResend(); return; }
+  if (screen === 'done') { app.innerHTML = donePage(); return; }
+  if (screen === 'topup') { renderWallet(app); return; }
+  if (screen === 'co') {
     app.innerHTML = checkoutPage();
     const dialog = app.querySelector('dialog');
     if (dialog) { dialog.addEventListener('cancel', event => { event.preventDefault(); act.closeplanconfirm(); }); dialog.showModal(); }
     return;
   }
-  if (S.detail) { app.innerHTML = orderDetailSheet(); renderOrderOverlay(app); return; }
-  if (S.prodInfo) { app.innerHTML = productDetailPage(); return; }
-  if (!guest && S.tab === 'account' && isWalletPage(S.sub)) { renderWallet(app); return; }
-  if (!guest && S.tab === 'deliveries' && S.sub === 'past') {
+  if (screen === 'detail') { app.innerHTML = orderDetailSheet(); renderOrderOverlay(app); return; }
+  if (screen === 'prod') { app.innerHTML = productDetailPage(); return; }
+  if (screen === 'sub' && isWalletPage(S.sub)) { renderWallet(app); return; }
+  if (screen === 'sub' && S.sub === 'past') {
     app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Past deliveries</h1>${topBtns(true)}</div>${pastView()}<div style="height:88px"></div>`;
     renderOrderOverlay(app); return;
   }
-  if (!guest && S.tab === 'account' && SUBPAGES[S.sub]) {
+  if (screen === 'sub' && SUBPAGES[S.sub]) {
     const [title, view] = SUBPAGES[S.sub];
     app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${title}</h1>${topBtns(true)}</div>${view()}<div style="height:88px"></div>`;
     return;
@@ -1452,8 +1519,14 @@ function openCheckout(replace = false) {
   if (!S.co.picked) S.co.pay = defaultPay(); // a choice made earlier in this visit is kept
   // a delivery already coming that the cart can join is offered first, and chosen unless the customer picked a day
   if (!S.co.dateTouched) S.co.date = addToDay()?.date || S.slots[0]?.date || null;
-  S.sheet = true; history[replace ? 'replaceState' : 'pushState']({ co: 1, depth: (history.state?.depth || 0) + (replace ? 0 : 1) }, ''); render(); scrollTo(0, 0);
-  updateCheckoutFunds();
+  if (replace) nav.replaceTop({ k: 'co' }); else nav.open({ k: 'co' });
+}
+// An order is placed: the checkout entry becomes the confirmation, so Back from it returns to where checkout was opened.
+function finishOrder(done) {
+  const layer = { k: 'done', ...done };
+  if (topLayer()?.k === 'plan') nav.back(() => nav.replaceTop(layer)); // close the confirm sheet first, then replace checkout
+  else if (topLayer()?.k === 'co') nav.replaceTop(layer);
+  else nav.open(layer);
 }
 let checkoutFundsRequest = 0;
 async function updateCheckoutFunds(paymentBeforeTopup = null) {
@@ -1462,7 +1535,7 @@ async function updateCheckoutFunds(paymentBeforeTopup = null) {
   if (!user) return;
   try {
     const {balance, reserved, available, is_low} = await api('/wallet/summary');
-    if (request !== checkoutFundsRequest || user !== S.me || !S.sheet || S.wallet?.checkout || S.busy) return;
+    if (request !== checkoutFundsRequest || user !== S.me || topScreen()?.k !== 'co' || S.busy) return;
     const changed = user.available !== available || user.balance !== balance || user.is_low !== is_low;
     Object.assign(user, {balance, reserved, available, is_low});
     if (paymentBeforeTopup !== null && S.co.pay === previousPay) {
@@ -1494,12 +1567,7 @@ const act = {
     button.disabled = true; button.textContent = 'Trying…';
     try { await reloadScreen(); } catch (e) { if (!e.offline) toast(e.message); render(); }
   },
-  walletShortfall(d) {
-    const shortfall = Number(d.n);
-    if (!S.me || !S.sheet || !(shortfall > 0)) return;
-    history.pushState({walletCheckout:true, shortfall}, '');
-    openWalletPage(shortfall); render(); scrollTo(0,0);
-  },
+  walletShortfall(d) { act.walletTopup(d); },
   async otp() {
     const phoneField = document.getElementById('phone');
     const phone = phoneField ? phoneField.value.trim() : S.phone;
@@ -1552,65 +1620,56 @@ const act = {
       }
       stopSmsAutofill();
       S.token = r.token; localStorage.nv_token = r.token;
-      S.loginOpen = false; S.loginMsg = ''; S.step = 1; await load();
+      S.loginMsg = ''; S.step = 1; nav.back(); await load(); // the sign-in screen closes; what was under it (often checkout) shows
     } catch (e) { if (button.isConnected || !S.loginOpen) fail(e); }
     finally { if (button.isConnected) button.disabled = false; }
   },
-  signin() { S.loginOpen = true; S.loginMsg = ''; S.step = 1; render(); },
-  browse() { stopSmsAutofill(); S.loginOpen = false; S.loginMsg = ''; S.step = 1; render(); },
+  signin() { S.loginMsg = ''; S.step = 1; nav.open({ k: 'login' }); },
+  browse() { stopSmsAutofill(); S.loginMsg = ''; S.step = 1; nav.back(); },
   async tab(d) {
-    // signed in but the account is still loading (or failed to load): show that tab's placeholders, never the sign-in form
-    // go() also closes checkout or a product page, so the tapped tab is what shows once loading ends
+    // signed in but the account is still loading (or failed to load): the same switch shows that tab's placeholders,
+    // never the sign-in form, and closes checkout or a product page, so the tapped tab is what shows once loading ends
     const t = TAB(d.t);
-    if (!S.me && S.token) return go(t);
-    if (!S.me && t !== 'shop') { S.loginOpen = true; S.step = 1; S.loginMsg = t === 'deliveries' ? 'Sign in to see your deliveries.' : 'Sign in to open your account.'; return render(); }
-    go(t); if (S.me) await refresh().then(render).catch(() => render());
+    if (!S.me && S.token) return nav.tab(t);
+    if (!S.me && t !== 'shop') { S.step = 1; S.loginMsg = t === 'deliveries' ? 'Sign in to see your deliveries.' : 'Sign in to open your account.'; return nav.open({ k: 'login' }); }
+    nav.tab(t); if (S.me) await refresh().then(render).catch(() => render());
   },
-  goto(d) { go(d.t, d.s || null); },
-  back2() { if (history.state?.sub) history.back(); else { S.sub = null; render(); } },
-  product(d, button) { // a screen of its own in history: phone Back returns to where it was opened
-    productTrigger = button.tagName.toLowerCase();
-    history.pushState({ tab: S.tab, prod: d.kind, depth: (history.state?.depth || 0) + 1 }, '');
-    S.prodInfo = d.kind;
-    render(); scrollTo(0, 0);
-    document.getElementById('product-title').focus();
-  },
-  closeproduct() { if (history.state?.prod) history.back(); else closeProduct(); },
+  goto(d) { if (d.s) nav.open({ k: 'sub', s: d.s }); else nav.tab(d.t); },
+  back2() { nav.back(); },
+  product(d) { nav.open({ k: 'prod', kind: d.kind }); }, // a screen of its own: phone Back returns to where it was opened
+  closeproduct() { nav.back(); },
   qty(d) {
     const v = variant(d.id);
     S.cart[d.id] = Math.max(0, Math.min(50, (S.cart[d.id] || 0) + Number(d.d)));
     saveCart();
-    const emptyCheckout = S.sheet && !cartCount();
-    if (emptyCheckout) S.sheet = false;
+    const emptyCheckout = topScreen()?.k === 'co' && !cartCount();
+    if (emptyCheckout) { nav.back(); return toast('Your cart is empty'); } // checkout closes the same way as its Back button
     render();
     const selector = `[data-a="qty"][data-id="${d.id}"]`;
     const next = document.querySelector(selector + `[data-d="${d.d}"]`) ||
       document.querySelector(selector) || document.querySelector('[data-a="qty"]');
     next?.focus({preventScroll: true});
-    if (emptyCheckout) toast('Your cart is empty');
-    else document.getElementById('cart-status').textContent = `${v.pname} ${v.label}, quantity ${S.cart[d.id]}.`;
+    document.getElementById('cart-status').textContent = `${v.pname} ${v.label}, quantity ${S.cart[d.id]}.`;
   },
   open() { openCheckout(); },
-  closeco() { if (history.state?.co) history.back(); else { S.sheet = false; render(); } },
-  close() { S.sheet = false; render(); },
+  closeco() { nav.back(); },
   date(d) { S.co.date = d.d; S.co.dateTouched = true; render(); }, pay(d) { S.co.pay = d.p; S.co.picked = true; render(); },
   async place() {
     if (S.busy) return;
-    if (!S.me) { S.loginOpen = true; S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return render(); }
-    if (!S.me.flat) { S.sheet = false; go('account', 'profile'); return toast('Add your flat number to place an order'); }
+    if (!S.me) { S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return nav.open({ k: 'login' }); }
+    if (!S.me.flat) { nav.open({ k: 'sub', s: 'profile' }); return toast('Add your flat number to place an order'); } // Back returns to checkout
     S.busy = true; render();
     try {
       const sub = weeklyOn(), items = cartItems(), split = cartSplit(), plan = sub ? myPlan() : null;
       if (plan) { // never a second plan: confirm, then the items join the one they have
         S.busy = false;
-        history.pushState({ co: 1, planConfirm: 1, depth: (history.state?.depth || 0) + 1 }, '');
-        S.confirmPlan = { date: planFrom(plan) }; return render();
+        return nav.open({ k: 'plan', date: planFrom(plan) });
       }
       // one reference per checkout: tapping twice, or retrying after a bad connection, can never create a second order
       const b = { date: S.co.date, items, pay: S.co.pay, client_ref: S.co.ref || (S.co.ref = Date.now() + '-' + Math.random().toString(36).slice(2, 7)) };
       const finish = (id, kind, date = b.date) => {
-        S.done = { kind, id, date };
-        S.cart = {}; saveCart(); S.sheet = false; S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false;
+        S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false;
+        finishOrder({ kind, id, date });
       };
 
       if (!sub && S.co.pay === 'upi') {
@@ -1652,17 +1711,22 @@ const act = {
     const { weekly, once } = cartSplit();
     try {
       const r = await api(`/subs/${plan.id}`, 'PATCH', { action: 'add', items: weekly, extra: once, date: pending.date, pay: S.co.pay });
-      S.confirmPlan = null;
-      S.done = { kind: 'add', id: plan.id, date: r.added_from };
-      S.cart = {}; saveCart(); S.sheet = false; S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false;
+      S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false;
+      finishOrder({ kind: 'add', id: plan.id, date: r.added_from });
       await refresh();
-    } catch (e) { toast(e.message); if (history.state?.planConfirm) history.back(); else S.confirmPlan = null; await refresh().catch(() => {}); }
+    } catch (e) {
+      S.busy = false;
+      if (e.status === 402) { const need = Number(/₹(\d+)/.exec(e.message)?.[1]) || 0; toast(e.message, need > (S.me.available ?? 0) ? { label: 'Add money', run: () => act.walletTopup({ n: need - (S.me.available ?? 0) }) } : null); }
+      else toast(e.message);
+      if (topLayer()?.k === 'plan') nav.back();
+      await refresh().catch(() => {});
+    }
     S.busy = false; render();
   },
-  closeplanconfirm() { if (history.state?.planConfirm) history.back(); else { S.confirmPlan = null; render(); } },
+  closeplanconfirm() { nav.back(); },
   toastAction() { const a = toast.action; document.getElementById('toast').style.display = 'none'; toast.action = null; a?.run(); },
 
-  async donego() { S.done = null; go('deliveries'); await refresh().then(render).catch(() => {}); },
+  async donego() { nav.tab('deliveries'); await refresh().then(render).catch(() => {}); },
   // Home "Start": Every week is chosen for checkout; the customer picks their paneer first.
   startweekly() {
     S.co.mode = 'repeat'; S.co.every = 1; if (S.co.pay === 'upi') S.co.pay = 'cod';
@@ -1670,25 +1734,28 @@ const act = {
     toast('Choose your paneer. Every week is selected at checkout.');
   },
   // Account > Fresh Paneer, Every Week: Deliveries, with Manage open when there is a plan
-  openplan() { go('deliveries'); const g = subGroups()[0]; if (g) act.manage({ s: g.map(s => s.id).join(',') }); },
-  manage(d) { history.pushState({ tab: 'deliveries', manage: d.s, depth: (history.state?.depth || 0) + 1 }, ''); S.manage = d.s; render(); document.querySelector('dialog.manage [data-a="pause"],dialog.manage [data-a="resume"]')?.focus(); },
-  closemanage() { if (history.state?.manage) history.back(); else closeManage(); },
-  manageadd() { go('shop'); S.co.mode = 'repeat'; render(); toast('Add paneer, then choose Every week at checkout. It joins your plan.'); },
-  later() {
-    if (S.later) { if (history.state?.later) history.back(); else { S.later = false; render(); } return; }
-    history.pushState({ tab: 'deliveries', later: 1, depth: (history.state?.depth || 0) + 1 }, '');
-    S.later = true; render(); document.getElementById('later-title')?.focus();
-  },
-  // Wallet notices: Add opens Add money with the amount filled in; Back (or Done after paying) returns to Deliveries.
-  walletTopup(d) {
-    history.replaceState({ tab: 'deliveries' }, '');
-    S.walletPrefill = Number(d.n) || null; S.walletReturn = true; go('account', 'wallet');
+  openplan() { nav.tab('deliveries', () => { const g = subGroups()[0]; if (g) nav.open({ k: 'manage', s: g.map(s => s.id).join(',') }); }); },
+  manage(d) { nav.open({ k: 'manage', s: d.s }); },
+  closemanage() { nav.back(); },
+  manageadd() { S.co.mode = 'repeat'; nav.tab('shop'); toast('Add paneer, then choose Every week at checkout. It joins your plan.'); },
+  later() { if (S.later) nav.back(); else nav.open({ k: 'later' }); },
+  // Every top-up entry point (wallet notices on Home and Deliveries, checkout, a plan the wallet cannot cover) opens the
+  // same Add money screen with the amount filled in. Back, or Done once the money is added, returns to where it was opened.
+  walletTopup(d) { if (S.me && Number(d.n) > 0) nav.open({ k: 'topup', n: Math.ceil(Number(d.n)), id: navId() }); },
+  // the community stopped delivering on the plan's weekday: the customer picks one of the days it delivers now
+  async planday(d, button) {
+    if (button.disabled) return;
+    for (const b of document.querySelectorAll('[data-a="planday"]')) b.disabled = true;
+    try {
+      for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'day', day: Number(d.day) });
+      await refresh(); render(); toast(`Your weekly plan now comes on ${DAY_LONG[d.day]}s`);
+    } catch (e) { toast(e.message); await refresh().then(render).catch(() => render()); }
   },
   async switchcod(d) {
     try { for (const id of ids(d)) await api(`/subs/${id}`, 'PUT', { pay: 'cod' }); await refresh(); render(); toast('Your weekly plan is now pay on delivery'); } catch (e) { toast(e.message); }
   },
   reorder(d) {
-    if (cartCount()) return openOrderLayer('confirmOrder', {kind:'replace', id:+d.o});
+    if (cartCount()) return nav.open({ k: 'confirm', kind: 'replace', o: +d.o });
     act.replacecart(d);
   },
   replacecart(d) {
@@ -1707,7 +1774,10 @@ const act = {
       if (first && (!comm || !body.flat)) throw new Error('Choose your community and enter your flat number');
       await api('/me', 'PUT', body); await refresh(); S.dirty = false;
       toast('Profile updated successfully');
-      if (first) { go('shop'); if (cartCount()) openCheckout(); } else render();
+      // opened from checkout, or the first address: return; a cart waiting for the address goes on to checkout
+      const below = NAV.L[NAV.L.length - 2];
+      if (first || below?.k === 'co') nav.back(() => { if (first && cartCount() && !layerOf('co')) openCheckout(); });
+      else render();
     } catch (e) { fail(e); }
   },
   async copyref() {
@@ -1733,8 +1803,7 @@ const act = {
     if (S.manageBusy) return; // a second quick tap must not pause twice or go back past Deliveries
     S.manageBusy = true;
     const body = d.w === 'resume' ? { action: 'pause', until: 'resume' } : { action: 'pause', deliveries: d.w === 'd3' ? 3 : 2 };
-    // Drop the sheet's history entry while S.manage is still set, so the Back handler knows it is only closing the sheet.
-    if (history.state?.manage) history.back(); else closeManage();
+    nav.back(); // the sheet closes once; a second tap finds its buttons disabled
     try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', body); await refresh(); render(); toast('Deliveries paused'); } catch (e) { toast(e.message); render(); }
     finally { S.manageBusy = false; }
   },
@@ -1742,7 +1811,7 @@ const act = {
   // Home "Order again": an empty cart is filled straight away; otherwise the customer chooses replace or add first.
   againcart(d) {
     if (!againLines(+d.o).length) return toast('Those items are not available right now');
-    if (cartCount()) return openOrderLayer('confirmOrder', {kind:'again', id:+d.o});
+    if (cartCount()) return nav.open({ k: 'confirm', kind: 'again', o: +d.o });
     fillAgain(+d.o, false);
   },
   againreplace() { const id = S.confirmOrder?.id; if (!id) return; fillAgain(id, true, true); },
@@ -1751,30 +1820,34 @@ const act = {
     const g = S.subs.filter(s => ids(d).includes(s.id));
     const locked = g.flatMap(s => s.upcoming.filter(u => u.locked && !u.skipped && !u.paused)).map(u => u.date).sort()[0];
     if (!confirm(locked ? `Cancel your weekly plan? Your delivery on ${D(locked)} is already being prepared and will still arrive. Deliveries after that will stop.` : 'Cancel your weekly plan? All upcoming deliveries will stop.')) return;
-    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); await refresh(); if (history.state?.manage) history.back(); else { S.manage = null; render(); } toast('Weekly plan cancelled'); } catch (e) { toast(e.message); }
+    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); await refresh(); if (layerOf('manage')) nav.back(); else render(); toast('Weekly plan cancelled'); } catch (e) { toast(e.message); }
   },
   async subqty(d, button) {
     const s = S.subs.find(x => x.id == d.s);
     const items = s.items.map(i => ({ variant_id: i.variant_id, qty: i.variant_id == d.v ? i.qty + +d.d : i.qty })).filter(i => i.qty > 0);
-    try { if (!items.length) return toast('Use Cancel plan to stop deliveries'); await api(`/subs/${d.s}`, 'PATCH', { action: 'items', items }); await refresh(); render(); refocus(button); toast(s.change_from ? `Updated. Applies from ${DS(s.change_from)}.` : 'Updated'); } catch (e) { toast(e.message); }
+    try { if (!items.length) return toast('Use Cancel plan to stop deliveries'); await api(`/subs/${d.s}`, 'PATCH', { action: 'items', items }); await refresh(); render(); refocus(button); toast(s.change_from ? `Updated. Applies from ${DS(s.change_from)}.` : 'Updated'); }
+    catch (e) { // a wallet plan the wallet would no longer cover: offer to add the difference (or switch below to pay on delivery)
+      const need = e.status === 402 ? weeklyPayable(s.full_price + (s.items.find(i => i.variant_id == d.v)?.price || 0)) - (S.me.available ?? 0) : 0;
+      toast(e.message, need > 0 ? { label: 'Add money', run: () => act.walletTopup({ n: need }) } : null);
+    }
   },
   async subpay(d, button) { try { for (const id of ids(d)) await api(`/subs/${id}`, 'PUT', { pay: d.p }); await refresh(); render(); refocus(button); } catch (e) { toast(e.message); } },
   // ---- orders ----
-  detail(d) { openOrderLayer('detail', +d.o); }, closedetail() { history.back(); },
-  invoice(d) { openOrderLayer('invoice', +d.o); }, closeinvoice() { history.back(); },
-  openorder(d) {
-    const o = S.orders.find(x => x.id == d.o); if (!o) return toast('That order is no longer in your recent list');
-    S.sub = isPastOrder(o) ? 'past' : null; S.tab = 'deliveries'; act.detail(d);
+  detail(d) { nav.open({ k: 'detail', o: +d.o }); }, closedetail() { nav.back(); },
+  invoice(d) { nav.open({ k: 'invoice', o: +d.o }); }, closeinvoice() { nav.back(); },
+  openorder(d) { // a wallet history row: the order opens over the wallet, and Back returns to it
+    if (!S.orders.some(x => x.id == d.o)) return toast('That order is no longer in your recent list');
+    act.detail(d);
   },
-  cancelorder(d) { openOrderLayer('confirmOrder', {kind:'cancel', id:+d.o}); },
-  keeporder() { history.back(); },
+  cancelorder(d) { nav.open({ k: 'confirm', kind: 'cancel', o: +d.o }); },
+  keeporder() { nav.back(); },
   async confirmcancel() {
     const pending = S.confirmOrder;
     if (!pending || pending.busy) return;
     pending.busy = true;
     try {
       await api(`/orders/${pending.id}/cancel`, 'POST', {}); await refresh();
-      if (S.confirmOrder === pending) history.back(); else render();
+      if (S.confirmOrder === pending) nav.back(); else render();
       toast('Order cancelled');
     } catch (e) { toast(e.message); } finally { pending.busy = false; }
   },
@@ -1783,7 +1856,7 @@ const act = {
     try { S.me = await api('/me/notifications', 'PUT', { [d.k]: !cur }); render(); } catch (e) { toast(e.message); }
   },
 
-  rate(d) { openOrderLayer('review', {order_id:+d.o, rating:+d.n || 0, text:''}); },
+  rate(d) { nav.open({ k: 'review', o: +d.o, n: +d.n || 0 }); },
   star(d) {
     const r = S.review;
     if (!r || r.sending) return;
@@ -1798,8 +1871,8 @@ const act = {
     const submit = document.querySelector('.review-submit');
     submit.textContent = 'Submit review'; submit.setAttribute('aria-disabled', 'false');
   },
-  reviewbackdrop() { if (!S.review.rating && !S.review.text) history.back(); },
-  closereview() { history.back(); },
+  reviewbackdrop() { if (!S.review.rating && !S.review.text) nav.back(); },
+  closereview() { nav.back(); },
   async sendreview() {
     const r = S.review;
     if (!r?.rating || r.sending) return;
@@ -1810,7 +1883,7 @@ const act = {
     try {
       await api('/reviews', 'POST', {order_id:r.order_id, rating:r.rating, text:r.text});
       const o = S.orders.find(o => o.id === r.order_id); if (o) o.reviewed = true;
-      if (S.review === r) history.back(); else if (!S.review) render();
+      if (S.review === r) nav.back(); else if (!S.review) render();
       toast('Thank you for your review');
       api('/trust').then(t => { S.trust = t; }).catch(() => {});
     } catch (e) { if (S.review === r) { fail(e); button.setAttribute('aria-disabled','false'); } }
@@ -1824,7 +1897,7 @@ function fillAgain(id, replace, fromSheet) {
   if (replace) S.cart = {};
   for (const l of lines) S.cart[l.variant_id] = Math.min(50, (S.cart[l.variant_id] || 0) + l.qty);
   saveCart();
-  if (fromSheet) history.back(); else render(); // closing the sheet goes back through history, which re-renders Home
+  if (fromSheet) nav.back(); else render(); // closing the sheet goes back through history, which re-renders Home
   toast(replace ? 'Your cart now has this order' : 'Added to your cart');
 }
 // After a re-render, put focus back on the same control (by its data attributes).

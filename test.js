@@ -23,7 +23,7 @@ const M = `http://localhost:${mockSrv.address().port}`;
 Object.assign(process.env, { DB: ':memory:', ADMIN_KEY: 'navera-admin', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', MSG91_BASE: M + '/sms',
   RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 'sec', RAZORPAY_WEBHOOK_SECRET: 'whsec', RAZORPAY_BASE: M + '/rzp',
   WHATSAPP_TOKEN: 'wat', WHATSAPP_PHONE_ID: '111', WHATSAPP_TEMPLATE: 'navera_update', WHATSAPP_BASE: M + '/wa' });
-const { start, clock } = await import('./server.js');
+const { start, clock, testHooks } = await import('./server.js');
 
 const IST = t => Date.parse(t + '+05:30');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -393,6 +393,46 @@ await call('GET', '/admin/production?date=2026-12-05', null, admin);
 const short = (await call('GET', '/orders', null, J.h)).j.find(o => o.sub_id === jp.id && o.date === '2026-12-05');
 assert.equal(short.pay_method, 'cod'); assert.equal(short.paid, 0); assert.equal(short.wallet_short, 1);
 assert.equal(await bal(J.h), 100); // nothing debited
+
+// once the wallet covers it again, the short delivery (not yet being prepared) goes back to the wallet and the notice goes away
+await call('POST', '/admin/wallet', { phone: '9876500031', amount: 100 }, admin);
+const reclaimed = (await call('GET', '/orders', null, J.h)).j.find(o => o.id === short.id);
+assert.equal(reclaimed.pay_method, "wallet"); assert.equal(reclaimed.wallet_short, 0); assert.equal(reclaimed.paid, 0);
+assert.equal((await call('GET', '/me', null, J.h)).j.available, 200 - short.total); // now reserved
+// a wallet plan cannot grow past what the wallet covers for one delivery, by adding at checkout or by changing items
+let r = await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 0) }, J.h);
+assert.equal(r.s, 402); assert.match(r.j.error, /does not cover one delivery at ₹313/);
+assert.equal((await call('PATCH', `/subs/${jp.id}`, { action: 'items', items: items(2, 0) }, J.h)).s, 402);
+assert.equal((await call('PUT', `/subs/${jp.id}`, { items: items(2, 0) }, J.h)).s, 402);
+// checkout and the server look as far ahead for the plan's next delivery: 5 Dec is being prepared, so 12 Dec
+let ps = (await call('GET', '/subs', null, J.h)).j[0];
+assert.equal(ps.next_open, '2026-12-12'); assert.equal(ps.day_closed, false);
+// adding to a plan needs a delivery address, like every other order
+await call('PUT', '/me', { flat: '' }, J.h);
+r = await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 0), pay: 'cod' }, J.h);
+assert.equal(r.s, 400); assert.match(r.j.error, /Add your delivery address first/);
+await call('PUT', '/me', { flat: 'A-101' }, J.h);
+// the apartment stops Saturday deliveries: the plan is not moved silently, adding is refused with the reason, a new day is picked
+await call('PUT', '/admin/communities/1', { days: '0,1' }, admin);
+ps = (await call('GET', '/subs', null, J.h)).j[0];
+assert.equal(ps.day_closed, true); assert.equal(ps.start_date, '2026-11-28');
+r = await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 0), pay: 'cod' }, J.h);
+assert.equal(r.s, 409); assert.equal(r.j.error, 'Saturday deliveries have stopped for your apartment. Pick a new day.');
+assert.equal((await call('PATCH', `/subs/${jp.id}`, { action: 'day', day: 6 }, J.h)).s, 409); // Saturday is not offered
+ps = (await call('PATCH', `/subs/${jp.id}`, { action: 'day', day: 0 }, J.h)).j;
+assert.equal(ps.start_date, '2026-12-06'); assert.equal(ps.day_closed, false); assert.equal(ps.next_open, '2026-12-06');
+await call('PUT', '/admin/communities/1', { days: '6,0,1' }, admin);
+
+// a COMMIT that fails (here: a deferred foreign key) leaves the next save fully all-or-nothing
+const { db, tx } = testHooks;
+db.exec('create table tp(id integer primary key); create table tc(pid integer references tp(id) deferrable initially deferred)');
+db.exec('PRAGMA foreign_keys=ON');
+assert.throws(() => tx(() => db.exec('insert into tc values(99)')), /FOREIGN KEY/);
+db.exec('PRAGMA foreign_keys=OFF');
+assert.throws(() => tx(() => { db.exec('insert into tp values(1)'); throw new Error('half-way'); }), /half-way/);
+assert.equal(db.prepare('select count(*) n from tp').get().n, 0); // rolled back: the second save still ran as one transaction
+tx(() => tx(() => db.exec('insert into tp values(2)'))); // nested saves still join the outer one and commit
+assert.equal(db.prepare('select count(*) n from tp').get().n, 1);
 
 srv.close(); mockSrv.close();
 console.log('all checks passed');
