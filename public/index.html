@@ -369,6 +369,11 @@ body:has(.order-dialog){overflow:hidden}
 .dnotice .row{margin-top:10px}
 .dnotice .btn.sm{height:42px}
 .dnotice .short-note{color:inherit;margin-top:0}
+.dayreq-link{margin-top:10px;font-size:14px}
+.dayreq-thanks{margin-top:10px;font-size:14px;color:var(--nv-green-700);font-weight:500}
+.dayreq .dr-days{gap:8px;margin:8px 0 14px}
+.dayreq .dr-days .chip{min-width:56px;justify-content:center;min-height:44px}
+.dayreq .row:last-child{margin-top:12px}
 .wallet-added p{margin:6px 0 16px}
 .plan-strip b{display:block}
 .plan-line{display:flex;justify-content:space-between;gap:8px;padding:6px 0}
@@ -567,6 +572,7 @@ function validLayers(L) {
       detail: !!order(l.o), invoice: !!order(l.o),
       review: order(l.o)?.status === 'delivered' && !order(l.o).reviewed,
       confirm: !!order(l.o) && (l.kind !== 'cancel' || order(l.o).can_cancel),
+      dayreq: !!S.me?.community_id,
     }[l.k];
     if (ok) out.push(l);
   }
@@ -581,6 +587,7 @@ function applyNav(tab, L, d, how) {
   const done = has('done'); S.done = done ? { kind: done.kind, id: done.id, date: done.date } : null;
   S.confirmPlan = has('plan') ? { date: has('plan').date } : null;
   S.manage = has('manage')?.s || null; S.later = !!has('later');
+  S.dayReq = has('dayreq') ? (S.dayReq || { day: null, note: '' }) : null;
   S.detail = has('detail')?.o ?? null; S.invoice = has('invoice')?.o ?? null;
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
   const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
@@ -602,7 +609,7 @@ function applyNav(tab, L, d, how) {
     const top = topLayer();
     if (SCREENS.has(top?.k)) scrollTo(0, 0);
     document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', later: '#later-title', login: '#phone',
-      manage: 'dialog.manage [data-a="pause"],dialog.manage [data-a="resume"]' }[top?.k] || null)?.focus();
+      manage: 'dialog.manage [data-a="pause"],dialog.manage [data-a="resume"]', dayreq: 'dialog.dayreq [data-a="drday"]' }[top?.k] || null)?.focus();
   } else if (how === 'back') {
     const closed = before[NAV.L.length]; // the lowest layer that closed knows where its screen was scrolled and what opened it
     if (closed && SCREENS.has(closed.k)) scrollTo(0, closed.y || 0);
@@ -813,6 +820,7 @@ function checkoutPage() {
   else if (addTo) dateCard = `<button type="button" class="radio ${co.date === addTo.date ? 'on' : ''}" data-a="date" data-d="${addTo.date}" aria-pressed="${co.date === addTo.date}"><span class="dot"></span><span>Add to your ${DS(addTo.date)} delivery<small>Comes together with what is already on the way.</small></span></button>
       <div class="sec">Or choose another day</div>${chips(S.slots.filter(s => s.date !== addTo.date))}`;
   else dateCard = chips(S.slots) + (repeat && mixed ? '<p class="muted" style="margin-top:8px">The ghee comes once, with this first delivery.</p>' : '');
+  if (!guest && !plan && me.community_id) dateCard += dayReqLink();
   const cutoffNote = !guest && !plan && slot ? `<p class="muted" style="margin-top:8px">Order by ${T(slot.cutoff)}. Freshly prepared for your order.</p>` : '';
   let summary;
   if (!repeat) summary = `<div class="sumline"><span>Product total</span><span>${inr(total)}</span></div>
@@ -979,13 +987,50 @@ const dayOpen = day => day.plan.some(e => !e.u.locked) || day.orders.some(o => o
 // The first delivery still before its cutoff that is also an open delivery day: a one-time cart can join it
 // ("Add to your Sat 12 Dec delivery"). A date the apartment no longer delivers on is never offered.
 const addToDay = () => S.me ? upcomingDays().find(d => dayOpen(d) && S.slots.some(x => x.date === d.date)) || null : null;
-// The apartment stopped delivering on the plan's weekday. The plan is not moved for the customer: they pick a new day.
+// The apartment has no delivery day open at all, so the plan could not be moved: say so, with a way to reach us.
 function dayClosedBlock(g) {
   const ids = g.map(s => s.id).join(','), day = DAY_LONG[new Date(g[0].start_date).getUTCDay()];
-  const days = [...new Set(S.slots.map(x => new Date(x.date).getUTCDay()))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const days = weekdayChips();
   return `<p class="short-note" role="status">${day} deliveries have stopped for your apartment. Pick a new day.</p>
     ${days.length ? `<div class="row">${days.map(d => `<button type="button" class="chip" data-a="planday" data-s="${ids}" data-day="${d}">${DAY_LONG[d]}s</button>`).join('')}</div>`
       : `<p class="muted">No delivery days are open right now. <a href="${waLink('Hi Navera, which day can my weekly plan move to?')}" target="_blank" rel="noopener">Message us</a>.</p>`}`;
+}
+// Under every list of delivery days: "None of these days work?" opens a short request. After sending, the thank-you line
+// takes its place. The customer still picks one of the days above; the request never blocks an order.
+const dayReqLink = () => S.dayReqSent
+  ? '<p class="dayreq-thanks" role="status">Thanks. For now we deliver on the days above. Our team may reach out on WhatsApp.</p>'
+  : '<p class="dayreq-link"><button type="button" class="linkbtn" data-a="dayreq">None of these days work?</button></p>';
+const weekdayChips = () => [...new Set(S.slots.map(x => new Date(x.date).getUTCDay()))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+// The apartment stopped delivering on the plan's weekday, so the plan moved to its next delivery day. Change day picks another.
+function movedNotice(g) {
+  const s0 = g[0], ids = g.map(s => s.id).join(','), cur = new Date(s0.start_date).getUTCDay();
+  const next = g.map(s => s.next_delivery).filter(Boolean).sort()[0];
+  const open = S.changeDay === ids;
+  return `<section class="dnotice moved" role="status"><p>${DAY_LONG[s0.moved_from]} deliveries have stopped for your apartment. ${next ? `Your next delivery is ${DL(next)}.` : `Your plan now comes on ${DAY_LONG[cur]}s.`}</p>
+    ${open ? `<div class="sec" style="margin-top:10px">Deliver my weekly plan on</div><div class="row">${weekdayChips().map(d => `<button type="button" class="chip ${d === cur ? 'on' : ''}" aria-pressed="${d === cur}" data-a="planday" data-s="${ids}" data-day="${d}">${DAY_LONG[d]}s</button>`).join('')}</div>${dayReqLink()}`
+      : `<div class="row"><button type="button" class="btn ghost sm" data-a="changeday" data-s="${ids}" aria-expanded="false">Change day</button></div>`}</section>`;
+}
+// The "None of these days work?" sheet: preferred day and an optional note.
+function dayReqSheet() {
+  const r = S.dayReq, x = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  return `<dialog class="sheet order-dialog dayreq" aria-labelledby="dayreq-title">
+    <div class="review-heading"><h2 id="dayreq-title">Which day works for you?</h2><button class="sheet-x" data-a="closedayreq" aria-label="Close">${x}</button></div>
+    <p class="muted">Tell us the day you would like deliveries. We look at every request for your apartment.</p>
+    <div class="row dr-days" role="group" aria-label="Preferred day">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" class="chip ${r.day === d ? 'on' : ''}" aria-pressed="${r.day === d}" data-a="drday" data-day="${d}" aria-label="${DAY_LONG[d]}">${DAY_LONG[d].slice(0, 3)}</button>`).join('')}</div>
+    <label for="dr-note">Note <span class="muted">(optional)</span></label>
+    <textarea id="dr-note" rows="3" maxlength="200" aria-describedby="dr-count" placeholder="For example: mornings before 8">${esc(r.note)}</textarea>
+    <p class="review-count" id="dr-count">${r.note.length}/200</p>
+    <div class="err" role="alert" id="dr-err"></div>
+    <div class="row"><button class="btn" data-a="senddayreq" ${r.day == null ? 'disabled' : ''}>Send request</button><button class="btn ghost" data-a="closedayreq">Cancel</button></div>
+  </dialog>`;
+}
+function renderDayReq(app) {
+  if (!S.dayReq) return;
+  app.insertAdjacentHTML('beforeend', dayReqSheet());
+  const dialog = app.lastElementChild;
+  dialog.addEventListener('cancel', event => { event.preventDefault(); act.closedayreq(); });
+  dialog.addEventListener('click', event => { if (event.target === dialog && event.clientY < dialog.getBoundingClientRect().top) act.closedayreq(); });
+  dialog.showModal();
 }
 const DONE_SHORT = 'Not charged: your wallet was short. Add money or pay on delivery.';
 // once it is being prepared it can no longer go back to the wallet, so only pay on delivery is offered
@@ -1077,7 +1122,8 @@ function deliveriesView() {
       <button class="btn" data-a="tab" data-t="shop">Order fresh paneer</button>
       <p class="muted" style="margin-top:10px">Or get it every week${pct ? ` and save ${pct}%` : ''}.</p></div></section>${pastLink}</main>`;
   const others = days.slice(1).filter(d => d.orders.length);
-  const closed = groups.filter(g => g[0].day_closed).map(g => `<section class="dnotice">${dayClosedBlock(g)}</section>`).join('');
+  const closed = groups.filter(g => g[0].day_closed).map(g => `<section class="dnotice">${dayClosedBlock(g)}</section>`).join('')
+    + groups.filter(g => !g[0].day_closed && g.some(s => s.moved_from != null)).map(movedNotice).join('');
   return `<main class="dl-page"><h1>Deliveries</h1>${closed}${walletNotice()}
     ${next ? dayCard(next, true) : '<p class="muted pad" style="margin-bottom:12px">No delivery coming up.</p>'}
     ${groups.map(planStrip).join('')}
@@ -1433,6 +1479,7 @@ const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & sup
 function render() {
   const app = document.getElementById('app');
   renderScreen(app);
+  renderDayReq(app);
   showOfflineBar();
 }
 // One shared offline message, under the screen's top bar, unless the screen already shows it in place of its content.
@@ -1742,13 +1789,30 @@ const act = {
   // Every top-up entry point (wallet notices on Home and Deliveries, checkout, a plan the wallet cannot cover) opens the
   // same Add money screen with the amount filled in. Back, or Done once the money is added, returns to where it was opened.
   walletTopup(d) { if (S.me && Number(d.n) > 0) nav.open({ k: 'topup', n: Math.ceil(Number(d.n)), id: navId() }); },
-  // the community stopped delivering on the plan's weekday: the customer picks one of the days it delivers now
+  changeday(d) { S.changeDay = d.s; render(); document.querySelector('.dnotice.moved .chip')?.focus(); },
+  dayreq() { if (S.me?.community_id) nav.open({ k: 'dayreq' }); },
+  closedayreq() { nav.back(); },
+  drday(d) {
+    S.dayReq.day = Number(d.day);
+    for (const b of document.querySelectorAll('[data-a="drday"]')) { const on = b.dataset.day === d.day; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+    document.querySelector('[data-a="senddayreq"]').disabled = false;
+  },
+  async senddayreq(d, button) {
+    if (button.disabled || S.dayReq?.day == null) return;
+    button.disabled = true;
+    try {
+      await api('/day-requests', 'POST', { day: S.dayReq.day, note: S.dayReq.note.trim() });
+      S.dayReqSent = true; S.dayReq = { day: null, note: '' };
+      nav.back();
+    } catch (e) { button.disabled = false; document.getElementById('dr-err').textContent = e.message; }
+  },
+  // Change day (or the apartment stopped the plan's weekday): one of the days the apartment delivers on now
   async planday(d, button) {
     if (button.disabled) return;
     for (const b of document.querySelectorAll('[data-a="planday"]')) b.disabled = true;
     try {
       for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'day', day: Number(d.day) });
-      await refresh(); render(); toast(`Your weekly plan now comes on ${DAY_LONG[d.day]}s`);
+      S.changeDay = null; await refresh(); render(); toast(`Your weekly plan now comes on ${DAY_LONG[d.day]}s`);
     } catch (e) { toast(e.message); await refresh().then(render).catch(() => render()); }
   },
   async switchcod(d) {
@@ -1908,6 +1972,11 @@ function refocus(button) {
 }
 function markDirty() { S.dirty = true; const b = document.getElementById('upd'); if (b) b.disabled = false; }
 document.addEventListener('input', e => {
+  if (e.target.id !== 'dr-note' || !S.dayReq) return;
+  S.dayReq.note = e.target.value.slice(0, 200);
+  document.getElementById('dr-count').textContent = S.dayReq.note.length + '/200';
+});
+document.addEventListener('input', e => {
   if (e.target.id !== 'rtext' || !S.review) return;
   S.review.text = e.target.value;
   document.getElementById('review-count').textContent = S.review.text.length + '/500';
@@ -1934,7 +2003,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
 });
-const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.invoice && !S.confirmOrder;
+const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.invoice && !S.confirmOrder && !S.dayReq;
 setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); }, 30000);
 addEventListener('offline', () => { S.offline = true; showOfflineBar(); });
 addEventListener('online', () => { // back online: drop the message; a screen that had nothing to show loads again

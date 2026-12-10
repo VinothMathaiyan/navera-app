@@ -412,15 +412,49 @@ await call('PUT', '/me', { flat: '' }, J.h);
 r = await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 0), pay: 'cod' }, J.h);
 assert.equal(r.s, 400); assert.match(r.j.error, /Add your delivery address first/);
 await call('PUT', '/me', { flat: 'A-101' }, J.h);
-// the apartment stops Saturday deliveries: the plan is not moved silently, adding is refused with the reason, a new day is picked
-await call('PUT', '/admin/communities/1', { days: '0,1' }, admin);
+// "None of these days work?": the request is saved and never blocks anything
+r = await call('POST', '/day-requests', { day: 3, note: 'Wednesday evenings suit us' }, J.h);
+assert.equal(r.s, 200);
+assert.equal((await call('POST', '/day-requests', { day: 7 }, J.h)).s, 400);
+assert.equal((await call('POST', '/day-requests', { day: 2, note: 'x'.repeat(201) }, J.h)).s, 400);
+let reqs = (await call('GET', '/admin/day-requests', null, admin)).j;
+assert.equal(reqs[0].reason, 'asked'); assert.equal(reqs[0].day, 3); assert.equal(reqs[0].note, 'Wednesday evenings suit us');
+assert.equal(reqs[0].phone, '9876500031'); assert.equal(reqs[0].community, 'Casagrand Irene'); assert.match(reqs[0].link, /^https:\/\/wa\.me\/919876500031\?text=/);
+assert.equal((await call('GET', '/day-requests', null, J.h)).s, 404); // customers cannot read the list
+// skip 19 Dec, then the apartment stops every day: with nowhere to move, the plan stays, adding is refused with the reason
+await call('POST', `/subs/${jp.id}/skip`, { date: '2026-12-19' }, J.h);
+await call('PUT', '/admin/communities/1', { days: '' }, admin);
 ps = (await call('GET', '/subs', null, J.h)).j[0];
-assert.equal(ps.day_closed, true); assert.equal(ps.start_date, '2026-11-28');
+assert.equal(ps.day_closed, true); assert.equal(ps.start_date, '2026-11-28'); assert.equal(ps.moved_from, null);
 r = await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 0), pay: 'cod' }, J.h);
 assert.equal(r.s, 409); assert.equal(r.j.error, 'Saturday deliveries have stopped for your apartment. Pick a new day.');
-assert.equal((await call('PATCH', `/subs/${jp.id}`, { action: 'day', day: 6 }, J.h)).s, 409); // Saturday is not offered
-ps = (await call('PATCH', `/subs/${jp.id}`, { action: 'day', day: 0 }, J.h)).j;
-assert.equal(ps.start_date, '2026-12-06'); assert.equal(ps.day_closed, false); assert.equal(ps.next_open, '2026-12-06');
+// no order is created for a day the apartment no longer delivers on
+clock.now = () => IST('2026-12-11T19:00:00'); // Saturday 12 Dec is past its cutoff
+let dl = (await call('GET', '/admin/delivery?date=2026-12-12', null, admin)).j;
+assert.equal(dl.some(o => o.phone === '9876500031'), false);
+// Sunday and Monday open again: the plan moves to the next delivery day (Sun 13 Dec), the skipped week stays skipped
+await call('PUT', '/admin/communities/1', { days: '0,1' }, admin);
+ps = (await call('GET', '/subs', null, J.h)).j[0];
+assert.equal(ps.start_date, '2026-12-13'); assert.equal(ps.day_closed, false); assert.equal(ps.moved_from, 6);
+assert.deepEqual(ps.upcoming.slice(0, 2).map(u => [u.date, u.skipped]), [['2026-12-13', true], ['2026-12-20', false]]);
+assert.equal(ps.next_delivery, '2026-12-20'); assert.equal(ps.next_open, '2026-12-20');
+reqs = (await call('GET', '/admin/day-requests', null, admin)).j.filter(x => x.reason === 'day stopped' && x.phone === '9876500031');
+assert.equal(reqs.length, 1); assert.equal(reqs[0].day, 6); // the team can follow up
+await call('GET', '/subs', null, J.h); // moving happens once
+assert.equal((await call('GET', '/admin/day-requests', null, admin)).j.filter(x => x.reason === 'day stopped' && x.phone === '9876500031').length, 1);
+// orders are created only on real delivery days: Sunday 20 Dec, never Saturday 19 Dec
+clock.now = () => IST('2026-12-19T19:00:00');
+dl = (await call('GET', '/admin/delivery?date=2026-12-19', null, admin)).j;
+assert.equal(dl.some(o => o.phone === '9876500031'), false);
+dl = (await call('GET', '/admin/delivery?date=2026-12-20', null, admin)).j;
+assert.equal(dl.filter(o => o.phone === '9876500031').length, 1);
+assert.equal((await call('GET', '/orders', null, J.h)).j.filter(o => o.sub_id === jp.id && ['2026-12-12', '2026-12-19'].includes(o.date)).length, 0);
+// Change day: the notice goes, and a pause moves with its deliveries (27 Dec and 3 Jan become Mon 21 and Mon 28 Dec)
+await call('PATCH', `/subs/${jp.id}`, { action: 'pause', deliveries: 2 }, J.h);
+ps = (await call('PATCH', `/subs/${jp.id}`, { action: 'day', day: 1 }, J.h)).j;
+assert.equal(ps.start_date, '2026-12-21'); assert.equal(ps.moved_from, null);
+assert.equal(ps.paused_from, '2026-12-21'); assert.equal(ps.paused_until, '2026-12-28'); assert.equal(ps.next_delivery, '2027-01-04');
+await call('PATCH', `/subs/${jp.id}`, { action: 'resume' }, J.h);
 await call('PUT', '/admin/communities/1', { days: '6,0,1' }, admin);
 
 // a COMMIT that fails (here: a deferred foreign key) leaves the next save fully all-or-nothing

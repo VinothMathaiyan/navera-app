@@ -48,6 +48,8 @@ create table if not exists messages(id integer primary key, phone text, text tex
 create table if not exists payments(id integer primary key, user_id int, rzp_order text unique, rzp_payment text, amount int, status text default 'created', ts int);
 create table if not exists reminders(sub_id int, date text, primary key(sub_id, date));
 create table if not exists reviews(id integer primary key, user_id int, order_id int unique, rating int, text text, approved int default 1, ts int);
+-- a customer's wish for another delivery day (reason 'asked'), or a plan moved because its day stopped (reason 'day stopped')
+create table if not exists day_requests(id integer primary key, user_id int, community_id int, day int, note text, reason text, date text, ts int);
 `);
 
 // upgrade databases created by the first version
@@ -57,7 +59,9 @@ for (const [t, c, d] of [
   ['orders', 'discount', 'int default 0'], ['otps', 'tries', 'int default 0'],
   ['users', 'email', 'text'], ['users', 'gender', 'text'], ['users', 'dob', 'text'], ['users', 'family', 'int'],
   ['orders', 'client_ref', 'text'], ['users', 'notif', 'text'], ['subs', 'paused_from', 'text'],
-  ['orders', 'wallet_short', 'int default 0'] // a weekly delivery on wallet that was not charged because the wallet was short
+  ['orders', 'wallet_short', 'int default 0'], // a weekly delivery on wallet that was not charged because the wallet was short
+  // a plan moved off a weekday its apartment stopped delivering on: the old weekday, and the first delivery on the new one
+  ['subs', 'moved_from', 'int'], ['subs', 'moved_until', 'text']
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
 try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
@@ -145,7 +149,7 @@ const itemsText = oid => q(`select oi.qty, v.label, p.name from order_items oi j
 function slots(cid, n = 4) {
   const c = one('select days from communities where id=? and active=1', cid);
   if (!c) return [];
-  const days = c.days.split(',').map(Number), out = [];
+  const days = String(c.days || '').split(',').filter(Boolean).map(Number), out = [];
   for (let i = 0; i < 40 && out.length < n; i++) {
     const d = addDays(today(), i);
     if (days.includes(dow(d)) && isOpen(d)) out.push({ date: d, cutoff: new Date(cutoffTs(d)).toISOString() });
@@ -199,13 +203,15 @@ function openPlanDates(s, n) {
 }
 
 function dueSubs(date) {
-  return q("select * from subs where status='active'").filter(s => isDue(s, date) && !isPaused(s, date)
+  // orders are created only on a day the apartment really delivers on
+  return q("select * from subs where status='active'").filter(s => isDue(s, date) && !isPaused(s, date) && commDays(s.user_id).includes(dow(date))
     && !one('select 1 from skips where sub_id=? and date=?', s.id, date)
     && !one('select 1 from orders where sub_id=? and date=?', s.id, date));
 }
 
 // Repeat plans turn into real orders only once the cutoff has passed, so customers can edit until then.
 function materialise(date) {
+  moveStoppedPlans();
   if (isOpen(date)) return;
   for (const s of dueSubs(date)) {
     try {
@@ -217,6 +223,41 @@ function materialise(date) {
       if (s.pay_method === 'wallet' && walletStore.funds(u.id).available < o.total)
         msg(u.phone, `Hi ${u.name}, your Navera Fresh wallet balance is ₹${balance(u.id)}. Please add money so your next repeat order is paid automatically.`);
     } catch (e) { console.error('repeat order failed for plan', s.id, e.message); } // e.g. product switched off
+  }
+}
+
+// A plan moves to a new first delivery date. Skips and pauses move with their deliveries: the plan's k-th open delivery
+// on the old day becomes its k-th on the new day, so a skipped or paused week stays skipped or paused.
+function remapPlan(s, start) {
+  const ns = { ...s, start_date: start }, oldD = openPlanDates(s, 60), newD = openPlanDates(ns, 60);
+  const map = d => { const k = oldD.indexOf(d); return k >= 0 ? newD[k] || null : d; };
+  const skips = q('select date from skips where sub_id=?', s.id).map(r => r.date).filter(d => oldD.includes(d));
+  for (const d of skips) run('delete from skips where sub_id=? and date=?', s.id, d);
+  for (const d of skips.map(map).filter(Boolean)) run('insert or ignore into skips values(?,?)', s.id, d);
+  let from = s.paused_from, until = s.paused_until;
+  if (until && until !== PAUSED_OPEN && until >= today()) {
+    const k = oldD.findLastIndex(d => d <= until && (!from || d >= from));
+    until = k >= 0 ? newD[k] || until : (addDays(newD[0] || today(), -1) >= today() ? addDays(newD[0], -1) : null);
+    if (!until) from = null;
+  }
+  if (from && oldD.includes(from)) from = map(from);
+  run('update subs set start_date=?, paused_from=?, paused_until=? where id=?', start, from, until, s.id);
+  return newD[0] || start;
+}
+// The apartment stopped delivering on a plan's weekday: the plan moves to the apartment's next delivery day, the customer
+// sees why on Deliveries, and the team gets a delivery-day request to follow up on.
+function moveStoppedPlans(uid = null) {
+  const plans = uid ? q("select * from subs where status!='cancelled' and user_id=?", uid) : q("select * from subs where status!='cancelled'");
+  for (const s of plans) {
+    if (!dayClosed(s)) continue;
+    const u = one('select * from users where id=?', s.user_id), first = u && slots(u.community_id, 1)[0]?.date;
+    if (!first) continue; // the apartment has no delivery day open at all: nothing to move to
+    tx(() => {
+      const until = remapPlan(s, first);
+      run('update subs set moved_from=?, moved_until=? where id=?', dow(s.start_date), until, s.id);
+      run('insert into day_requests(user_id,community_id,day,note,reason,date,ts) values(?,?,?,?,?,?,?)',
+        u.id, u.community_id, dow(s.start_date), '', 'day stopped', today(), clock.now());
+    });
   }
 }
 
@@ -442,6 +483,16 @@ R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
   });
   return { ok: true };
 });
+// "None of these days work?": the customer tells us which day suits them. It never blocks an order.
+R('POST', '/api/day-requests', 'user', c => {
+  if (!c.u.community_id) bad('Pick your apartment first (Account tab)');
+  const day = Number(c.b.day), note = String(c.b.note ?? '').trim();
+  if (!Number.isInteger(day) || day < 0 || day > 6) bad('Pick a day');
+  if (note.length > 200) bad('Keep the note to 200 characters');
+  if (one('select count(*) n from day_requests where user_id=? and date=?', c.u.id, today()).n >= 5) bad('Thanks, we already have your request.', 429);
+  run('insert into day_requests(user_id,community_id,day,note,reason,date,ts) values(?,?,?,?,?,?,?)', c.u.id, c.u.community_id, day, note, 'asked', today(), clock.now());
+  return { ok: true };
+});
 R('POST', '/api/reviews', 'user', c => {
   const rating = Number(c.b.rating), text = String(c.b.text || '').trim().slice(0, 500);
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) bad('Pick 1 to 5 stars');
@@ -469,8 +520,10 @@ const subOut = s => {
     next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null,
     // the first delivery items can still join: the same look-ahead the server uses when adding (checkout reads this)
     next_open: nextPlanDate(s),
-    // the community no longer delivers on this plan's weekday: the app asks the customer to pick a new day
-    day_closed: dayClosed(s) };
+    // the apartment has no open delivery day at all, so the plan could not be moved
+    day_closed: dayClosed(s),
+    // the plan was moved off a weekday the apartment stopped delivering on; shown on Deliveries until its first new delivery
+    moved_from: s.moved_from != null && s.moved_until >= today() ? s.moved_from : null };
 };
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const commDays = uid => (one('select c.days from users u join communities c on c.id=u.community_id where u.id=? and c.active=1', uid)?.days || '')
@@ -499,10 +552,10 @@ const planItems = id => q('select variant_id, qty from sub_items where sub_id=?'
 const nextPlanDate = s => { for (const d of openPlanDates(s, 12)) if (!isPaused(s, d) && !one('select 1 from skips where sub_id=? and date=?', s.id, d)) return d; return null; };
 // Wallet can pay a weekly plan only when the available balance covers at least one delivery.
 const walletCovers = (u, amount) => walletStore.funds(u.id).available >= amount;
-const mySub = c => one("select * from subs where id=? and user_id=? and status!='cancelled'", c.m[1], c.u.id) || bad('Not found', 404);
+const mySub = c => (moveStoppedPlans(c.u.id), one("select * from subs where id=? and user_id=? and status!='cancelled'", c.m[1], c.u.id) || bad('Not found', 404));
 const setSubItems = (id, rows) => { run('delete from sub_items where sub_id=?', id); for (const r of rows) run('insert into sub_items values(?,?,?)', id, r.id, r.qty); };
 
-R('GET', '/api/subs', 'user', c => q("select * from subs where user_id=? and status!='cancelled' order by id desc", c.u.id).map(subOut));
+R('GET', '/api/subs', 'user', c => (moveStoppedPlans(c.u.id), q("select * from subs where user_id=? and status!='cancelled' order by id desc", c.u.id).map(subOut)));
 R('POST', '/api/subs', 'user', c => {
   ready(c.u);
   const { date, items, every, pay } = c.b;
@@ -544,11 +597,11 @@ const patchSub = c => {
   } else if (a === 'resume') run('update subs set paused_from=null, paused_until=null where id=?', s.id);
   else if (a === 'cancel') run("update subs set status='cancelled', paused_from=null, paused_until=null where id=?", s.id);
   else if (a === 'items') { const rows = weeklyRows(c.b.items, planItems(s.id)); checkWalletRaise(c.u, s, rows); setSubItems(s.id, rows); }
-  else if (a === 'day') { // the community stopped delivering on the plan's weekday: the customer picks a new one
+  else if (a === 'day') { // Change day: one of the apartment's delivery days; skips and pauses move with their deliveries
     ready(c.u);
     const day = Number(c.b.day), date = slots(c.u.community_id, 12).find(x => dow(x.date) === day)?.date;
     if (!date) bad('That day is not open for your apartment. Pick another.', 409);
-    run('update subs set start_date=? where id=?', date, s.id);
+    tx(() => { if (dow(s.start_date) !== day) remapPlan(s, date); run('update subs set moved_from=null, moved_until=null where id=?', s.id); });
   }
   else if (a === 'add') { // "Every week" checkout for a customer who already has a plan: the items join it
     ready(c.u);
@@ -760,7 +813,14 @@ R('PUT', '/api/admin/settings', 'admin', c => {
 });
 R('PUT', '/api/admin/variants/(\\d+)', 'admin', c => { run('update variants set price=coalesce(?,price), active=coalesce(?,active) where id=?', c.b.price ?? null, c.b.active ?? null, c.m[1]); return { ok: true }; });
 R('POST', '/api/admin/communities', 'admin', c => { run('insert into communities(name,days) values(?,?)', String(c.b.name).trim(), c.b.days || '6,0,1'); return { ok: true }; });
-R('PUT', '/api/admin/communities/(\\d+)', 'admin', c => { run('update communities set days=coalesce(?,days), active=coalesce(?,active) where id=?', c.b.days ?? null, c.b.active ?? null, c.m[1]); return { ok: true }; });
+R('PUT', '/api/admin/communities/(\\d+)', 'admin', c => {
+  run('update communities set days=coalesce(?,days), active=coalesce(?,active) where id=?', c.b.days ?? null, c.b.active ?? null, c.m[1]);
+  moveStoppedPlans(); // plans on a weekday that stopped move to the next delivery day now
+  return { ok: true };
+});
+R('GET', '/api/admin/day-requests', 'admin', () => q(`select r.id, r.day, r.note, r.reason, r.date, u.name, u.phone, u.flat, c.name community
+  from day_requests r join users u on u.id=r.user_id left join communities c on c.id=r.community_id order by r.id desc limit 200`)
+  .map(r => ({ ...r, link: `https://wa.me/91${r.phone}?text=${encodeURIComponent(`Hi ${r.name}, this is Navera Fresh about your delivery day.`)}` })));
 
 // ---------- reminders ----------
 // A message goes to each repeat-plan customer reminder_hours before the cutoff, once per delivery, so they can change or skip.

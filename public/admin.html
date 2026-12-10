@@ -67,6 +67,7 @@ async function go(tab) {
       : tab === 'msgs' ? await adm('/messages')
       : tab === 'dues' ? await adm('/dues')
       : tab === 'trust' ? await adm('/trust')
+      : tab === 'dayreqs' ? await adm('/day-requests')
       : await adm('/settings');
   } catch (e) { toast(e.message); S.data = null; }
   render();
@@ -114,6 +115,13 @@ const trustView = d => `<div class="card"><b>Farm story</b><p class="muted">Show
   <div class="card"><b>Customer reviews</b>${d.reviews.map(r => `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div class="row sp"><span><b>${esc(r.name)}</b> ${'★'.repeat(r.rating)}</span>
     <button class="btn g" data-a="review" data-id="${r.id}" data-on="${r.approved ? 0 : 1}">${r.approved ? 'Hide' : 'Show'}</button></div><div>${esc(r.text)}</div></div>`).join('') || '<p class="muted">No reviews yet.</p>'}</div>`;
 
+const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const dayReqView = rs => `<h3>Delivery day requests</h3><p class="muted" style="margin:4px 0 8px">Customers who asked for another delivery day, and plans moved because their day stopped.</p>`
+  + (rs.map(r => `<div class="card dayreq-row"><div class="row sp"><b>${esc(r.name)}</b><span class="badge ${r.reason === 'day stopped' ? 'o' : ''}">${r.reason === 'day stopped' ? 'Day stopped' : 'Asked'}</span></div>
+    <div class="muted">+91 ${esc(r.phone)} · ${esc(r.community || '')}${r.flat ? ' · ' + esc(r.flat) : ''} · ${D(r.date)}</div>
+    <div style="margin:4px 0 8px">${r.reason === 'day stopped' ? `${DAY_LONG[r.day]} stopped; plan moved` : `Prefers ${DAY_LONG[r.day]}`}${r.note ? ': ' + esc(r.note) : ''}</div>
+    <a class="btn g" href="${esc(r.link)}" target="_blank" rel="noopener">WhatsApp</a></div>`).join('') || '<div class="card muted">No requests yet.</div>');
+
 function setupView(d) {
   const s = d.settings;
   return `<div class="card"><b>Batch settings</b>
@@ -141,7 +149,7 @@ function setupView(d) {
 function render() {
   const app = document.getElementById('app');
   if (!S.key) { app.innerHTML = `<h1>Navera Fresh · Owner</h1><div class="card"><p>Enter your owner key</p><div class="row" style="margin-top:8px"><input id="key" type="password" placeholder="Owner key"><button class="btn" data-a="login">Open</button></div></div>`; return; }
-  const view = !S.data ? '' : { batch: batchView, deliver: deliverView, msgs: msgsView, dues: duesView, trust: trustView, setup: setupView }[S.tab](S.data);
+  const view = !S.data ? '' : { batch: batchView, deliver: deliverView, msgs: msgsView, dues: duesView, trust: trustView, dayreqs: dayReqView, setup: setupView }[S.tab](S.data);
   const statsHtml = S.stats ? `
 <div class="row">
   <div class="card" style="flex:1">
@@ -167,7 +175,7 @@ function render() {
   </div>
 </div>
 ` : '';
-  app.innerHTML = `<h1>Navera Fresh · Owner</h1><div class="tabs">${[['batch', 'Batch'], ['deliver', 'Deliveries'], ['msgs', 'Messages'], ['dues', 'Payments due'], ['trust', 'Trust'], ['setup', 'Setup']].map(([t, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${l}</button>`).join('')}</div>${statsHtml}${view}`;
+  app.innerHTML = `<h1>Navera Fresh · Owner</h1><div class="tabs">${[['batch', 'Batch'], ['deliver', 'Deliveries'], ['msgs', 'Messages'], ['dues', 'Payments due'], ['trust', 'Trust'], ['dayreqs', 'Day requests'], ['setup', 'Setup']].map(([t, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}">${l}</button>`).join('')}</div>${statsHtml}${view}`;
 }
 
 const act = {

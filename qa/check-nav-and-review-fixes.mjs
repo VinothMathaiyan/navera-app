@@ -336,31 +336,7 @@ try {
   await pressBack('10. close Later');
   console.log('10. One card for', week2, 'and not repeated under Later:', laterRows.join(', '));
 
-  // 5. The apartment stops delivering on the plan's weekday: say so, offer the days it delivers now, never move silently.
-  const planDay = dow(first), keep = [6, 0, 1].filter(d => d !== planDay);
-  await api('/admin/communities/1', { days: keep.join(',') }, 'PUT', true);
-  await evaluate('refresh().then(render)'); await settle();
-  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  assert.equal(await text('.dnotice p'), `${DAYS[planDay]} deliveries have stopped for your apartment. Pick a new day.`);
-  const offered = await evaluate(`[...document.querySelectorAll('.dnotice [data-a="planday"]')].map(b=>b.textContent)`);
-  assert.deepEqual([...offered].sort(), keep.map(d => DAYS[d] + 's').sort());
-  assert.equal((await api('/subs'))[0].start_date, first, 'not moved');
-  await shot('05a-day-stopped', '.dnotice');
-  // checkout: adding to the plan offers the same days; a one-time cart is not offered the stopped day
-  await cartOf({ 1: 1 }); await tabTo('shop'); await openCheckout();
-  assert.ok(!(await evaluate(`[...document.querySelectorAll('[data-a="date"]')].some(b=>b.dataset.d===${JSON.stringify(first)})`)), 'stopped day not offered for a one-time order');
-  await evaluate("pickFreq('1')"); await settle();
-  assert.ok((await text('.cwrap')).includes(`${DAYS[planDay]} deliveries have stopped for your apartment. Pick a new day.`));
-  assert.ok(await evaluate(q('.ctabar .btn') + '.disabled'), 'cannot add to a stopped day');
-  await shot('05b-day-stopped-checkout', '.cwrap [data-a="planday"]');
-  await tap(`.cwrap [data-a="planday"][data-day="${keep[0]}"]`);
-  await until(`!document.querySelector('[data-a="planday"]') && !${q('.ctabar .btn')}.disabled`);
-  const moved = (await api('/subs'))[0];
-  assert.equal(dow(moved.start_date), keep[0]); assert.equal(moved.day_closed, false);
-  await tap('.ctabar .btn'); await until('!!' + q('dialog[open] [data-a="addplan"]')); await tap('[data-a="addplan"]'); await until('S.done?.kind==="add"');
-  await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !' + q('.dnotice'));
-  await api('/admin/communities/1', { days: '6,0,1' }, 'PUT', true);
-  console.log('5. ' + DAYS[planDay] + ' stopped: notice offers ' + offered.join(', ') + '; picked ' + DAYS[keep[0]] + ' in checkout, then added');
+  // 5. A stopped weekday now moves the plan (business decision, December 2026): see qa/check-delivery-day-requests.mjs.
 
   // 1. and 6. are server checks in npm test: a failed COMMIT never breaks later saves; adding to a plan needs an address.
   // Signed out: the sign-in screen is a screen like any other.
