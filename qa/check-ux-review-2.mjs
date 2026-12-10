@@ -131,7 +131,7 @@ try {
   const one = prices[0], slot = (await api('/slots?community_id=1'))[0];
   await api('/subs', { date: slot.date, items: [{ variant_id: one.id, qty: 1 }], every: 1, pay: 'cod' });
   assert.equal((await api('/subs'))[0].per_delivery, one.checkout, 'server per-delivery price matches checkout');
-  await evaluate('refresh().then(render)'); await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-strip'));
+  await evaluate('refresh().then(render)'); await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-card'));
   await shot('03b-every-week-with-plan', null);
 
   // 4. FSSAI: values left-aligned in one column. Notification preferences: no line above the first row.
@@ -192,26 +192,26 @@ try {
 
   // 8. The plan strip with Manage; Skip on the next delivery. Paused: "Paused · Back on <date>" with Resume.
   const sub0 = await evaluate('S.subs[0]');
-  assert.equal(await evaluate(q('.plan-strip .muted') + '.textContent'), `1 × Fresh Paneer 200 g · ₹${sub0.per_delivery} · Pay on delivery`);
+  assert.equal(await evaluate(q('.plan-card .muted') + '.textContent'), `1 × Fresh Paneer 200 g · ₹${sub0.per_delivery} · Pay on delivery`);
   assert.ok(await evaluate('!!' + q('.next-card [data-a="skip"]')), 'Skip on the next delivery');
-  await shot('08-active-plan-card', '.plan-strip');
+  await shot('08-active-plan-card', '.plan-card');
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
-  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !!' + q('.plan-strip [data-a="resume"]'));
-  assert.equal(await evaluate(q('.plan-strip b') + '.textContent'), `Paused · Back on ${days[2]}`);
-  await shot('09-paused-plan-card', '.plan-strip');
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !!' + q('.plan-card [data-a="resume"]'));
+  assert.equal(await evaluate(q('.plan-card .plan-when b') + '.textContent'), `Paused · Back on ${days[2]}`);
+  await shot('09-paused-plan-card', '.plan-card');
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false');
 
   // 9. Review fixes.
   // a) Account > Wallet > Deliveries (bottom nav) > Manage > Pause: choosing an option closes only the sheet and stays on Deliveries.
   await tap('[data-a="tab"][data-t="account"]'); await until('!!' + q('[data-a="goto"][data-s="wallet"]'));
   await tap('[data-a="goto"][data-s="wallet"]'); await until('!!' + q('#wallet-balance'));
   await tap('nav.bottom-nav [data-t="deliveries"]').catch(async () => { await evaluate("act.tab({t:'deliveries'})"); });
-  await until('S.tab==="deliveries" && !S.sub && !!' + q('.plan-strip [data-a="manage"]'));
-  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]');
+  await until('S.tab==="deliveries" && !S.sub && !!' + q('.plan-card [data-a="manage"]'));
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog [data-w="d2"]');
   await until('S.subs[0]?.paused===true'); await sleep(300); await settle();
-  const where = await evaluate('({tab:S.tab, sub:S.sub, wallet:!!document.getElementById("wallet-balance"), sheet:S.manage, dialog:!!document.querySelector("dialog"), resume:!!document.querySelector(".plan-strip [data-a=resume]")})');
+  const where = await evaluate('({tab:S.tab, sub:S.sub, wallet:!!document.getElementById("wallet-balance"), sheet:S.manage, dialog:!!document.querySelector("dialog"), resume:!!document.querySelector(".plan-card [data-a=resume]")})');
   assert.deepEqual(where, { tab: 'deliveries', sub: null, wallet: false, sheet: null, dialog: false, resume: true }, 'Pause stays on Deliveries');
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false');
   console.log('Pause from Deliveries after Wallet stays on Deliveries');
 
   // b) Signed in, account still loading: Deliveries and Account show placeholders, never the sign-in form.

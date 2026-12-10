@@ -162,9 +162,8 @@ try {
   await cartOf({});
   // Deliveries
   await tabTo('deliveries');
-  await sweep('Manage sheet', () => tap('.plan-strip [data-a="manage"]'));
-  await sweep('Manage sheet, close button', () => tap('.plan-strip [data-a="manage"]'), 1, ['[data-a="closemanage"]']);
-  await sweep('Later weekly dates', () => tap('[data-a="later"]'), 1, ['.later [data-a="later"]']);
+  await sweep('Manage sheet', () => tap('.plan-card [data-a="manage"]'));
+  await sweep('Manage sheet, close button', () => tap('.plan-card [data-a="manage"]'), 1, ['[data-a="closemanage"]']);
   await sweep('order detail > invoice', async () => { await tap(`[data-a="detail"][data-o="${coming.id}"]`); await tap('[data-a="invoice"]'); await until('S.invoice===' + coming.id); }, 2, ['[data-a="closeinvoice"]', '[data-a="closedetail"]']);
   await sweep('cancel order confirm', () => tap(`[data-a="cancelorder"][data-o="${coming.id}"]`), 1, ['[data-a="keeporder"]']);
   await sweep('Past deliveries > detail', async () => { await tap('[data-a="goto"][data-s="past"]'); await tap(`[data-a="detail"][data-o="${old.id}"]`); }, 2);
@@ -189,10 +188,10 @@ try {
   await dbl('[data-a="back2"]'); await until('!S.sub && !NAV.busy'); await sleep(300);
   assert.equal(await evaluate('[history.state.d, S.tab, typeof S].join()'), '0,account,object', 'double tap on Back: back once');
   await tabTo('deliveries');
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog.manage [data-w="d2"]'));
-  await dbl('dialog.manage [data-w="d2"]'); await until('S.subs[0]?.paused===true && !S.manage && !NAV.busy'); await sleep(400); await settle();
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog.manage [data-w="d2"]'));
+  await tap('dialog.manage [data-a="managebreak"]'); await dbl('dialog.manage [data-w="d2"]'); await until('S.subs[0]?.paused===true && !S.manage && !NAV.busy'); await sleep(400); await settle();
   assert.equal(await evaluate('[history.state.d, S.tab, topScreen()?.k||"root", !!document.querySelector("dialog")].join()'), '0,deliveries,root,false', 'Pause double tap: closes the sheet once');
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false');
   await tap(`[data-a="cancelorder"][data-o="${coming.id}"]`); await dbl('[data-a="keeporder"]'); await until('!S.confirmOrder && !NAV.busy'); await sleep(300);
   assert.equal(await evaluate('[history.state.d, S.tab].join()'), '0,deliveries', 'Keep order double tap: closes once');
   console.log('Double taps: one entry per open, one Back per close, Pause once');
@@ -209,7 +208,7 @@ try {
   await reload();
   assert.deepEqual(await evaluate('[history.state.d, S.prodInfo]'), [0, null], 'reload on a product page starts on Home');
   await tabTo('deliveries');
-  await sweep('after reload on a product page: Deliveries Manage', () => tap('.plan-strip [data-a="manage"]'));
+  await sweep('after reload on a product page: Deliveries Manage', () => tap('.plan-card [data-a="manage"]'));
   console.log('After a reload: starts on Home, Back works');
 
   // ---------- The 10 review fixes ----------
@@ -328,12 +327,10 @@ try {
   await evaluate('refresh().then(render)'); await tabTo('deliveries');
   assert.equal(await evaluate(`document.querySelectorAll('.next-card[data-date="${week2}"]').length`), 1);
   assert.equal(await evaluate(`document.querySelectorAll('.next-card[data-date="${week2}"] [data-a="skip"]').length`), 1, 'one Skip, for the weekly part');
-  await tap('[data-a="later"]'); await until('!!' + q('.later'));
-  const laterRows = await evaluate(`[...document.querySelectorAll('.later .line b')].map(b=>b.textContent)`);
+  const laterRows = await evaluate(`[...document.querySelectorAll('.plan-card .cal .line b')].map(b=>b.textContent)`);
   assert.ok(!laterRows.includes(await DSx(week2)), 'not listed again under Later weekly dates: ' + laterRows);
   assert.equal(await evaluate(`[...document.querySelectorAll('[data-a="skip"]')].filter(b=>b.dataset.d===${JSON.stringify(week2)}).length`), 1, 'one Skip for that date on the page');
   await shot('10-one-card-per-date', `.next-card[data-date="${week2}"]`);
-  await pressBack('10. close Later');
   console.log('10. One card for', week2, 'and not repeated under Later:', laterRows.join(', '));
 
   // 5. A stopped weekday now moves the plan (business decision, December 2026): see qa/check-delivery-day-requests.mjs.

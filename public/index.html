@@ -379,7 +379,11 @@ body:has(.order-dialog){overflow:hidden}
 .dayreq .dr-days .chip{min-width:56px;justify-content:center;min-height:44px}
 .dayreq .row:last-child{margin-top:12px}
 .wallet-added p{margin:6px 0 16px}
-.plan-strip b{display:block}
+.plan-card .plan-title{font-size:18px;margin:0}
+.plan-card .plan-when{margin:6px 0 0}
+.plan-card .plan-sub{font-size:15px;margin:16px 0 4px;padding-top:12px;border-top:1px solid var(--nv-border)}
+.break-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;margin-top:18px;padding:0 2px;border:0;border-top:1px solid var(--nv-border);background:none;font:inherit;font-weight:600;color:var(--nv-green-700);cursor:pointer;text-align:left}
+.break-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
 .plan-line{display:flex;justify-content:space-between;gap:8px;padding:6px 0}
 .rowbtn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;padding:16px;min-height:56px}
 .rowbtn svg{flex:none;color:var(--nv-green-700)}
@@ -471,7 +475,7 @@ function loadCart() { try { return JSON.parse(sessionStorage.nv_cart || '{}'); }
 function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } catch { /* private mode */ } }
 const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
 const ME = () => S.me || GUEST_ME;
-const S = { offline: false, loading: true, guestSlots: [], manage: null, later: false, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
+const S = { offline: false, loading: true, guestSlots: [], manage: null, manageBreak: null, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
   sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, invoice: null, confirmOrder: null };
 
 async function api(p, m = 'GET', b) {
@@ -565,7 +569,7 @@ function validLayers(L) {
   const out = [], order = id => S.orders.find(o => o.id === id);
   for (const l of L) {
     const ok = {
-      login: !S.me, done: true, later: true,
+      login: !S.me, done: true,
       co: cartCount() > 0,
       plan: out.some(x => x.k === 'co') && !!myPlan(),
       topup: !!S.me,
@@ -591,7 +595,8 @@ function applyNav(tab, L, d, how) {
   S.tab = NAV.tab; S.sub = sub; S.prodInfo = has('prod')?.kind || null; S.sheet = !!has('co'); S.loginOpen = !!has('login');
   const done = has('done'); S.done = done ? { kind: done.kind, id: done.id, date: done.date } : null;
   S.confirmPlan = has('plan') ? { date: has('plan').date } : null;
-  S.manage = has('manage')?.s || null; S.later = !!has('later');
+  if (has('manage')?.s !== S.manage) S.manageBreak = null; // a newly opened Manage starts collapsed
+  S.manage = has('manage')?.s || null;
   S.dayReq = has('dayreq') ? (S.dayReq || { day: null, note: '' }) : null;
   S.detail = has('detail')?.o ?? null; S.invoice = has('invoice')?.o ?? null;
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
@@ -613,8 +618,8 @@ function applyNav(tab, L, d, how) {
   if (how === 'open') {
     const top = topLayer();
     if (SCREENS.has(top?.k)) scrollTo(0, 0);
-    document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', later: '#later-title', login: '#phone',
-      manage: 'dialog.manage [data-a="pause"],dialog.manage [data-a="resume"]', dayreq: 'dialog.dayreq [data-a="drday"]', qtop: 'dialog.qtop .sheet-x' }[top?.k] || null)?.focus();
+    document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', login: '#phone',
+      manage: 'dialog.manage [data-a="subqty"],dialog.manage .sheet-x', dayreq: 'dialog.dayreq [data-a="drday"]', qtop: 'dialog.qtop .sheet-x' }[top?.k] || null)?.focus();
   } else if (how === 'back') {
     const closed = before[NAV.L.length]; // the lowest layer that closed knows where its screen was scrolled and what opened it
     if (closed && SCREENS.has(closed.k)) scrollTo(0, closed.y || 0);
@@ -1105,37 +1110,34 @@ function dayCard(day, next) {
     ${next && dayOpen(day) ? `<button class="linkbtn" data-a="tab" data-t="shop">Add ghee or more paneer ›</button>` : ''}
   </div></section>`;
 }
-// The weekly plan in one line, with Manage (Resume when paused).
-function planStrip(g) {
+// "Your weekly plan": what comes every week, Manage (Resume when paused), and the plan's upcoming weekly dates that
+// are not already shown as a delivery card above, each with Skip or Undo.
+function upcomingWeekly(shown, g) {
+  const by = {};
+  for (const s of g) if (!s.day_closed) for (const u of s.upcoming) if (!shown.has(u.date) && !hasOrderFor(s, u.date)) (by[u.date] ||= []).push({ s, u });
+  return Object.keys(by).sort().slice(0, 4).map(d => ({ date: d, es: by[d] }));
+}
+function planCard(g, shown) {
   const s0 = g[0], ids = g.map(s => s.id).join(','), paused = g.every(s => s.paused), pausedOpen = paused && g.some(s => s.paused_open);
   const backOn = g.map(s => s.back_on).filter(Boolean).sort().pop(), per = g.reduce((t, s) => t + s.per_delivery, 0);
   const days = new Date(s0.start_date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' }) + 's';
   const what = `${esc(g.map(s => lineText(s.items)).join(', '))} · ${inr(per)} · ${s0.pay_method === 'wallet' ? 'Wallet' : 'Pay on delivery'}`;
-  return `<section class="card plan-strip"><div class="pb">
-    <div class="rowcard"><div style="min-width:0"><b>${paused ? (pausedOpen || !backOn ? 'Paused until you resume' : `Paused · Back on ${DS(backOn)}`) : `Weekly plan · ${days}`}</b>
-      <div class="muted">${what}</div></div>
-    ${paused ? `<button class="btn sm" data-a="resume" data-s="${ids}">Resume</button>` : `<button class="btn ghost sm" data-a="manage" data-s="${ids}">Manage</button>`}</div>
+  const dates = upcomingWeekly(shown, g);
+  const rows = dates.map(({ date, es }) => {
+    const ids = es.map(e => e.s.id).join(','), locked = es.some(e => e.u.locked), paused = es.every(e => e.u.paused), skipped = es.every(e => e.u.skipped);
+    const txt = es.map(e => lineText(e.s.items)).join(', '), sum = es.reduce((t, e) => t + e.s.per_delivery, 0);
+    return `<div class="line"><div style="min-width:0"><b>${DS(date)}</b> ${skipped ? '<span class="badge o">Skipped</span>' : paused ? '<span class="badge o">Paused</span>' : locked ? '<span class="badge">Being prepared</span>' : ''}
+        <div class="muted" style="${skipped ? 'text-decoration:line-through' : ''}">${esc(txt)} · ${inr(sum)}</div></div>
+      ${locked || paused ? '' : skipped ? `<button class="btn ghost sm" data-a="skip" data-s="${ids}" data-d="${date}" data-u="1">Undo</button>` : `<button class="btn ghost sm" data-a="skip" data-s="${ids}" data-d="${date}">Skip</button>`}</div>`;
+  }).join('');
+  return `<section class="card plan-card" aria-labelledby="plan-title-${s0.id}"><div class="pb">
+    <div class="rowcard"><h2 id="plan-title-${s0.id}" class="plan-title">Your weekly plan</h2>
+      ${paused ? `<button class="btn sm" data-a="resume" data-s="${ids}">Resume</button>` : `<button class="btn ghost sm" data-a="manage" data-s="${ids}">Manage</button>`}</div>
+    <p class="plan-when"><b>${paused ? (pausedOpen || !backOn ? 'Paused until you resume' : `Paused · Back on ${DS(backOn)}`) : days}</b></p>
+    <div class="muted">${what}</div>
     ${paused ? `<button class="linkbtn" data-a="manage" data-s="${ids}">Manage plan</button>` : ''}
+    ${rows ? `<h3 class="plan-sub">Upcoming weekly dates</h3><div class="cal">${rows}</div><p class="pill-note" style="margin-top:6px">Changes apply to deliveries not yet being prepared.</p>` : ''}
   </div></section>`;
-}
-// Weekly dates after the next delivery, so a customer can skip a week ahead. Collapsed until asked for.
-function laterDates(shown) {
-  const by = {};
-  for (const s of S.subs) if (!s.day_closed) for (const u of s.upcoming) if (!shown.has(u.date) && !hasOrderFor(s, u.date)) (by[u.date] ||= []).push({ s, u });
-  return Object.keys(by).sort().slice(0, 4).map(d => ({ date: d, es: by[d] }));
-}
-function laterBlock(shown) {
-  const dates = laterDates(shown);
-  if (!dates.length) return '';
-  if (!S.later) return `<button class="later-link" data-a="later" aria-expanded="false">Later weekly dates <span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>`;
-  return `<section class="card later"><div class="pb"><div class="rowcard"><h3 id="later-title" tabindex="-1">Later weekly dates</h3><button class="linkbtn" data-a="later" aria-expanded="true">Hide</button></div>
-    <div class="cal">${dates.map(({ date, es }) => {
-      const ids = es.map(e => e.s.id).join(','), locked = es.some(e => e.u.locked), paused = es.every(e => e.u.paused), skipped = es.every(e => e.u.skipped);
-      const txt = es.map(e => lineText(e.s.items)).join(', '), sum = es.reduce((t, e) => t + e.s.per_delivery, 0);
-      return `<div class="line"><div style="min-width:0"><b>${DS(date)}</b> ${skipped ? '<span class="badge o">Skipped</span>' : paused ? '<span class="badge o">Paused</span>' : locked ? '<span class="badge">Being prepared</span>' : ''}
-          <div class="muted" style="${skipped ? 'text-decoration:line-through' : ''}">${esc(txt)} · ${inr(sum)}</div></div>
-        ${locked || paused ? '' : skipped ? `<button class="btn ghost sm" data-a="skip" data-s="${ids}" data-d="${date}" data-u="1">Undo</button>` : `<button class="btn ghost sm" data-a="skip" data-s="${ids}" data-d="${date}">Skip</button>`}</div>`;
-    }).join('')}</div><p class="pill-note" style="margin-top:6px">Changes apply to deliveries not yet being prepared.</p></div></section>`;
 }
 // One wallet notice at most: a weekly delivery the wallet could not pay, then a wallet plan running low, then the general nudge.
 function walletNotice() {
@@ -1165,31 +1167,26 @@ function deliveriesView() {
   const others = days.slice(1).filter(d => d.orders.length);
   const closed = groups.filter(g => g[0].day_closed).map(g => `<section class="dnotice">${dayClosedBlock(g)}</section>`).join('')
     + groups.filter(g => !g[0].day_closed && g.some(s => s.moved_from != null)).map(movedNotice).join('');
+  // delivery cards by date, earliest first; then the weekly plan with its upcoming weekly dates
+  const shown = new Set([next?.date, ...others.map(d => d.date)]);
   return `<main class="dl-page"><h1>Deliveries</h1>${closed}${walletNotice()}
     ${next ? dayCard(next, true) : '<p class="muted pad" style="margin-bottom:12px">No delivery coming up.</p>'}
-    ${groups.map(planStrip).join('')}
     ${others.map(d => dayCard(d, false)).join('')}
-    ${laterBlock(new Set([next?.date, ...others.map(d => d.date)]))}
+    ${groups.map(g => planCard(g, shown)).join('')}
     ${pastLink}</main>`;
 }
-// Manage: pause or resume, change items, payment method and cancel, in one sheet.
+// Manage: change items and payment method; pausing and cancelling sit under "Need a break?", collapsed until asked for.
 function manageSheet() {
   const ids = S.manage, g = S.subs.filter(s => ids.split(',').map(Number).includes(s.id));
   if (!g.length) return '';
   const s0 = g[0], paused = g.every(s => s.paused), pausedOpen = paused && g.some(s => s.paused_open), backOn = g.map(s => s.back_on).filter(Boolean).sort().pop();
   const per = g.reduce((t, s) => t + s.per_delivery, 0), wallet = s0.pay_method === 'wallet', walletOk = wallet || (S.me.available ?? 0) >= per;
-  const change = g.map(s => s.change_from).filter(Boolean).sort()[0];
+  const change = g.map(s => s.change_from).filter(Boolean).sort()[0], brk = S.manageBreak ?? paused; // a paused plan opens on Resume
   const dates = (s0.upcoming || []).filter(u => !u.locked).map(u => u.date);
   const opt = (w, title, sub) => `<button type="button" class="radio" data-a="pause" data-s="${ids}" data-w="${w}"><span class="dot"></span><span>${title}<small>${sub}</small></span></button>`;
   const x = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
   return `<dialog class="sheet order-dialog manage" aria-labelledby="manage-title">
     <div class="review-heading"><h2 id="manage-title">Your weekly plan</h2><button class="sheet-x" data-a="closemanage" aria-label="Close">${x}</button></div>
-    <div class="sec">${paused ? 'Paused' : 'Pause'}</div>
-    ${paused ? `<p class="muted">${pausedOpen || !backOn ? 'Paused until you resume.' : `Back on ${DS(backOn)}.`}</p><button class="btn full" style="margin-top:8px" data-a="resume" data-s="${ids}">Resume</button>`
-      : `<p class="muted">A delivery already being prepared still arrives. You can resume any time.</p>
-      ${dates.length >= 3 ? opt('d2', 'Pause 2 deliveries', `${DS(dates[0])} and ${DS(dates[1])} · Back on ${DS(dates[2])}`) : ''}
-      ${dates.length >= 4 ? opt('d3', 'Pause 3 deliveries', `${DS(dates[0])} to ${DS(dates[2])} · Back on ${DS(dates[3])}`) : ''}
-      ${opt('resume', 'Until I resume', 'No deliveries until you tap Resume')}`}
     <div class="sec">Change items</div>
     ${g.flatMap(s => s.items.map(i => { const ghee = isGheeV(i.variant_id), name = `${esc(i.name)} ${esc(i.label)}`;
       return `<div class="vrow"><div>${name}<div class="muted">${inr(i.price)} each${ghee ? ' · ghee is no longer weekly' : ''}</div></div>
@@ -1198,7 +1195,16 @@ function manageSheet() {
     <button class="linkbtn" data-a="manageadd">Add a product ›</button>
     <div class="sec">Payment method</div>
     <div class="row"><button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet" aria-pressed="${wallet}">Wallet${walletOk ? '' : `<small class="chip-sub">${inr(Math.max(0, S.me.available ?? 0))} · Tap to add money</small>`}</button><button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod" aria-pressed="${!wallet}">Pay on delivery</button></div>
-    <div style="margin-top:18px;border-top:1px solid var(--nv-border);padding-top:6px"><button class="btn-text-danger" style="padding:0" data-a="cancelsub" data-s="${ids}">Cancel plan</button></div>
+    <button type="button" class="break-toggle" data-a="managebreak" aria-expanded="${brk}" aria-controls="manage-break">Need a break? Pause or cancel <span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>
+    <div id="manage-break"${brk ? '' : ' hidden'}>
+      <div class="sec">${paused ? 'Paused' : 'Pause'}</div>
+      ${paused ? `<p class="muted">${pausedOpen || !backOn ? 'Paused until you resume.' : `Back on ${DS(backOn)}.`}</p><button class="btn full" style="margin-top:8px" data-a="resume" data-s="${ids}">Resume</button>`
+        : `<p class="muted">A delivery already being prepared still arrives. You can resume any time.</p>
+        ${dates.length >= 3 ? opt('d2', 'Pause 2 deliveries', `${DS(dates[0])} and ${DS(dates[1])} · Back on ${DS(dates[2])}`) : ''}
+        ${dates.length >= 4 ? opt('d3', 'Pause 3 deliveries', `${DS(dates[0])} to ${DS(dates[2])} · Back on ${DS(dates[3])}`) : ''}
+        ${opt('resume', 'Until I resume', 'No deliveries until you tap Resume')}`}
+      <div style="margin-top:18px;border-top:1px solid var(--nv-border);padding-top:6px"><button class="btn-text-danger" style="padding:0" data-a="cancelsub" data-s="${ids}">Cancel plan</button></div>
+    </div>
   </dialog>`;
 }
 
@@ -1830,7 +1836,11 @@ const act = {
   manage(d) { nav.open({ k: 'manage', s: d.s }); },
   closemanage() { nav.back(); },
   manageadd() { S.co.mode = 'repeat'; nav.tab('shop'); toast('Add paneer, then choose Every week at checkout. It joins your plan.'); },
-  later() { if (S.later) nav.back(); else nav.open({ k: 'later' }); },
+  managebreak(d, button) { // in-sheet disclosure: shown or hidden in place, focus stays on the toggle
+    S.manageBreak = !(S.manageBreak ?? button.getAttribute('aria-expanded') === 'true');
+    button.setAttribute('aria-expanded', String(S.manageBreak));
+    document.getElementById('manage-break').hidden = !S.manageBreak;
+  },
   // Every top-up entry point (wallet notices on Home and Deliveries, checkout, a plan the wallet cannot cover) opens the
   // same Add money screen with the amount filled in. Back, or Done once the money is added, returns to where it was opened.
   walletTopup(d) { if (S.me && Number(d.n) > 0) nav.open({ k: 'topup', n: Math.ceil(Number(d.n)), id: navId() }); },

@@ -138,7 +138,7 @@ try {
 
   // 2. Serif headings: normal word gaps everywhere. Before/after shot: the old rule put back for one picture.
   await headingsNormal('Home');
-  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-strip'));
+  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-card'));
   await headingsNormal('Deliveries');
   const broken = '#app :is(h1,h2,h3){font-variant-numeric:lining-nums tabular-nums!important}';
   await evaluate(`(()=>{const s=document.createElement('style');s.id='qa-before';s.textContent=${JSON.stringify(broken)};document.head.append(s)})()`);
@@ -151,18 +151,18 @@ try {
 
   // 3. Back: an open sheet closes first and the screen stays.
   const steps0 = await evaluate('history.length');
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
   await back();
-  await until('!document.querySelector("dialog") && S.manage===null && S.tab==="deliveries" && !!' + q('.plan-strip'));
+  await until('!document.querySelector("dialog") && S.manage===null && S.tab==="deliveries" && !!' + q('.plan-card'));
   assert.equal(await evaluate(q('.dl-page h1') + '.textContent'), 'Deliveries');
   // the Escape key / Android back gesture on the open dialog takes the same path
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog[open]'));
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog[open]'));
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await until('!document.querySelector("dialog") && S.tab==="deliveries" && !history.state?.L?.some(l=>l.k==="manage")');
   // choosing an option also drops the sheet's entry, so the next Back is not a dead press
-  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !document.querySelector("dialog")');
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !document.querySelector("dialog")');
   await settle(); assert.ok(!(await evaluate('history.state?.L?.some(l=>l.k==="manage")')));
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false');
   console.log('History entries before/after the sheet tests:', steps0, await evaluate('history.length'));
   // detail screens: product, then profile and wallet from Account
   await tap('[data-a="tab"][data-t="shop"]'); await tap('button.pimg[data-kind="paneer"]'); await until('!!' + q('.calm-badges'));
@@ -235,9 +235,9 @@ try {
   const failing = (async () => { for (;;) { const p = await wait(() => paused.shift(), 'paused request', 50).catch(() => null); if (!p || p === 'stop') return;
     await cdp('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }); } })();
   await tap('[data-a="tab"][data-t="shop"]'); await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.offline-bar .offline-panel'));
-  assert.ok(await evaluate('!!' + q('.plan-strip')), 'what was already loaded stays on screen');
+  assert.ok(await evaluate('!!' + q('.plan-card')), 'what was already loaded stays on screen');
   paused.push('stop'); await failing; await cdp('Fetch.disable');
-  await tap('.offline-panel [data-a="retryload"]'); await until('!' + q('.offline-panel') + ' && !!' + q('.plan-strip'));
+  await tap('.offline-panel [data-a="retryload"]'); await until('!' + q('.offline-panel') + ' && !!' + q('.plan-card'));
   // c) No connection on first open: the message takes the place of the screen, and Try again loads it.
   await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/catalog*' }] });
   await cdp('Page.navigate', { url: origin });

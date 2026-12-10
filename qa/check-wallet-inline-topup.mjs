@@ -151,7 +151,7 @@ try {
   await evaluate('refresh().then(render)'); await settle();
   const per = (await api('/subs'))[0].per_delivery, inrx = n => evaluate(`inr(${n})`);
   await tabTo('deliveries');
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
   const walletChip = 'dialog.manage [data-a="subpay"][data-p="wallet"]';
   assert.equal(await evaluate(q(walletChip) + '.disabled'), false, 'never disabled');
   assert.equal(await text(walletChip), 'Wallet ₹0 · Tap to add money');
