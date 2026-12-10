@@ -446,11 +446,16 @@ async function api(p, m = 'GET', b) {
   return j;
 }
 function toast(t) { const e = document.getElementById('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 3400); }
+// Product pages and checkout record their depth in history. Switching screens from one of them first goes back past
+// those entries, so the next phone Back is never a dead press; the popstate that follows only finishes the switch.
+let finishGo = null;
 function go(tab, sub = null) {
   if (tab === 'orders') S.orderTab = null;
   S.detail = S.invoice = S.review = S.confirmOrder = null;
   S.tab = tab; S.sub = sub; S.sheet = false; S.prodInfo = null;
-  if (sub) { history.pushState({ tab, sub }, ''); }
+  const push = () => { if (sub) history.pushState({ tab, sub }, ''); };
+  const depth = history.state?.depth || 0;
+  if (depth) { finishGo = push; history.go(-depth); } else push();
   if (isWalletPage(sub)) openWalletPage();
   if (sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
   if (sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
@@ -475,6 +480,7 @@ function closeProduct() {
   document.querySelector(`${productTrigger}[data-kind="${CSS.escape(kind)}"]`)?.focus();
 }
 window.addEventListener('popstate', ({state}) => {
+  if (finishGo) { const f = finishGo; finishGo = null; return f(); }
   // Back closes the top layer first: an open sheet, then a detail screen
   if (S.pauseSheet && !state?.pauseSheet) return closePauseSheet();
   if (S.prodInfo && !state?.prod && !S.sheet && !S.done) return closeProduct();
@@ -682,8 +688,10 @@ function nextPlanCard() {
 window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
 
 // one simple checkout page: items, delivery, payment and the price summary together
+// The weekly-plan price: the discount is rounded once on the whole total, exactly as the server's subDiscount does.
+const weeklyPayable = total => total - Math.round(total * (S.cat.sub_discount_pct || 0) / 100);
 function checkoutPayable(total = cartTotal()) {
-  return S.co.mode === 'repeat' ? total - Math.round(total * S.cat.sub_discount_pct / 100) : total;
+  return S.co.mode === 'repeat' ? weeklyPayable(total) : total;
 }
 function checkoutPage() {
   const me = ME(), guest = !S.me, items = cartItems(), total = cartTotal(), co = S.co, available = me.available ?? 0, pct = S.cat.sub_discount_pct;
@@ -866,9 +874,8 @@ function subGroupCard(g) {
     <div class="row"><button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet">Wallet</button><button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod">Pay on delivery</button></div>
     <div style="margin-top:14px"><button class="btn-text-danger" style="padding:0" data-a="cancelsub" data-s="${ids}">Cancel plan</button></div></div></section>`;
 }
-// Pause choices for one plan group. "Until I resume" has no end date.
 // Pause choices for one plan group, counted in deliveries. Dates start at the first delivery still before its cutoff;
-// one already being prepared is not paused and still arrives. "Skip next delivery" covers a single week.
+// one already being prepared is not paused and still arrives. "Until I resume" has no end date.
 const DS = d => D(d).replace(',', ''); // "Sat 12 Dec"
 function pauseSheet() {
   const ids = S.pauseSheet, g = S.subs.filter(s => ids.split(',').map(Number).includes(s.id));
@@ -883,14 +890,14 @@ function pauseSheet() {
   </dialog>`;
 }
 
-// A pack's price on a weekly plan, rounded exactly as checkout and the server round it (checkoutPayable, subDiscount)
-const weekly = price => price - Math.round(price * (S.cat.sub_discount_pct || 0) / 100);
+// One pack's weekly price. Several packs are priced together by weeklyPayable, so their total can be ₹1 below the sum.
+const weekly = price => weeklyPayable(price);
 const weeklyPrice = price => weekly(price) < price
   ? `<div class="wkp"><b>${inr(weekly(price))} per week</b> <s>${inr(price)}</s></div>`
   : `<div class="wkp"><b>${inr(price)} per week</b></div>`;
 function subsView() {
   const pct = S.cat.sub_discount_pct, n = cartCount();
-  const regular = cartTotal(), mine = regular - Math.round(regular * pct / 100);
+  const regular = cartTotal(), mine = weeklyPayable(regular);
   const hero = `<div class="subhero"><h1 style="font-size:22px;color:var(--nv-green-900)">${PLAN_NAME}</h1><p style="color:var(--nv-green-900);font-size:14px;margin-top:4px">${pct ? `Save ${pct}% on every delivery. ` : ''}Skip or pause whenever you need to.</p></div>`;
   const start = `<section class="card" id="builder"><div class="pb"><h3>Build your weekly plan</h3>
     ${S.cat.products.map(p => `<div class="sec">${esc(p.name)}</div>${p.variants.map(v => `<div class="vrow"><div><span class="vl">${esc(v.label)}</span>${weeklyPrice(v.price)}</div>${stepper(v.id)}</div>`).join('')}`).join('')}
@@ -1301,7 +1308,7 @@ function defaultPay() {
 function openCheckout(replace = false) {
   if (!cartCount()) return toast('Your cart is empty');
   if (!S.co.picked) S.co.pay = defaultPay(); // a choice made earlier in this visit is kept
-  S.sheet = true; history[replace ? 'replaceState' : 'pushState']({ co: 1 }, ''); render(); scrollTo(0, 0);
+  S.sheet = true; history[replace ? 'replaceState' : 'pushState']({ co: 1, depth: (history.state?.depth || 0) + (replace ? 0 : 1) }, ''); render(); scrollTo(0, 0);
   updateCheckoutFunds();
 }
 let checkoutFundsRequest = 0;
@@ -1408,6 +1415,8 @@ const act = {
   signin() { S.loginOpen = true; S.loginMsg = ''; S.step = 1; render(); },
   browse() { stopSmsAutofill(); S.loginOpen = false; S.loginMsg = ''; S.step = 1; render(); },
   async tab(d) {
+    // signed in but the account is still loading (or failed to load): show that tab's placeholders, never the sign-in form
+    if (!S.me && S.token) { S.tab = d.t; S.sub = null; return render(); }
     if (!S.me && !['shop', 'subs'].includes(d.t)) { S.loginOpen = true; S.step = 1; S.loginMsg = d.t === 'orders' ? 'Sign in to see your orders.' : 'Sign in to open your account.'; return render(); }
     go(d.t); if (S.me) await refresh().then(render).catch(() => render());
   },
@@ -1415,7 +1424,7 @@ const act = {
   back2() { if (history.state?.sub) history.back(); else { S.sub = null; render(); } },
   product(d, button) { // a screen of its own in history: phone Back returns to where it was opened
     productTrigger = button.tagName.toLowerCase();
-    history.pushState({ tab: S.tab, prod: d.kind }, '');
+    history.pushState({ tab: S.tab, prod: d.kind, depth: (history.state?.depth || 0) + 1 }, '');
     S.prodInfo = d.kind;
     render(); scrollTo(0, 0);
     document.getElementById('product-title').focus();
@@ -1529,8 +1538,9 @@ const act = {
   closepause() { if (history.state?.pauseSheet) history.back(); else closePauseSheet(); },
   async pause(d) {
     const body = d.w === 'resume' ? { action: 'pause', until: 'resume' } : { action: 'pause', deliveries: d.w === 'd3' ? 3 : 2 };
-    S.pauseSheet = null;
-    if (history.state?.pauseSheet) history.back(); // drop the sheet's history entry; the screen stays on Every Week
+    // Drop the sheet's history entry while S.pauseSheet is still set, so the Back handler knows it is only closing the
+    // sheet (closePauseSheet) and never acts on the entry underneath, such as a Wallet page left earlier.
+    if (history.state?.pauseSheet) history.back(); else closePauseSheet();
     try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', body); await refresh(); render(); toast('Deliveries paused'); } catch (e) { toast(e.message); render(); }
   },
   async resume(d) { try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'resume' }); await refresh(); render(); toast('Deliveries resumed'); } catch (e) { toast(e.message); } },

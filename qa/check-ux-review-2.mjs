@@ -223,6 +223,60 @@ try {
   await shot('09-paused-plan-card', '.plan-actions');
   await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');
 
+  // 9. Review fixes.
+  // a) Account > Wallet > Every Week (bottom nav) > Pause: choosing an option closes only the sheet and stays on Every Week.
+  await tap('[data-a="tab"][data-t="account"]'); await until('!!' + q('[data-a="goto"][data-s="wallet"]'));
+  await tap('[data-a="goto"][data-s="wallet"]'); await until('!!' + q('#wallet-balance'));
+  await tap('nav.bottom-nav [data-t="subs"]').catch(async () => { await evaluate("act.tab({t:'subs'})"); });
+  await until('S.tab==="subs" && !S.sub && !!' + q('[data-a="pausesheet"]'));
+  await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d2"]');
+  await until('S.subs[0]?.paused===true'); await sleep(300); await settle();
+  const where = await evaluate('({tab:S.tab, sub:S.sub, wallet:!!document.getElementById("wallet-balance"), sheet:S.pauseSheet, dialog:!!document.querySelector("dialog"), resume:!!document.querySelector(".plan-actions [data-a=resume]")})');
+  assert.deepEqual(where, { tab: 'subs', sub: null, wallet: false, sheet: null, dialog: false, resume: true }, 'Pause stays on Every Week');
+  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  console.log('Pause from Every Week after Wallet stays on Every Week');
+
+  // b) Signed in, account still loading: Orders and Account show placeholders, never the sign-in form.
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/me' }] });
+  await cdp('Page.reload');
+  await wait(() => paused.length, '/api/me request');
+  await until('typeof S!=="undefined" && !!' + q('.skel') + ' && !!' + q('nav.bottom-nav'));
+  for (const t of ['orders', 'account']) {
+    await evaluate(q(`nav.bottom-nav [data-t="${t}"]`) + '.click()'); await sleep(100);
+    assert.deepEqual(await evaluate('[S.loginOpen, S.tab, !!document.querySelector(".skel"), !!document.querySelector("#phone,[data-a=sendotp]")]'), [false, t, true, false], t + ' while loading');
+  }
+  await cdp('Fetch.continueRequest', { requestId: paused.shift().requestId }); await cdp('Fetch.disable');
+  await until('S.me?.flat==="C-101" && !S.loading && !!' + q('[data-a="goto"][data-s="wallet"]'));
+  assert.equal(await evaluate('S.loginOpen'), false);
+  console.log('Tabs tapped while the account loads open after loading, no sign-in');
+
+  // c) Two 200 g packs: the builder's weekly total, checkout and the server all charge ₹313.
+  await tap('nav.bottom-nav [data-t="subs"]'); await until('!!' + q('#builder'));
+  await evaluate('S.cart={1:2};saveCart();render()'); await until('!!' + q('#builder [data-a="startsub"]:not([disabled])'));
+  const builderTotal = await evaluate(`[...document.querySelectorAll('#builder .kv')].map(e=>e.innerText.replace(/\\s+/g,' ')).join(' | ')`);
+  assert.match(builderTotal, /Regular price ₹330 \| Weekly price ₹313/, builderTotal);
+  await tap('#builder [data-a="startsub"]'); await until('S.sheet && S.co.mode==="repeat"');
+  assert.match(await evaluate(q('.ctabar .btn') + '.textContent'), /₹313/);
+  await tap('.ctabar .btn'); await until('!!S.done');
+  const twoPack = (await api('/subs')).find(x => x.items.some(i => i.variant_id === 1 && i.qty === 2));
+  assert.equal(twoPack.per_delivery, 313, 'server per-delivery for two 200 g packs');
+  await api('/subs/' + twoPack.id, { action: 'cancel' }, 'PATCH');
+  await tap('[data-a="donecl"]'); await until('!S.done'); await evaluate('refresh().then(render)'); await settle();
+  console.log('Two 200 g packs: builder, checkout and server all ₹313');
+
+  // d) Product page > cart > order > Continue shopping: the product and checkout entries are gone from history.
+  await tap('nav.bottom-nav [data-t="shop"]'); await until('!!' + q('.pcard'));
+  await evaluate('history.replaceState({base:1},"")');
+  await tap('button.pimg[data-kind="paneer"]'); await until('!!history.state?.prod');
+  await tap('.product-packs [data-a="qty"][data-id="1"]'); await tap('.page-header [data-a="open"]'); await until('S.sheet && !!history.state?.co');
+  await tap('[data-p="cod"]'); await tap('.ctabar .btn'); await until('!!S.done');
+  await tap('[data-a="donecl"]'); await until('!S.done && S.tab==="shop" && !S.prodInfo'); await sleep(300);
+  assert.deepEqual(await evaluate('history.state'), { base: 1 }, 'no stale product or checkout entry');
+  // and Back from a sub-page opened after that returns to Account, not to a dead entry
+  await evaluate("go('account','farm')"); await settle(); await back();
+  assert.deepEqual(await evaluate('[S.tab, S.sub, history.state]'), ['account', null, { base: 1 }]);
+  console.log('Leaving a product page through checkout leaves no dead Back press');
+
   assert.deepEqual(errors, []);
   console.log('PASS ux review 2');
 } finally {
