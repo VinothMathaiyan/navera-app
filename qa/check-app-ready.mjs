@@ -49,7 +49,8 @@ try {
   await api('/subs', { date: slots[0].date, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'cod' });
   const topup = await api('/wallet/topups', { idempotency_key: 'qa-ready', amount: 500 });
   await api('/wallet/topups/' + topup.id + '/test-confirm', { outcome: 'Success' });
-  await api('/orders', { date: slots[1].date, items: [{ variant_id: 1, qty: 1 }], pay: 'wallet', client_ref: 'qa-ready-wallet' });
+  const walletOrder = await api('/orders', { date: slots[1].date, items: [{ variant_id: 1, qty: 1 }], pay: 'wallet', client_ref: 'qa-ready-wallet' });
+  await api('/admin/orders/' + walletOrder.id, { stage: 'sourced' }, 'POST', true); // being prepared: Deliveries shows its tracker
   const funds = await api('/wallet/summary');
   assert.equal(funds.reserved, 165);
 
@@ -126,7 +127,7 @@ try {
   await until('!!' + q('.skel') + ' && !!' + q('nav.bottom-nav') + ' && !' + q('.pcard'));
   assert.ok(await evaluate(q('.skel') + '.children.length >= 4'));
   await shot('02-home-loading-placeholders', null, 'center', false);
-  for (const tab of ['subs', 'orders', 'account']) // each main screen has its own placeholder shape
+  for (const tab of ['deliveries', 'account']) // each main screen has its own placeholder shape
     assert.ok(await evaluate(`(()=>{S.tab=${JSON.stringify(tab)};render();return !!document.querySelector('.skel i')})()`), tab + ' placeholders');
   await evaluate('S.tab="shop";render()');
   await cdp('Fetch.continueRequest', { requestId: paused.shift().requestId }); await cdp('Fetch.disable');
@@ -137,8 +138,8 @@ try {
 
   // 2. Serif headings: normal word gaps everywhere. Before/after shot: the old rule put back for one picture.
   await headingsNormal('Home');
-  await tap('[data-a="tab"][data-t="subs"]'); await until('!!' + q('.plan-actions'));
-  await headingsNormal('Every Week');
+  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-strip'));
+  await headingsNormal('Deliveries');
   const broken = '#app :is(h1,h2,h3){font-variant-numeric:lining-nums tabular-nums!important}';
   await evaluate(`(()=>{const s=document.createElement('style');s.id='qa-before';s.textContent=${JSON.stringify(broken)};document.head.append(s)})()`);
   const before = await gaps();
@@ -150,18 +151,18 @@ try {
 
   // 3. Back: an open sheet closes first and the screen stays.
   const steps0 = await evaluate('history.length');
-  await tap('[data-a="pausesheet"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
+  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
   await back();
-  await until('!document.querySelector("dialog") && S.pauseSheet===null && S.tab==="subs" && !!' + q('.plan-actions'));
-  assert.equal(await evaluate(q('.subhero h1') + '.textContent'), 'Fresh Paneer, Every Week');
+  await until('!document.querySelector("dialog") && S.manage===null && S.tab==="deliveries" && !!' + q('.plan-strip'));
+  assert.equal(await evaluate(q('.dl-page h1') + '.textContent'), 'Deliveries');
   // the Escape key / Android back gesture on the open dialog takes the same path
-  await tap('[data-a="pausesheet"]'); await until('!!' + q('dialog[open]'));
+  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog[open]'));
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await until('!document.querySelector("dialog") && S.tab==="subs" && history.state?.pauseSheet===undefined');
+  await until('!document.querySelector("dialog") && S.tab==="deliveries" && history.state?.manage===undefined');
   // choosing an option also drops the sheet's entry, so the next Back is not a dead press
-  await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !document.querySelector("dialog")');
-  await settle(); assert.ok(!(await evaluate('history.state?.pauseSheet')));
-  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !document.querySelector("dialog")');
+  await settle(); assert.ok(!(await evaluate('history.state?.manage')));
+  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
   console.log('History entries before/after the sheet tests:', steps0, await evaluate('history.length'));
   // detail screens: product, then profile and wallet from Account
   await tap('[data-a="tab"][data-t="shop"]'); await tap('button.pimg[data-kind="paneer"]'); await until('!!' + q('.calm-badges'));
@@ -199,8 +200,8 @@ try {
   await back(); await until('S.sub===null && S.tab==="account"');
 
   // 5. Offline. a) The connection drops: the shared message appears on the open screen without a re-render.
-  await tap('[data-a="tab"][data-t="orders"]'); await until('!!' + q('.orders-page'));
-  await headingsNormal('Orders');
+  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.dl-page .track'));
+  await headingsNormal('Deliveries with a tracker');
   // Order progress tracker: labels wrap between words only, and every word fits inside its step's column.
   const trackWords = () => evaluate(`[...document.querySelectorAll('.track li')].flatMap(li => {
     const box = li.getBoundingClientRect(), out = [], walk = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
@@ -214,8 +215,8 @@ try {
   assert.ok(words.length > 10, 'tracker found');
   for (const w of words) assert.ok(w.lines === 1 && w.fits, 'tracker word breaks or overflows: ' + JSON.stringify(w));
   await shot('07-orders-progress-tracker', '.track');
-  await tap('.order-link'); await until('!!' + q('.order-detail')); // detail lists progress vertically, so has no tracker columns
-  await noSideways('Order detail'); await back(); await until('!' + q('.order-detail') + ' && !!' + q('.orders-page'));
+  await tap('.dl-page [data-a="detail"]'); await until('!!' + q('.order-detail')); // detail lists progress vertically, so has no tracker columns
+  await noSideways('Order detail'); await back(); await until('!' + q('.order-detail') + ' && !!' + q('.dl-page'));
   await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await until('!!' + q('.offline-bar .offline-panel'));
   assert.equal(await evaluate(q('.offline-panel p') + '.textContent'), "You're offline. Check your connection and try again.");
@@ -229,10 +230,10 @@ try {
   await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
   const failing = (async () => { for (;;) { const p = await wait(() => paused.shift(), 'paused request', 50).catch(() => null); if (!p || p === 'stop') return;
     await cdp('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }); } })();
-  await tap('[data-a="tab"][data-t="subs"]'); await until('!!' + q('.offline-bar .offline-panel'));
-  assert.ok(await evaluate('!!' + q('.plan-actions')), 'what was already loaded stays on screen');
+  await tap('[data-a="tab"][data-t="shop"]'); await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.offline-bar .offline-panel'));
+  assert.ok(await evaluate('!!' + q('.plan-strip')), 'what was already loaded stays on screen');
   paused.push('stop'); await failing; await cdp('Fetch.disable');
-  await tap('.offline-panel [data-a="retryload"]'); await until('!' + q('.offline-panel') + ' && !!' + q('.plan-actions'));
+  await tap('.offline-panel [data-a="retryload"]'); await until('!' + q('.offline-panel') + ' && !!' + q('.plan-strip'));
   // c) No connection on first open: the message takes the place of the screen, and Try again loads it.
   await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/catalog*' }] });
   await cdp('Page.navigate', { url: origin });

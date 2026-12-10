@@ -118,31 +118,20 @@ try {
     await back(); await until('S.prodInfo===null && !!' + q('.pcard'));
   }
 
-  // 3. Every Week signed in, no plan yet: one intro line, then the builder with live weekly prices.
+  // 3. Weekly prices (the Every Week page is now part of Deliveries; plans start at checkout). Checkout's weekly
+  // price for each paneer pack comes from the live discount and matches what the server charges.
   const phone = '9876508888', { dev_code } = await api('/otp', { phone });
   ({ token } = await api('/login', { phone, code: dev_code, name: 'Asha' }));
   await api('/me', { community_id: 1, flat: 'C-101' }, 'PUT');
   await evaluate('localStorage.nv_token=' + JSON.stringify(token)); await cdp('Page.reload');
   await until('typeof S!=="undefined" && S.me?.flat==="C-101" && !!' + q('.pcard'));
-  await tap('[data-a="tab"][data-t="subs"]'); await until('!!' + q('#builder .wkp'));
   const pct = await evaluate('S.cat.sub_discount_pct'); assert.ok(pct > 0, 'discount setting is on');
-  const prices = await evaluate(`(()=>{S.co.mode='repeat';return S.cat.products.flatMap(p=>p.variants).map((v,i)=>({id:v.id,price:v.price,
-    shown:document.querySelectorAll('#builder .wkp')[i].innerText,checkout:checkoutPayable(v.price)}))})()`);
-  await evaluate("S.co.mode='once'");
-  for (const p of prices) assert.equal(p.shown, `₹${p.checkout} per week ₹${p.price}`, JSON.stringify(p));
+  const prices = await evaluate(`S.cat.products.filter(p=>p.kind==='paneer').flatMap(p=>p.variants).map(v=>({id:v.id,price:v.price,checkout:weeklyPayable(v.price)}))`);
   console.log('Weekly prices at ' + pct + '%:', prices.map(p => p.price + ' → ' + p.checkout).join(', '));
-  const subsText = await evaluate('document.getElementById("app").innerText');
-  assert.ok(!/No weekly plan yet|Start weekly paneer/.test(subsText)); assert.match(subsText, /Choose your packs below/);
-  await shot('03a-every-week-weekly-prices', '#builder', 'start');
-  // the server charges the same: a one-pack plan costs what the builder showed
   const one = prices[0], slot = (await api('/slots?community_id=1'))[0];
   await api('/subs', { date: slot.date, items: [{ variant_id: one.id, qty: 1 }], every: 1, pay: 'cod' });
-  assert.equal((await api('/subs'))[0].per_delivery, one.checkout, 'server per-delivery price matches the builder');
-  await evaluate('refresh().then(render)'); await until('!!' + q('.plan-actions'));
-  // the banner: "Skip" is plain text in the banner's own colour
-  const banner = await evaluate(`(()=>{const h=${q('.subhero')},p=h.querySelector('p');return {links:h.querySelectorAll('a,button,[data-a]').length,
-    color:getComputedStyle(p).color,base:getComputedStyle(h.querySelector('h1')).color,text:p.textContent}})()`);
-  assert.equal(banner.links, 0); assert.equal(banner.color, banner.base, 'banner text colour ' + JSON.stringify(banner)); assert.match(banner.text, /Skip/);
+  assert.equal((await api('/subs'))[0].per_delivery, one.checkout, 'server per-delivery price matches checkout');
+  await evaluate('refresh().then(render)'); await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-strip'));
   await shot('03b-every-week-with-plan', null);
 
   // 4. FSSAI: values left-aligned in one column. Notification preferences: no line above the first row.
@@ -167,22 +156,24 @@ try {
 
   // 6. Checkout payment default. Asha has a weekly plan but no one-time order yet: Pay on delivery.
   const onCheckout = async () => { await tap('[data-a="tab"][data-t="shop"]'); await tap('.pcard [data-a="qty"][data-id="1"]');
-    await tap('header [data-a="open"]'); await until('S.sheet && !!' + q('.radio.on')); await settle(); };
-  const chosen = () => evaluate(`[S.co.pay, ${q('.radio.on')}.dataset.p, document.querySelectorAll('[data-p="upi"]').length]`);
+    await tap('header [data-a="open"]'); await until('S.sheet && !!' + q('.radio.on[data-a="pay"]')); await settle(); };
+  const chosen = () => evaluate(`[S.co.pay, ${q('.radio.on[data-a="pay"]')}.dataset.p, document.querySelectorAll('[data-p="upi"]').length]`);
   await onCheckout();
   assert.deepEqual(await chosen(), ['cod', 'cod', 1], 'first one-time order starts on Pay on delivery, UPI offered ' + JSON.stringify(await evaluate('[S.co, S.cat.pay_mode]')));
   assert.equal(await evaluate(q('[data-p="upi"] small') + '.textContent'), 'Pay now by UPI. If you cancel before the cutoff, the refund goes to your Navera wallet.');
   await shot('06a-checkout-one-time', '[data-p="upi"]');
   await evaluate("pickFreq('1')"); await settle();
-  assert.deepEqual(await chosen(), ['cod', 'cod', 0], 'weekly: no UPI, Pay on delivery');
-  await shot('06b-checkout-weekly', '.radio.on');
+  // Asha already has a plan, so Every week adds to it: no UPI, paid like the plan
+  assert.equal(await evaluate('document.querySelectorAll("[data-p=upi]").length'), 0, 'weekly: no UPI');
+  assert.match(await evaluate(`[...document.querySelectorAll('.ccard')].find(c=>c.querySelector('h3')?.textContent==='Payment method').innerText`), /Paid like your plan: on delivery\./);
+  await shot('06b-checkout-weekly', '.ctabar');
   await evaluate("pickFreq('once')"); await settle();
   // pay by UPI (test mode), then the next checkout remembers it, also after a reload
   await tap('[data-p="upi"]'); await tap('.ctabar .btn'); await until('!!S.done && S.orders[0]?.pay_method==="upi"');
   await evaluate('S.done=null;render()');
   await onCheckout(); assert.deepEqual(await chosen(), ['upi', 'upi', 1], 'remembers UPI');
   await cdp('Page.reload'); await until('typeof S!=="undefined" && S.me?.flat==="C-101" && !!' + q('.pcard'));
-  await tap('header [data-a="open"]'); await until('S.sheet && !!' + q('.radio.on'));
+  await tap('header [data-a="open"]'); await until('S.sheet && !!' + q('.radio.on[data-a="pay"]'));
   assert.deepEqual(await chosen(), ['upi', 'upi', 1], 'remembers UPI after a reload');
   await tap('[data-p="cod"]'); await tap('.ctabar .btn'); await until('!!S.done && S.orders[0]?.pay_method==="cod"');
   await evaluate('S.done=null;render()');
@@ -192,56 +183,43 @@ try {
   // 7. Orders tracker: every step the owner can set, Milk sourced included, lights up.
   const upiOrder = (await api('/orders')).find(o => o.pay_method === 'upi');
   await api('/admin/orders/' + upiOrder.id, { stage: 'sourced' }, 'POST', true);
-  await tap('[data-a="tab"][data-t="orders"]'); await evaluate('refresh().then(render)'); await until('!!' + q('.orders-page .track'));
+  await tap('[data-a="tab"][data-t="deliveries"]'); await evaluate('refresh().then(render)'); await until('!!' + q('.dl-page .track'));
   const track = await evaluate(`[...document.querySelectorAll('.track')].map(t=>t.innerText.replace(/\\s+/g,' '))`);
-  assert.equal(track.length, 2);
+  assert.equal(track.length, 1, 'only the order being prepared shows a tracker; the other can still be cancelled');
   assert.ok(track.every(t => /^Confirmed .*Milk sourced .*Freshly prepared & packed Out for delivery Delivered $/.test(t)), JSON.stringify(track));
   assert.equal(track.filter(t => /Milk sourced \d/.test(t)).length, 1, 'the sourced order shows when milk was sourced ' + JSON.stringify(track));
   await shot('07-orders-tracker', '.track');
 
-  // 8. Active plan card: Pause full width, two summary lines, no top Skip; Skip stays on Upcoming deliveries.
-  await tap('[data-a="tab"][data-t="subs"]'); await until('!!' + q('.plan-actions'));
+  // 8. The plan strip with Manage; Skip on the next delivery. Paused: "Paused · Back on <date>" with Resume.
   const sub0 = await evaluate('S.subs[0]');
-  const card = await evaluate(`(()=>{const c=${q('.plan-actions')}.closest('.card'),b=c.querySelector('[data-a="pausesheet"]').getBoundingClientRect(),pb=c.querySelector('.pb'),cs=getComputedStyle(pb);
-    return {text:c.innerText,sum:c.querySelector('.plan-sum').textContent,next:c.querySelector('.plan-next').textContent,btn:b.width,
-      inner:pb.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),page:document.getElementById('app').innerText}})()`);
-  assert.equal(card.sum, `₹${sub0.per_delivery} per delivery · you save ₹${sub0.saving}`);
-  assert.equal(card.sum, '₹157 per delivery · you save ₹8');
-  assert.equal(card.next, `Next: ${await evaluate(`DS(${JSON.stringify(sub0.next_delivery)})`)} · Pay on delivery`);
-  assert.ok(Math.abs(card.btn - card.inner) < 1, 'Pause is full width ' + JSON.stringify([card.btn, card.inner]));
-  assert.ok(!/Skip next delivery|Next payment|You save \d+%|Per delivery\n/.test(card.text), card.text);
-  assert.ok(await evaluate(`document.querySelectorAll('.cal [data-a="skip"]').length`) >= 1, 'Skip on Upcoming deliveries');
-  assert.match(card.page, /Changes apply to deliveries not yet being prepared\./);
-  assert.ok(!/Quantity changes apply from the next delivery|Add to your week/.test(card.page));
-  assert.match(card.page, /Add more to your weekly plan/);
-  await shot('08-active-plan-card', '.plan-actions');
-  // paused for two deliveries: Resume full width and "Back on <date>"
+  assert.equal(await evaluate(q('.plan-strip .muted') + '.textContent'), `1 × Fresh Paneer 200 g · ₹${sub0.per_delivery} · Pay on delivery`);
+  assert.ok(await evaluate('!!' + q('.next-card [data-a="skip"]')), 'Skip on the next delivery');
+  await shot('08-active-plan-card', '.plan-strip');
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
-  await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !!' + q('[data-a="resume"]'));
-  assert.equal(await evaluate(q('.paused-note') + '.textContent'), `Back on ${days[2]}`);
-  assert.ok(!(await evaluate('!!' + q('.plan-next'))) && !(await evaluate('!!' + q('[data-a="pausesheet"]'))));
-  await shot('09-paused-plan-card', '.plan-actions');
-  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !!' + q('.plan-strip [data-a="resume"]'));
+  assert.equal(await evaluate(q('.plan-strip b') + '.textContent'), `Paused · Back on ${days[2]}`);
+  await shot('09-paused-plan-card', '.plan-strip');
+  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
 
   // 9. Review fixes.
-  // a) Account > Wallet > Every Week (bottom nav) > Pause: choosing an option closes only the sheet and stays on Every Week.
+  // a) Account > Wallet > Deliveries (bottom nav) > Manage > Pause: choosing an option closes only the sheet and stays on Deliveries.
   await tap('[data-a="tab"][data-t="account"]'); await until('!!' + q('[data-a="goto"][data-s="wallet"]'));
   await tap('[data-a="goto"][data-s="wallet"]'); await until('!!' + q('#wallet-balance'));
-  await tap('nav.bottom-nav [data-t="subs"]').catch(async () => { await evaluate("act.tab({t:'subs'})"); });
-  await until('S.tab==="subs" && !S.sub && !!' + q('[data-a="pausesheet"]'));
-  await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d2"]');
+  await tap('nav.bottom-nav [data-t="deliveries"]').catch(async () => { await evaluate("act.tab({t:'deliveries'})"); });
+  await until('S.tab==="deliveries" && !S.sub && !!' + q('.plan-strip [data-a="manage"]'));
+  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]');
   await until('S.subs[0]?.paused===true'); await sleep(300); await settle();
-  const where = await evaluate('({tab:S.tab, sub:S.sub, wallet:!!document.getElementById("wallet-balance"), sheet:S.pauseSheet, dialog:!!document.querySelector("dialog"), resume:!!document.querySelector(".plan-actions [data-a=resume]")})');
-  assert.deepEqual(where, { tab: 'subs', sub: null, wallet: false, sheet: null, dialog: false, resume: true }, 'Pause stays on Every Week');
-  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');
-  console.log('Pause from Every Week after Wallet stays on Every Week');
+  const where = await evaluate('({tab:S.tab, sub:S.sub, wallet:!!document.getElementById("wallet-balance"), sheet:S.manage, dialog:!!document.querySelector("dialog"), resume:!!document.querySelector(".plan-strip [data-a=resume]")})');
+  assert.deepEqual(where, { tab: 'deliveries', sub: null, wallet: false, sheet: null, dialog: false, resume: true }, 'Pause stays on Deliveries');
+  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  console.log('Pause from Deliveries after Wallet stays on Deliveries');
 
-  // b) Signed in, account still loading: Orders and Account show placeholders, never the sign-in form.
+  // b) Signed in, account still loading: Deliveries and Account show placeholders, never the sign-in form.
   await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/me' }] });
   await cdp('Page.reload');
   await wait(() => paused.length, '/api/me request');
   await until('typeof S!=="undefined" && !!' + q('.skel') + ' && !!' + q('nav.bottom-nav'));
-  for (const t of ['orders', 'account']) {
+  for (const t of ['deliveries', 'account']) {
     await evaluate(q(`nav.bottom-nav [data-t="${t}"]`) + '.click()'); await sleep(100);
     assert.deepEqual(await evaluate('[S.loginOpen, S.tab, !!document.querySelector(".skel"), !!document.querySelector("#phone,[data-a=sendotp]")]'), [false, t, true, false], t + ' while loading');
   }
@@ -250,27 +228,27 @@ try {
   assert.equal(await evaluate('S.loginOpen'), false);
   console.log('Tabs tapped while the account loads open after loading, no sign-in');
 
-  // c) Two 200 g packs: the builder's weekly total, checkout and the server all charge ₹313.
-  await tap('nav.bottom-nav [data-t="subs"]'); await until('!!' + q('#builder'));
-  await evaluate('S.cart={1:2};saveCart();render()'); await until('!!' + q('#builder [data-a="startsub"]:not([disabled])'));
-  const builderTotal = await evaluate(`[...document.querySelectorAll('#builder .kv')].map(e=>e.innerText.replace(/\\s+/g,' ')).join(' | ')`);
-  assert.match(builderTotal, /Regular price ₹330 \| Weekly price ₹313/, builderTotal);
-  await tap('#builder [data-a="startsub"]'); await until('S.sheet && S.co.mode==="repeat"');
+  // c) Two 200 g packs as a new weekly plan: checkout and the server both charge ₹313 (discount rounded once on the total).
+  for (const p of await api('/subs')) await api('/subs/' + p.id, { action: 'cancel' }, 'PATCH');
+  await evaluate('refresh().then(render)'); await tap('nav.bottom-nav [data-t="shop"]'); await until('!!' + q('.pcard'));
+  await evaluate('S.cart={1:2};saveCart();render()'); await tap('header [data-a="open"]'); await until('S.sheet');
+  await evaluate("pickFreq('1')"); await until('S.co.mode==="repeat"');
+  assert.match(await evaluate(`[...document.querySelectorAll('.ccard')].at(-1).innerText.replace(/\\s+/g,' ')`), /Paneer ₹330 Weekly saving \(5%\) −₹17 Per weekly delivery ₹313/);
   assert.match(await evaluate(q('.ctabar .btn') + '.textContent'), /₹313/);
   await tap('.ctabar .btn'); await until('!!S.done');
   const twoPack = (await api('/subs')).find(x => x.items.some(i => i.variant_id === 1 && i.qty === 2));
   assert.equal(twoPack.per_delivery, 313, 'server per-delivery for two 200 g packs');
   await api('/subs/' + twoPack.id, { action: 'cancel' }, 'PATCH');
-  await tap('[data-a="donecl"]'); await until('!S.done'); await evaluate('refresh().then(render)'); await settle();
-  console.log('Two 200 g packs: builder, checkout and server all ₹313');
+  await tap('[data-a="donego"]'); await until('!S.done'); await evaluate('refresh().then(render)'); await settle();
+  console.log('Two 200 g packs: checkout and server both ₹313');
 
-  // d) Product page > cart > order > Continue shopping: the product and checkout entries are gone from history.
+  // d) Product page > cart > order > View in Deliveries: the product and checkout entries are gone from history.
   await tap('nav.bottom-nav [data-t="shop"]'); await until('!!' + q('.pcard'));
   await evaluate('history.replaceState({base:1},"")');
   await tap('button.pimg[data-kind="paneer"]'); await until('!!history.state?.prod');
   await tap('.product-packs [data-a="qty"][data-id="1"]'); await tap('.page-header [data-a="open"]'); await until('S.sheet && !!history.state?.co');
   await tap('[data-p="cod"]'); await tap('.ctabar .btn'); await until('!!S.done');
-  await tap('[data-a="donecl"]'); await until('!S.done && S.tab==="shop" && !S.prodInfo'); await sleep(300);
+  await tap('[data-a="donego"]'); await until('!S.done && S.tab==="deliveries" && !S.prodInfo'); await sleep(300);
   assert.deepEqual(await evaluate('history.state'), { base: 1 }, 'no stale product or checkout entry');
   // and Back from a sub-page opened after that returns to Account, not to a dead entry
   await evaluate("go('account','farm')"); await settle(); await back();
