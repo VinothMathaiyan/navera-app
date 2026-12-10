@@ -512,6 +512,52 @@ for (let i = 0; i < 5; i++) testHooks.db.prepare("insert into day_requests(user_
   .run(R2.me.id, 3, 6, '', 'day stopped', '2026-12-31', 0);
 assert.equal((await call('POST', '/day-requests', { day: 2 }, R2.h)).s, 200);
 
+// a short weekly order is never moved back to the wallet once the customer switched the plan to Pay on delivery;
+// one request that adds paneer and switches to Pay on delivery is not refused for the wallet
+clock.now = () => IST('2026-12-31T19:00:00');
+const Wf = await signup('9876500044', 'Wafa');
+await call('POST', '/admin/wallet', { phone: '9876500044', amount: 200 }, admin);
+const wp = (await call('POST', '/subs', { date: '2027-01-02', items: items(1, 0), every: 1, pay: 'wallet' }, Wf.h)).j;
+await call('POST', '/admin/wallet', { phone: '9876500044', amount: -150 }, admin); // ₹50 left, less than one delivery
+clock.now = () => IST('2027-01-01T19:00:00'); // Saturday 2 Jan is past its cutoff
+await call('GET', '/admin/production?date=2027-01-02', null, admin);
+const wShort = (await call('GET', '/orders', null, Wf.h)).j.find(o => o.sub_id === wp.id);
+assert.deepEqual([wShort.pay_method, wShort.wallet_short, wShort.date], ['cod', 1, '2027-01-02']);
+let wr = await call('PUT', `/subs/${wp.id}`, { items: items(3, 0), pay: 'cod' }, Wf.h);
+assert.equal(wr.s, 200); assert.equal(wr.j.pay_method, 'cod'); assert.equal(wr.j.items[0].qty, 3);
+await call('POST', '/admin/wallet', { phone: '9876500044', amount: 500 }, admin);
+assert.deepEqual((await call('GET', '/orders', null, Wf.h)).j.filter(o => o.id === wShort.id).map(o => [o.pay_method, o.wallet_short]), [['cod', 1]]);
+
+// a plan moved automatically after the cutoff: the delivery already being prepared on the old day still gets its order
+clock.now = () => IST('2026-12-31T19:00:00');
+const X1 = await signup('9876500045', 'Xavier'); await call('PUT', '/me', { community_id: 4 }, X1.h);
+const x1p = (await call('POST', '/subs', { date: '2027-01-02', items: items(1, 0), every: 1, pay: 'cod' }, X1.h)).j;
+const X2 = await signup('9876500046', 'Yamuna'); await call('PUT', '/me', { community_id: 5 }, X2.h);
+const x2p = (await call('POST', '/subs', { date: '2027-01-02', items: items(1, 0), every: 1, pay: 'cod' }, X2.h)).j;
+const X3 = await signup('9876500047', 'Zara'); await call('PUT', '/me', { community_id: 7 }, X3.h);
+const x3p = (await call('POST', '/subs', { date: '2027-01-02', items: items(1, 0), every: 1, pay: 'cod' }, X3.h)).j;
+// (the changed-apartment reason is kept when the new apartment has no open day yet)
+await call('PUT', '/admin/communities/8', { days: '' }, admin);
+await call('PUT', '/me', { community_id: 8 }, X3.h);
+assert.equal((await call('GET', '/subs', null, X3.h)).j[0].moved_from, null); // nowhere to move yet
+await call('PUT', '/admin/communities/8', { days: '0' }, admin);
+let x3s = (await call('GET', '/subs', null, X3.h)).j.find(x => x.id === x3p.id);
+assert.deepEqual([x3s.moved_from, x3s.moved_reason], [6, 'apartment']);
+assert.deepEqual((await call('GET', '/admin/day-requests', null, admin)).j.filter(x => x.phone === '9876500047').map(x => x.reason), ['changed apartment']);
+await call('PUT', '/admin/communities/8', { days: '6,0,1' }, admin);
+clock.now = () => IST('2027-01-01T19:00:00'); // Saturday 2 Jan is being prepared
+await call('PUT', '/admin/communities/4', { days: '0,1' }, admin); // the owner stops Saturdays after the cutoff
+let x1s = (await call('GET', '/subs', null, X1.h)).j.find(x => x.id === x1p.id);
+assert.equal(x1s.start_date, '2027-01-03');
+assert.equal((await call('GET', '/orders', null, X1.h)).j.filter(o => o.sub_id === x1p.id && o.date === '2027-01-02').length, 1);
+await call('PUT', '/admin/communities/6', { days: '0,1' }, admin);
+await call('PUT', '/me', { community_id: 6 }, X2.h); // the customer moves to an apartment with no Saturdays, after the cutoff
+let x2s = (await call('GET', '/subs', null, X2.h)).j.find(x => x.id === x2p.id);
+assert.deepEqual([x2s.start_date, x2s.moved_reason], ['2027-01-03', 'apartment']);
+assert.equal((await call('GET', '/orders', null, X2.h)).j.filter(o => o.sub_id === x2p.id && o.date === '2027-01-02').length, 1);
+await call('PUT', '/admin/communities/4', { days: '6,0,1' }, admin);
+await call('PUT', '/admin/communities/6', { days: '6,0,1' }, admin);
+
 // a COMMIT that fails (here: a deferred foreign key) leaves the next save fully all-or-nothing
 const { db, tx } = testHooks;
 db.exec('create table tp(id integer primary key); create table tc(pid integer references tp(id) deferrable initially deferred)');

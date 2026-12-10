@@ -331,6 +331,19 @@ try {
   assert.ok(!laterRows.includes(await DSx(week2)), 'not listed again under Later weekly dates: ' + laterRows);
   assert.equal(await evaluate(`[...document.querySelectorAll('[data-a="skip"]')].filter(b=>b.dataset.d===${JSON.stringify(week2)}).length`), 1, 'one Skip for that date on the page');
   await shot('10-one-card-per-date', `.next-card[data-date="${week2}"]`);
+  // (review) skipped on that date: the weekly part stays in the card, struck through, with Undo; also in Upcoming weekly dates
+  await tap(`.next-card[data-date="${week2}"] [data-a="skip"]`);
+  await until(`!!${q(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-u="1"]`)}`);
+  assert.match(await text(`.next-card[data-date="${week2}"] [data-part="weekly-off"]`), /^Every week 1 × Fresh Paneer 200 g Skipped Undo$/);
+  assert.ok((await evaluate(`[...document.querySelectorAll('.plan-card .cal .line b')].map(b=>b.textContent)`)).includes(await DSx(week2)), 'listed in Upcoming weekly dates too');
+  await shot('10b-skipped-week-in-order-card', `.next-card[data-date="${week2}"]`);
+  await tap(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-u="1"]`);
+  await until(`!${q(`.next-card[data-date="${week2}"] [data-part="weekly-off"]`)} && !!${q(`.next-card[data-date="${week2}"] [data-part="weekly"] [data-a="skip"]`)}`);
+  // paused over that date: the card shows Paused with Resume
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog.manage [data-w="d2"]');
+  await until(`S.subs[0]?.paused===true && !S.manage && !NAV.busy && !!${q(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-a="resume"]`)}`); await settle();
+  assert.match(await text(`.next-card[data-date="${week2}"] [data-part="weekly-off"]`), /Paused Resume$/);
+  await tap(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-a="resume"]`); await until('S.subs[0]?.paused===false');
   console.log('10. One card for', week2, 'and not repeated under Later:', laterRows.join(', '));
 
   // 5. A stopped weekday now moves the plan (business decision, December 2026): see qa/check-delivery-day-requests.mjs.

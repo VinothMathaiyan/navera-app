@@ -658,9 +658,10 @@ async function reloadScreen() {
   render();
 }
 async function refresh() {
+  // orders first: loading them can set wallet money aside for a short weekly order, which /me then reports as not available
+  const orders = await api('/orders');
   S.me = await api('/me');
-  const [slots, subs, orders] = await Promise.all([
-    S.me.community_id ? api('/slots?community_id=' + S.me.community_id) : [], api('/subs'), api('/orders')]);
+  const [slots, subs] = await Promise.all([S.me.community_id ? api('/slots?community_id=' + S.me.community_id) : [], api('/subs')]);
   Object.assign(S, { slots, subs, orders });
   if (!S.co.date || (!slots.some(s => s.date === S.co.date) && S.co.date !== addToDay()?.date)) S.co.date = slots[0]?.date || null;
 }
@@ -995,10 +996,14 @@ const before = iso => Date.now() < Date.parse(iso);
 const hasOrderFor = (s, date) => S.orders.some(o => o.sub_id === s.id && o.date === date);
 // Everything still to come, one entry per date: weekly deliveries not yet an order, and orders. A weekly delivery and a
 // one-time order on the same date share one entry, so they show as one delivery.
+// A skipped or paused weekly delivery on a date that has a one-time order stays in that date's card (off), with Undo or Resume.
 function upcomingDays() {
-  const by = {}, day = d => by[d] ||= { date: d, plan: [], orders: [] };
+  const by = {}, day = d => by[d] ||= { date: d, plan: [], off: [], orders: [] };
   for (const o of S.orders) if (!isPastOrder(o)) day(o.date).orders.push(o);
-  for (const s of S.subs) if (!s.day_closed) for (const u of s.upcoming) if (!u.skipped && !u.paused && !hasOrderFor(s, u.date)) day(u.date).plan.push({ s, u });
+  for (const s of S.subs) if (!s.day_closed) for (const u of s.upcoming) if (!hasOrderFor(s, u.date)) {
+    if (!u.skipped && !u.paused) day(u.date).plan.push({ s, u });
+    else if (by[u.date]) by[u.date].off.push({ s, u });
+  }
   return Object.values(by).sort((a, b) => a.date < b.date ? -1 : 1);
 }
 const dayOpen = day => day.plan.some(e => !e.u.locked) || day.orders.some(o => o.status === 'placed' && before(o.cutoff));
@@ -1080,12 +1085,22 @@ async function walletToppedUp(w) {
 }
 const DONE_SHORT = 'Not charged: your wallet was short. Add money or pay on delivery.';
 // once it is being prepared it can no longer go back to the wallet, so only pay on delivery is offered
-const shortText = o => o.status === 'placed' ? DONE_SHORT : 'Not charged: your wallet was short. This delivery is pay on delivery.';
+// Add money helps only before the delivery day (the server moves it back to the wallet only then); from that day it is pay on delivery
+const shortCanTopUp = o => o.status === 'placed' && o.date > todayIST();
+const shortText = o => shortCanTopUp(o) ? DONE_SHORT : 'Not charged: your wallet was short. This delivery is pay on delivery.';
 const walletShort = o => !!o.wallet_short && !o.paid && !isPastOrder(o);
 // One delivery date. Each part has one action: Skip a weekly delivery, Cancel a one-time order, or the tracker once it is being prepared.
 function dayCard(day, next) {
-  const both = day.plan.length > 0 && day.orders.length > 0, parts = [];
+  const both = (day.plan.length > 0 || day.off.length > 0) && day.orders.length > 0, parts = [];
   let total = 0;
+  if (day.off.length) { // skipped or paused this week: shown, not counted, with the way back
+    const es = day.off, ids = es.map(e => e.s.id).join(','), skipped = es.every(e => e.u.skipped), locked = es.some(e => e.u.locked);
+    parts.push(`<div class="part" data-part="weekly-off"><div class="part-k">Every week</div>
+      <div class="part-items" style="text-decoration:line-through">${esc(es.map(e => lineText(e.s.items)).join(', '))}</div>
+      <div class="part-act"><span class="badge o">${skipped ? 'Skipped' : 'Paused'}</span>
+        ${locked ? '' : skipped ? `<button class="btn ghost sm" data-a="skip" data-s="${ids}" data-d="${day.date}" data-u="1" aria-label="Undo skip on ${DS(day.date)}">Undo</button>`
+          : `<button class="btn sm" data-a="resume" data-s="${ids}">Resume</button>`}</div></div>`);
+  }
   if (day.plan.length) {
     const es = day.plan, ids = es.map(e => e.s.id).join(','), locked = es.some(e => e.u.locked), sum = es.reduce((t, e) => t + e.s.per_delivery, 0);
     total += sum;
@@ -1112,9 +1127,9 @@ function dayCard(day, next) {
 }
 // "Your weekly plan": what comes every week, Manage (Resume when paused), and the plan's upcoming weekly dates that
 // are not already shown as a delivery card above, each with Skip or Undo.
-function upcomingWeekly(shown, g) {
+function upcomingWeekly(shown, g) { // a date shown as a card is left out only when its weekly delivery is in that card as a delivery
   const by = {};
-  for (const s of g) if (!s.day_closed) for (const u of s.upcoming) if (!shown.has(u.date) && !hasOrderFor(s, u.date)) (by[u.date] ||= []).push({ s, u });
+  for (const s of g) if (!s.day_closed) for (const u of s.upcoming) if ((!shown.has(u.date) || u.skipped || u.paused) && !hasOrderFor(s, u.date)) (by[u.date] ||= []).push({ s, u });
   return Object.keys(by).sort().slice(0, 4).map(d => ({ date: d, es: by[d] }));
 }
 function planCard(g, shown) {
@@ -1144,7 +1159,7 @@ function walletNotice() {
   if (!S.me) return '';
   const box = (msg, buttons) => `<section class="dnotice" role="status"><p>${msg}</p><div class="row">${buttons}</div></section>`;
   const short = S.orders.find(walletShort);
-  if (short) return short.status === 'placed'
+  if (short) return shortCanTopUp(short)
     ? box(DONE_SHORT, `<button class="btn sm" data-a="walletTopup" data-n="${Math.max(1, short.total - Math.max(0, S.me.available ?? 0))}">Add money</button>`)
     : box(shortText(short), '');
   const plans = S.subs.filter(s => s.pay_method === 'wallet' && s.next_delivery);

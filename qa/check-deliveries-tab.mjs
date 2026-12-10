@@ -328,6 +328,19 @@ try {
   assert.equal(await text('.dnotice p'), msg); assert.equal(await evaluate('document.querySelectorAll(".dnotice,.wallet-low").length'), 1);
   await shot('09-wallet-short-delivery', null);
   console.log('Wallet-short delivery: not charged, message on the delivery and one notice');
+  // (review) on its delivery day adding money no longer helps: the notice and the card say pay on delivery, no Add money
+  const todayIst = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  let sdb = new DatabaseSync(process.env.DB); sdb.prepare('update orders set date=? where id=?').run(todayIst, shortOrder.id); sdb.close();
+  await evaluate('refresh().then(render)'); await settle();
+  const podMsg = 'Not charged: your wallet was short. This delivery is pay on delivery.';
+  assert.equal(await text('.dnotice p'), podMsg);
+  assert.equal(await evaluate('!!' + q('.dnotice [data-a="walletTopup"]')), false, 'no Add money on the delivery day');
+  assert.equal(await text(`.next-card[data-date="${todayIst}"] .short-note`), podMsg);
+  await shot('09b-wallet-short-on-delivery-day', '.dnotice', 'start');
+  sdb = new DatabaseSync(process.env.DB); sdb.prepare('update orders set date=? where id=?').run(sat, shortOrder.id); sdb.close();
+  await evaluate('refresh().then(render)'); await settle();
+  assert.equal(await text('.dnotice p'), msg, 'before the day: Add money is offered again');
+  console.log('Wallet-short delivery on its day: pay-on-delivery wording, no Add money');
 
   assert.deepEqual(errors, []);
   console.log('PASS deliveries tab');

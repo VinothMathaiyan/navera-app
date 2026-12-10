@@ -215,7 +215,14 @@ function dueSubs(date) {
 function materialise(date) {
   moveStoppedPlans();
   if (isOpen(date)) return;
-  for (const s of dueSubs(date)) {
+  for (const s of dueSubs(date)) lockIn(s, date);
+}
+// One plan's delivery that is past its cutoff becomes a real order. Used by materialise, and before a plan moves (Change
+// day, a changed apartment, a day the owner stopped) so a delivery already being prepared is never dropped.
+function lockIn(s, date) {
+  if (isOpen(date) || !isDue(s, date) || isPaused(s, date) || s.status !== 'active' || !commDays(s.user_id).includes(dow(date))
+    || one('select 1 from skips where sub_id=? and date=?', s.id, date) || one('select 1 from orders where sub_id=? and date=?', s.id, date)) return;
+  {
     try {
       const u = one('select * from users where id=?', s.user_id);
       const items = q('select variant_id, qty from sub_items where sub_id=?', s.id);
@@ -227,6 +234,10 @@ function materialise(date) {
     } catch (e) { console.error('repeat order failed for plan', s.id, e.message); } // e.g. product switched off
   }
 }
+const lockInBefore = (s, until) => { for (let d = today(); d < until; d = addDays(d, 1)) lockIn(s, d); };
+// Before an apartment's days change, or a customer changes apartment: deliveries past their cutoff are already being
+// prepared, so they become orders while their day is still a delivery day.
+const lockInNow = subs => { for (const s of subs) lockInBefore(s, addDays(today(), 3)); };
 
 // A plan moves to a new first delivery date. Skips and pauses move with their deliveries: the plan's k-th open delivery
 // on the old day becomes its k-th on the new day, so a skipped or paused week stays skipped or paused.
@@ -255,11 +266,13 @@ function moveStoppedPlans(uid = null, why = 'stopped') {
     if (!dayClosed(s)) continue;
     const u = one('select * from users where id=?', s.user_id), first = u && slots(u.community_id, 1)[0]?.date;
     if (!first) continue; // the apartment has no delivery day open at all: nothing to move to
+    // a plan that could not move when the customer changed apartment keeps that reason for when it does move
+    const reason = s.moved_reason === 'apartment-pending' ? 'apartment' : why;
     tx(() => {
       const until = remapPlan(s, first);
-      run('update subs set moved_from=?, moved_until=?, moved_reason=? where id=?', dow(s.start_date), until, why, s.id);
+      run('update subs set moved_from=?, moved_until=?, moved_reason=? where id=?', dow(s.start_date), until, reason, s.id);
       run('insert into day_requests(user_id,community_id,day,note,reason,date,ts) values(?,?,?,?,?,?,?)',
-        u.id, u.community_id, dow(s.start_date), '', why === 'apartment' ? 'changed apartment' : 'day stopped', today(), clock.now());
+        u.id, u.community_id, dow(s.start_date), '', reason === 'apartment' ? 'changed apartment' : 'day stopped', today(), clock.now());
     });
   }
 }
@@ -267,10 +280,13 @@ function moveStoppedPlans(uid = null, why = 'stopped') {
 // A weekly delivery the wallet could not pay went to pay on delivery (wallet_short). Once the wallet covers it again and
 // it is not yet being prepared, it goes back to the wallet, oldest first, and the "wallet was short" notice disappears.
 // Never on or after its delivery day: by then it is on the owner's cash list, and switching it could charge it twice.
+// Only while the plan itself still pays from the wallet: a customer who switched it to Pay on delivery keeps that.
 function reclaimShort(uid) {
+  const short = () => q(`select o.id, o.total from orders o join subs s on s.id=o.sub_id where o.user_id=? and o.wallet_short=1 and o.paid=0
+    and o.status='placed' and o.date>? and s.pay_method='wallet' order by o.date, o.id`, uid, today());
+  if (!short().length) return; // nothing to move: no write lock on a read
   tx(() => {
-    for (const o of q("select id,total from orders where user_id=? and wallet_short=1 and paid=0 and status='placed' and date>? order by date, id", uid, today()))
-      if (walletStore.funds(uid).available >= o.total) run("update orders set pay_method='wallet', wallet_short=0 where id=?", o.id);
+    for (const o of short()) if (walletStore.funds(uid).available >= o.total) run("update orders set pay_method='wallet', wallet_short=0 where id=?", o.id);
   });
 }
 
@@ -423,11 +439,15 @@ R('PUT', '/api/me', 'user', c => {
   }
   if (family !== undefined && (!Number.isInteger(family) || family < 1 || family > 20)) bad('Family members must be between 1 and 20');
   const keep = (v, cur) => v === undefined ? cur : v;
+  if (community_id && u.community_id && Number(community_id) !== u.community_id) lockInNow(q("select * from subs where user_id=? and status='active'", u.id));
   run('update users set name=?, community_id=?, flat=?, email=?, gender=?, dob=?, family=? where id=?',
     name === undefined ? u.name : String(name).trim(), community_id || u.community_id, flat === undefined ? u.flat : String(flat).trim(),
     keep(email, u.email), keep(gender, u.gender), keep(dob, u.dob), keep(family, u.family), u.id);
   // a new apartment that does not deliver on the plan's weekday: the plan moves now, and the notice says why
-  if (community_id && u.community_id && Number(community_id) !== u.community_id) moveStoppedPlans(u.id, 'apartment');
+  if (community_id && u.community_id && Number(community_id) !== u.community_id) {
+    for (const p of q("select * from subs where user_id=? and status!='cancelled'", u.id)) if (dayClosed(p)) run("update subs set moved_reason='apartment-pending' where id=?", p.id);
+    moveStoppedPlans(u.id, 'apartment');
+  }
   return meOut(one('select * from users where id=?', u.id));
 });
 // Refer & Earn page numbers: what the customer earned, and friends who have joined but not had a first delivery yet.
@@ -529,7 +549,7 @@ const subOut = s => {
     // the apartment has no open delivery day at all, so the plan could not be moved
     day_closed: dayClosed(s),
     // the plan was moved off a weekday the apartment stopped delivering on; shown on Deliveries until its first new delivery
-    moved_from: s.moved_from != null && s.moved_until >= today() ? s.moved_from : null, moved_reason: s.moved_reason || 'stopped' };
+    moved_from: s.moved_from != null && s.moved_until >= today() ? s.moved_from : null, moved_reason: s.moved_reason === 'apartment' ? 'apartment' : 'stopped' };
 };
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const commDays = uid => (one('select c.days from users u join communities c on c.id=u.community_id where u.id=? and c.active=1', uid)?.days || '')
@@ -608,7 +628,7 @@ const patchSub = c => {
     const day = Number(c.b.day), date = slots(c.u.community_id, 12).find(x => dow(x.date) === day)?.date;
     if (!date) bad('That day is not open for your apartment. Pick another.', 409);
     // a delivery on the old day that is past its cutoff is already being prepared: lock its order in before the plan moves
-    for (let d = today(); d < date; d = addDays(d, 1)) if (isDue(s, d) && !isOpen(d)) materialise(d);
+    lockInBefore(s, date);
     tx(() => { if (dow(s.start_date) !== day) remapPlan(s, date); run('update subs set moved_from=null, moved_until=null, moved_reason=null where id=?', s.id); });
   }
   else if (a === 'add') { // "Every week" checkout for a customer who already has a plan: the items join it
@@ -636,14 +656,16 @@ const patchSub = c => {
 R('PATCH', '/api/subs/(\\d+)', 'user', patchSub);
 R('PUT', '/api/subs/(\\d+)', 'user', c => {
   if (c.b.action) return patchSub(c);
-  const s = mySub(c);
-  if (c.b.items) { const rows = weeklyRows(c.b.items, planItems(s.id)); checkWalletRaise(c.u, s, rows); setSubItems(s.id, rows); }
-  if (c.b.every !== undefined) { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
+  let s = mySub(c);
+  // the payment switch first, so new items are checked against the method the plan will use
   if (c.b.pay !== undefined) {
     if (c.b.pay === 'wallet' && s.pay_method !== 'wallet' && !walletCovers(c.u, subOut(s).per_delivery))
       bad('Your wallet does not cover one delivery. Add money first, or keep Pay on delivery.', 402);
     run('update subs set pay_method=? where id=?', c.b.pay === 'wallet' ? 'wallet' : 'cod', s.id);
+    s = one('select * from subs where id=?', s.id);
   }
+  if (c.b.items) { const rows = weeklyRows(c.b.items, planItems(s.id)); checkWalletRaise(c.u, s, rows); setSubItems(s.id, rows); }
+  if (c.b.every !== undefined) { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
   if (c.b.status !== undefined) {
     if (!['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
     run('update subs set status=?, paused_from=null, paused_until=null where id=?', c.b.status, s.id);
@@ -836,6 +858,7 @@ function flagStoppedOrders(cid, before) {
 R('PUT', '/api/admin/communities/(\\d+)', 'admin', c => {
   const was = one('select days, active from communities where id=?', c.m[1]);
   const before = was?.active ? String(was.days || '').split(',').filter(Boolean).map(Number) : [];
+  lockInNow(q("select s.* from subs s join users u on u.id=s.user_id where u.community_id=? and s.status='active'", c.m[1]));
   run('update communities set days=coalesce(?,days), active=coalesce(?,active) where id=?', c.b.days ?? null, c.b.active ?? null, c.m[1]);
   moveStoppedPlans(); // plans on a weekday that stopped move to the next delivery day now
   flagStoppedOrders(Number(c.m[1]), before);
