@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-export function setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode }) {
+export function setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode, onCredit = () => {} }) {
   db.exec('PRAGMA recursive_triggers=ON');
   tx(() => {
     db.exec(readFileSync(new URL('./wallet-schema.sql', import.meta.url), 'utf8'));
@@ -91,7 +91,7 @@ export function setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode
     const row = getAttempt(customer, id);
     if (row.status === 'pending' && status !== 'pending') {
       run('UPDATE wallet_topups SET status=?, updated_at=? WHERE id=?', status, clock.now(), id);
-      if (status === 'succeeded') append(customer, 'topup', row.amount, 'Added to wallet', null, id);
+      if (status === 'succeeded') { append(customer, 'topup', row.amount, 'Added to wallet', null, id); onCredit(customer); }
     }
     return getAttempt(customer, id);
   }

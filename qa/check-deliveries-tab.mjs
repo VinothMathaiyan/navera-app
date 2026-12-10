@@ -117,7 +117,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".dl-page .card").length'), 1);
   await shot('01-no-plan-no-orders', null);
   await evaluate("act.tab({t:'orders'})"); await until('S.tab==="deliveries"'); await evaluate("act.tab({t:'subs'})"); await until('S.tab==="deliveries"');
-  await evaluate("go('orders')"); assert.equal(await evaluate('S.tab'), 'deliveries');
+  await evaluate("nav.tab('orders')"); assert.equal(await evaluate('S.tab'), 'deliveries');
   console.log('Empty state and old tab links checked');
 
   // 13. Ghee only: Every week is not offered; a normal one-time order.
@@ -176,7 +176,7 @@ try {
   const both = await text('.next-card');
   assert.match(both, new RegExp(`^Next delivery ${await DLx(sat)} Every week 1 × Fresh Paneer 200 g ₹157 · Pay on delivery .*Skip This delivery only 1 × Ghee 250 ml ₹350 · Pay on delivery .*Cancel Total ₹507 Add ghee or more paneer ›$`), both);
   // c. the weekly plan strip
-  assert.match(await text('.plan-strip'), /^Weekly plan · Saturdays 1 × Fresh Paneer 200 g · ₹157 · Pay on delivery Manage$/);
+  assert.match(await text('.plan-card'), /^Your weekly plan Manage Saturdays 1 × Fresh Paneer 200 g · ₹157 · Pay on delivery Upcoming weekly dates .* Changes apply to deliveries not yet being prepared\.$/);
   await shot('03-plan-and-one-time-same-date', null);
 
   // 4. Skip, then Undo from the toast.
@@ -188,30 +188,36 @@ try {
   await shot('04b-after-undo', '.next-card');
   console.log('Skip and Undo');
 
-  // 5. Later weekly dates: collapsed; opens the next 4 weekly dates; Skip / Undo; Back closes it.
-  assert.ok(await evaluate(`!!${q('[data-a="later"][aria-expanded="false"]')} && !${q('.later')}`), 'collapsed by default');
-  await tap('[data-a="later"]'); await until('S.later && !!' + q('.later .cal'));
-  const laterRows = await evaluate(`[...document.querySelectorAll('.later .line')].map(l=>l.querySelector('b').textContent)`);
-  assert.equal(laterRows.length, 4); assert.ok(!laterRows.includes(await DSx(sat)), 'the next delivery is not repeated');
-  await tap('.later .line [data-a="skip"]'); await until('S.subs[0].upcoming[1].skipped && !!' + q('.later [data-u="1"]'));
-  await shot('05-later-weekly-dates', '.later');
-  await tap('.later [data-u="1"]'); await until('!S.subs[0].upcoming[1].skipped');
-  await back(); await until('!S.later && S.tab==="deliveries" && !!' + q('[data-a="later"]'));
-  console.log('Later weekly dates:', laterRows.join(', '));
+  // 5. Your weekly plan: one card under the delivery cards, with its Upcoming weekly dates inside; Skip / Undo there.
+  assert.ok(await evaluate(`[...document.querySelectorAll('.dl-page > section.card')].pop()?.classList.contains('plan-card')`), 'plan card after the delivery cards');
+  assert.equal(await text('.plan-card .plan-title'), 'Your weekly plan');
+  assert.ok(await evaluate('!!' + q('.plan-card .cal') + ' && !' + q('[data-a="later"]')), 'dates shown in the card, nothing to expand');
+  const laterRows = await evaluate(`[...document.querySelectorAll('.plan-card .cal .line b')].map(b=>b.textContent)`);
+  assert.deepEqual(laterRows, await evaluate('S.subs[0].upcoming.slice(1, 5).map(u=>DS(u.date))'));
+  await tap('.plan-card .line [data-a="skip"]'); await until('S.subs[0].upcoming[1].skipped && !!' + q('.plan-card [data-u="1"]'));
+  await shot('05-upcoming-weekly-dates', '.plan-card');
+  await tap('.plan-card [data-u="1"]'); await until('!S.subs[0].upcoming[1].skipped');
+  console.log('Upcoming weekly dates:', laterRows.join(', '));
 
   // 6. Manage > Pause > Resume; the sheet follows Back.
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
   const manage = await text('dialog.manage');
-  assert.match(manage, /Your weekly plan.*Pause.*Pause 2 deliveries.*Until I resume.*Change items.*Fresh Paneer 200 g.*Add a product.*Payment method Wallet Pay on delivery.*Cancel plan/, manage);
+  // Manage order: Change items, Payment method, then "Need a break? Pause or cancel", collapsed
+  assert.match(manage, /^Your weekly plan Change items Fresh Paneer 200 g.*Add a product › Payment method Wallet( ₹\d+ · Tap to add money)? Pay on delivery Need a break\? Pause or cancel$/, manage);
+  assert.equal(await evaluate(q('dialog.manage [data-a="managebreak"]') + '.getAttribute("aria-expanded")'), 'false');
+  await tap('dialog.manage [data-a="managebreak"]'); await until(q('#manage-break') + '.hidden===false');
+  assert.match(await text('dialog.manage'), /Need a break\? Pause or cancel Pause .*Pause 2 deliveries.*Until I resume.*Cancel plan$/);
+  await shot('06b-manage-need-a-break', '#manage-break', 'end');
+  await tap('dialog.manage [data-a="managebreak"]'); await until(q('#manage-break') + '.hidden===true');
   await shot('06a-manage-sheet', null, 'center');
   await back(); await until('!document.querySelector("dialog") && !S.manage && S.tab==="deliveries"');
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
-  await tap('.plan-strip [data-a="manage"]'); await tap('dialog.manage [data-w="d2"]');
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog.manage [data-w="d2"]');
   await until('S.subs[0]?.paused===true && !document.querySelector("dialog")'); await settle();
-  assert.equal(await evaluate('[S.tab, S.sub, S.manage, !!history.state?.manage]').then(JSON.stringify), JSON.stringify(['deliveries', null, null, false]));
-  assert.match(await text('.plan-strip'), new RegExp(`^Paused · Back on ${days[2]} .*Resume Manage plan$`));
-  await shot('06b-paused-strip', '.plan-strip');
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-strip [data-a="manage"]'));
+  assert.equal(await evaluate('[S.tab, S.sub, S.manage, !!history.state?.L?.some(l=>l.k==="manage")]').then(JSON.stringify), JSON.stringify(['deliveries', null, null, false]));
+  assert.match(await text('.plan-card'), new RegExp(`^Your weekly plan Resume Paused · Back on ${days[2]} .*Manage plan`));
+  await shot('06b-paused-strip', '.plan-card');
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-card [data-a="manage"]'));
   console.log('Manage > Pause 2 > Resume; back on', days[2]);
 
   // 7. "Every week" again with a plan: never a second plan; confirm, then the items join it.
@@ -227,7 +233,7 @@ try {
   assert.equal(plans.length, 1, 'still one plan');
   assert.deepEqual(plans[0].items.map(i => [i.variant_id, i.qty]), [[1, 1], [2, 1]]);
   assert.equal(plans[0].per_delivery, 565 - Math.round(565 * 0.05));
-  await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !!' + q('.plan-strip'));
+  await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !!' + q('.plan-card'));
   console.log('Second Every week joined the plan: ₹' + plans[0].per_delivery + ' a week');
   // Account > Fresh Paneer, Every Week opens Deliveries with Manage; Back closes the sheet.
   await tap('nav.bottom-nav [data-t="account"]'); await tap('[data-a="openplan"]');
@@ -257,7 +263,7 @@ try {
   const cPlan = (await api('/subs'))[0];
   const db = new DatabaseSync(process.env.DB); db.prepare('insert into sub_items values(?,?,?)').run(cPlan.id, 3, 1); db.close();
   await evaluate('refresh().then(render)'); await settle();
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
   assert.ok(await evaluate(q('dialog.manage [data-a="subqty"][data-v="3"][data-d="1"]') + '.disabled'), 'no adding ghee');
   assert.match(await text('dialog.manage'), /Ghee 250 ml ₹350 each · ghee is no longer weekly/);
   await shot('10-older-plan-with-ghee', 'dialog.manage .vrow', 'center');
@@ -286,20 +292,24 @@ try {
   assert.equal(await evaluate(q('#wallet-amount') + '.value'), '71');
   await shot('08c-add-money-prefilled', '.wallet-panel');
   await tap('#wallet-add'); await tap('[data-a="walletContinue"]'); await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
-  await tap('[data-result="Success"]'); await until('S.wallet.flow?.stage==="succeeded" && !S.wallet.flow.busy');
-  await tap('[data-a="walletClose"]'); await until('S.tab==="deliveries" && !S.sub && !!' + q('.dl-page')); await settle();
+  // paid: the payment sheet closes by itself, "₹71 added" shows with Done, and Done returns to Home, where Add was tapped
+  await tap('[data-result="Success"]'); await until('S.wallet?.added===71 && !document.querySelector("dialog") && !!' + q('[data-a="walletDone"]'));
+  await shot('08d-money-added', '.wallet-added');
+  await tap('[data-a="walletDone"]'); await until('S.tab==="shop" && !S.wallet && !!' + q('.pcard')); await settle();
   assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0, '₹471 covers 3 deliveries: no notice');
+  await deliveries(); assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0);
   // switch to pay on delivery from the notice (balance lowered again)
   await api('/admin/wallet', { phone: '9876521004', amount: -200 }, 'POST', true);
   await evaluate('refresh().then(render)'); await until('!!' + q('.dnotice [data-a="switchcod"]'));
   assert.equal(await text('.dnotice p'), 'Your wallet covers 1 more delivery. Add money or switch to pay on delivery.');
   await tap('.dnotice [data-a="switchcod"]'); await until('S.subs[0].pay_method==="cod" && !' + q('.dnotice'));
-  // Manage: Wallet cannot be chosen when it does not cover one delivery
+  // Manage: below one delivery, Wallet is not disabled; it offers to add money (qa/check-wallet-inline-topup.mjs)
   await api('/admin/wallet', { phone: '9876521004', amount: -200 }, 'POST', true); await evaluate('refresh().then(render)'); await settle();
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
-  assert.ok(await evaluate(q('dialog.manage [data-p="wallet"]') + '.disabled'), 'wallet off below one delivery');
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
+  assert.equal(await evaluate(q('dialog.manage [data-p="wallet"]') + '.disabled'), false, 'wallet never disabled');
+  assert.match(await text('dialog.manage [data-p="wallet"]'), /^Wallet ₹\d+ · Tap to add money$/);
   await back(); await until('!S.manage');
-  console.log('Wallet notice, Add ₹71 (prefilled), back to Deliveries, Switch to pay on delivery');
+  console.log('Wallet notice, Add ₹71 (prefilled), back to Home, Switch to pay on delivery');
 
   // 9. A weekly delivery the wallet could not pay: not charged, and the customer is told on that delivery.
   await signIn('9876521005', 'Esha');

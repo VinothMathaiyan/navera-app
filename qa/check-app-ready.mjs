@@ -138,7 +138,7 @@ try {
 
   // 2. Serif headings: normal word gaps everywhere. Before/after shot: the old rule put back for one picture.
   await headingsNormal('Home');
-  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-strip'));
+  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-card'));
   await headingsNormal('Deliveries');
   const broken = '#app :is(h1,h2,h3){font-variant-numeric:lining-nums tabular-nums!important}';
   await evaluate(`(()=>{const s=document.createElement('style');s.id='qa-before';s.textContent=${JSON.stringify(broken)};document.head.append(s)})()`);
@@ -151,18 +151,18 @@ try {
 
   // 3. Back: an open sheet closes first and the screen stays.
   const steps0 = await evaluate('history.length');
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
   await back();
-  await until('!document.querySelector("dialog") && S.manage===null && S.tab==="deliveries" && !!' + q('.plan-strip'));
+  await until('!document.querySelector("dialog") && S.manage===null && S.tab==="deliveries" && !!' + q('.plan-card'));
   assert.equal(await evaluate(q('.dl-page h1') + '.textContent'), 'Deliveries');
   // the Escape key / Android back gesture on the open dialog takes the same path
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog[open]'));
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog[open]'));
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await until('!document.querySelector("dialog") && S.tab==="deliveries" && history.state?.manage===undefined');
+  await until('!document.querySelector("dialog") && S.tab==="deliveries" && !history.state?.L?.some(l=>l.k==="manage")');
   // choosing an option also drops the sheet's entry, so the next Back is not a dead press
-  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !document.querySelector("dialog")');
-  await settle(); assert.ok(!(await evaluate('history.state?.manage')));
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !document.querySelector("dialog")');
+  await settle(); assert.ok(!(await evaluate('history.state?.L?.some(l=>l.k==="manage")')));
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false');
   console.log('History entries before/after the sheet tests:', steps0, await evaluate('history.length'));
   // detail screens: product, then profile and wallet from Account
   await tap('[data-a="tab"][data-t="shop"]'); await tap('button.pimg[data-kind="paneer"]'); await until('!!' + q('.calm-badges'));
@@ -174,12 +174,12 @@ try {
   assert.ok(await inputsAt16('Edit profile') >= 4);
   await back(); await until('S.sub===null && S.tab==="account" && !' + q('#pname'));
   for (const sub of ['farm', 'refer', 'fssai', 'terms', 'contact', 'notifications', 'addresses']) {
-    await evaluate(`go('account',${JSON.stringify(sub)})`); await settle(); await headingsNormal(sub);
+    await evaluate(`nav.open({k:'sub',s:${JSON.stringify(sub)}})`); await settle(); await headingsNormal(sub);
     await back(); await until('S.sub===null');
   }
 
   // 4. Wallet: the reserved amount on one line, the explanation only after tapping (i).
-  await evaluate("go('account','wallet')"); await until('!!' + q('.wallet-line'));
+  await evaluate("nav.open({k:'sub',s:'wallet'})"); await until('!!' + q('.wallet-line'));
   await headingsNormal('Wallet');
   const line = await evaluate(`(()=>{const l=${q('.wallet-line')},s=l.querySelector('span'),r=s.getClientRects();
     return {text:s.textContent, widths:[s.scrollWidth,s.clientWidth], oneLine:s.scrollWidth<=s.clientWidth && l.getBoundingClientRect().height<=46, hidden:${q('#wallet-reserved-info')}.hidden}})()`);
@@ -188,8 +188,12 @@ try {
   await shot('05a-wallet-reserved-info-closed', '.wallet-balance');
   // narrower than 360px: the line wraps to two lines instead of ending in "…"
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 2, mobile: true }); await sleep(200);
-  const narrow = await evaluate(`(()=>{const s=${q('.wallet-line span')},cs=getComputedStyle(s);return {full:s.scrollWidth<=s.clientWidth, wrap:cs.whiteSpace, lines:Math.round(s.getBoundingClientRect().height/parseFloat(cs.lineHeight||cs.fontSize*1.2)), page:document.documentElement.scrollWidth}})()`);
-  assert.ok(narrow.full && narrow.wrap === 'normal' && narrow.page <= 320, 'reserved line wraps at 320px ' + JSON.stringify(narrow));
+  // lines are counted from the text's own boxes: one distinct line top per rendered line
+  const narrow = await evaluate(`(()=>{const s=${q('.wallet-line span')},cs=getComputedStyle(s),r=document.createRange();r.selectNodeContents(s);
+    const tops=new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top)));
+    return {full:s.scrollWidth<=s.clientWidth, wrap:cs.whiteSpace, lines:tops.size, page:document.documentElement.scrollWidth}})()`);
+  assert.ok(narrow.full && narrow.wrap === 'normal' && narrow.page <= 320, 'reserved line fits at 320px ' + JSON.stringify(narrow));
+  assert.equal(narrow.lines, 2, 'reserved line wraps to exactly two lines at 320px ' + JSON.stringify(narrow));
   await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true }); await sleep(200);
   await tap('.wallet-info');
   await until('!' + q('#wallet-reserved-info') + '.hidden && ' + q('.wallet-info') + '.getAttribute("aria-expanded")==="true"');
@@ -231,9 +235,9 @@ try {
   const failing = (async () => { for (;;) { const p = await wait(() => paused.shift(), 'paused request', 50).catch(() => null); if (!p || p === 'stop') return;
     await cdp('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }); } })();
   await tap('[data-a="tab"][data-t="shop"]'); await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.offline-bar .offline-panel'));
-  assert.ok(await evaluate('!!' + q('.plan-strip')), 'what was already loaded stays on screen');
+  assert.ok(await evaluate('!!' + q('.plan-card')), 'what was already loaded stays on screen');
   paused.push('stop'); await failing; await cdp('Fetch.disable');
-  await tap('.offline-panel [data-a="retryload"]'); await until('!' + q('.offline-panel') + ' && !!' + q('.plan-strip'));
+  await tap('.offline-panel [data-a="retryload"]'); await until('!' + q('.offline-panel') + ' && !!' + q('.plan-card'));
   // c) No connection on first open: the message takes the place of the screen, and Try again loads it.
   await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/catalog*' }] });
   await cdp('Page.navigate', { url: origin });
@@ -261,7 +265,8 @@ try {
   const ring = await evaluate('(()=>{const e=document.activeElement,s=getComputedStyle(e);return {tag:e.tagName,style:s.outlineStyle,width:s.outlineWidth}})()');
   assert.ok(ring.tag !== 'BODY' && ring.style !== 'none' && parseFloat(ring.width) >= 2, 'keyboard focus is visible: ' + JSON.stringify(ring));
   assert.ok(await inputsAt16('Home') >= 0);
-  await evaluate('S.loginOpen=true;render()'); assert.ok(await inputsAt16('Sign in') >= 1); await evaluate('S.loginOpen=false;render()');
+  // signed in, so the sign-in screen cannot be opened: draw it once in place to check its inputs, then redraw
+  await evaluate('document.getElementById("app").innerHTML=loginView()'); assert.ok(await inputsAt16('Sign in') >= 1); await evaluate('render()');
   await tap('[data-a="open"]').catch(() => {}); // checkout, when the cart has items from earlier steps
   if (await evaluate('S.sheet')) { await headingsNormal('Checkout'); await back(); }
 

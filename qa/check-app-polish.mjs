@@ -115,14 +115,15 @@ try {
   await evaluate('S.cart={};saveCart();render()');
 
   // 3–6. Deliveries, the plan strip, Manage (pause options), paused strip.
-  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-strip'));
+  await tap('[data-a="tab"][data-t="deliveries"]'); await until('!!' + q('.plan-card'));
   assert.equal(await evaluate('document.querySelector("nav.bottom-nav .on span").textContent'), 'Deliveries');
   assert.ok(!/every 2 weeks|every 4 weeks|subscri/i.test(await text()), 'no old plan words on Deliveries');
   await shot('03-every-week-page');
-  await shot('04-plan-card-skip-pause', '.plan-strip');
+  await shot('04-plan-card-skip-pause', '.plan-card');
   // the plan's real delivery days that can still be changed, as the sheet should word them ("Sat 12 Dec")
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
-  await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
+  await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
+  await tap('dialog.manage [data-a="managebreak"]'); await until(q('#manage-break') + '.hidden===false'); // under "Need a break?"
   const sheet = await evaluate(q('dialog[open]') + '.innerText');
   assert.ok(!/1 week|4 weeks/.test(sheet), 'no week-based options');
   assert.ok(sheet.includes(`Pause 2 deliveries\n${days[0]} and ${days[1]} · Back on ${days[2]}`), sheet);
@@ -130,21 +131,21 @@ try {
   assert.ok(sheet.includes('Until I resume\nNo deliveries until you tap Resume'), sheet);
   assert.match(days[0], /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/);
   await shot('05-pause-sheet');
-  await tap('dialog [data-w="resume"]'); await until('S.subs[0]?.paused_open===true && !!' + q('.plan-strip [data-a="resume"]'));
-  assert.equal(await evaluate(q('.plan-strip b') + '.textContent'), 'Paused until you resume');
+  await tap('dialog [data-w="resume"]'); await until('S.subs[0]?.paused_open===true && !!' + q('.plan-card [data-a="resume"]'));
+  assert.equal(await evaluate(q('.plan-card .plan-when b') + '.textContent'), 'Paused until you resume');
   assert.equal(await evaluate('document.querySelectorAll(".card [data-a=resume]").length'), 1);
-  await shot('06-paused-card-until-resume', '.plan-strip');
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-strip [data-a="manage"]'));
-  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !S.subs[0].paused_open');
-  assert.equal(await evaluate(q('.plan-strip b') + '.textContent'), `Paused · Back on ${days[2]}`);
+  await shot('06-paused-card-until-resume', '.plan-card');
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-card [data-a="manage"]'));
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !S.subs[0].paused_open');
+  assert.equal(await evaluate(q('.plan-card .plan-when b') + '.textContent'), `Paused · Back on ${days[2]}`);
   assert.equal(await evaluate('S.subs[0].upcoming.filter(u=>u.paused).length'), 2);
-  await shot('06b-paused-card-2-deliveries', '.plan-strip');
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-strip [data-a="manage"]'));
-  await tap('.plan-strip [data-a="manage"]'); await tap('dialog [data-w="d3"]'); await until('S.subs[0]?.paused===true');
-  assert.equal(await evaluate(q('.plan-strip b') + '.textContent'), `Paused · Back on ${days[3]}`);
+  await shot('06b-paused-card-2-deliveries', '.plan-card');
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-card [data-a="manage"]'));
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog [data-w="d3"]'); await until('S.subs[0]?.paused===true');
+  assert.equal(await evaluate(q('.plan-card .plan-when b') + '.textContent'), `Paused · Back on ${days[3]}`);
   assert.equal(await evaluate('S.subs[0].upcoming.filter(u=>u.paused).length'), 3);
-  await shot('06d-paused-card-3-deliveries', '.plan-strip');
-  await tap('.plan-strip [data-a="resume"]'); await until('S.subs[0]?.paused===false');
+  await shot('06d-paused-card-3-deliveries', '.plan-card');
+  await tap('.plan-card [data-a="resume"]'); await until('S.subs[0]?.paused===false');
   await tap('.next-card [data-a="skip"][data-d]'); await until('S.subs[0].upcoming.some(u=>u.skipped)');
   await shot('06c-after-skip-next-delivery', '.dl-page');
 

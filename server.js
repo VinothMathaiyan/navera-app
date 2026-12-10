@@ -48,6 +48,8 @@ create table if not exists messages(id integer primary key, phone text, text tex
 create table if not exists payments(id integer primary key, user_id int, rzp_order text unique, rzp_payment text, amount int, status text default 'created', ts int);
 create table if not exists reminders(sub_id int, date text, primary key(sub_id, date));
 create table if not exists reviews(id integer primary key, user_id int, order_id int unique, rating int, text text, approved int default 1, ts int);
+-- a customer's wish for another delivery day (reason 'asked'), or a plan moved because its day stopped (reason 'day stopped')
+create table if not exists day_requests(id integer primary key, user_id int, community_id int, day int, note text, reason text, date text, ts int);
 `);
 
 // upgrade databases created by the first version
@@ -57,7 +59,11 @@ for (const [t, c, d] of [
   ['orders', 'discount', 'int default 0'], ['otps', 'tries', 'int default 0'],
   ['users', 'email', 'text'], ['users', 'gender', 'text'], ['users', 'dob', 'text'], ['users', 'family', 'int'],
   ['orders', 'client_ref', 'text'], ['users', 'notif', 'text'], ['subs', 'paused_from', 'text'],
-  ['orders', 'wallet_short', 'int default 0'] // a weekly delivery on wallet that was not charged because the wallet was short
+  ['orders', 'wallet_short', 'int default 0'], // a weekly delivery on wallet that was not charged because the wallet was short
+  // a plan moved off a weekday its apartment stopped delivering on: the old weekday, and the first delivery on the new one
+  ['subs', 'moved_from', 'int'], ['subs', 'moved_until', 'text'],
+  ['subs', 'moved_reason', 'text'], // 'stopped' (the apartment stopped the day) or 'apartment' (the customer changed apartment)
+  ['day_requests', 'order_id', 'int'] // for a one-time order already placed on a day that stopped
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
 try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
@@ -69,11 +75,16 @@ const q = (sql, ...a) => db.prepare(sql).all(...a);
 const one = (sql, ...a) => db.prepare(sql).get(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
 let txDepth = 0; // a transaction inside a transaction joins the outer one
+// The counter is set and cleared in exactly one place each, so a failed COMMIT can never leave it below 0 (which would
+// make every later save skip BEGIN/COMMIT). A failed COMMIT leaves the transaction open, so it is rolled back here too.
 const tx = fn => {
-  if (txDepth) return fn();
-  db.exec('BEGIN IMMEDIATE'); txDepth++;
-  try { const r = fn(); txDepth--; db.exec('COMMIT'); return r; } catch (e) { txDepth--; db.exec('ROLLBACK'); throw e; }
+  if (txDepth > 0) return fn();
+  db.exec('BEGIN IMMEDIATE'); txDepth = 1;
+  try { const r = fn(); db.exec('COMMIT'); return r; }
+  catch (e) { try { db.exec('ROLLBACK'); } catch { /* no transaction left to roll back */ } throw e; }
+  finally { txDepth = 0; }
 };
+export const testHooks = { db, tx }; // test.js forces a failed COMMIT through these
 const hmac = (secret, s) => crypto.createHmac('sha256', secret).update(s).digest('hex');
 const safeEq = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 
@@ -114,7 +125,7 @@ const fmt = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day
 const cutoffTs = d => Date.parse(addDays(d, -1)) - IST + setting('cutoff_hour') * 3600e3;
 const isOpen = d => clock.now() < cutoffTs(d);
 
-const walletStore = setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode: walletTestMode });
+const walletStore = setupWallet({ db, q, one, run, tx, bad, clock, setting, testMode: walletTestMode, onCredit: uid => reclaimShort(uid) });
 const { balance } = walletStore;
 const adjustment = (uid, amount, note, orderId) => walletStore.append(uid, 'adjustment', amount, note, orderId);
 
@@ -140,7 +151,7 @@ const itemsText = oid => q(`select oi.qty, v.label, p.name from order_items oi j
 function slots(cid, n = 4) {
   const c = one('select days from communities where id=? and active=1', cid);
   if (!c) return [];
-  const days = c.days.split(',').map(Number), out = [];
+  const days = String(c.days || '').split(',').filter(Boolean).map(Number), out = [];
   for (let i = 0; i < 40 && out.length < n; i++) {
     const d = addDays(today(), i);
     if (days.includes(dow(d)) && isOpen(d)) out.push({ date: d, cutoff: new Date(cutoffTs(d)).toISOString() });
@@ -194,13 +205,15 @@ function openPlanDates(s, n) {
 }
 
 function dueSubs(date) {
-  return q("select * from subs where status='active'").filter(s => isDue(s, date) && !isPaused(s, date)
+  // orders are created only on a day the apartment really delivers on
+  return q("select * from subs where status='active'").filter(s => isDue(s, date) && !isPaused(s, date) && commDays(s.user_id).includes(dow(date))
     && !one('select 1 from skips where sub_id=? and date=?', s.id, date)
     && !one('select 1 from orders where sub_id=? and date=?', s.id, date));
 }
 
 // Repeat plans turn into real orders only once the cutoff has passed, so customers can edit until then.
 function materialise(date) {
+  moveStoppedPlans();
   if (isOpen(date)) return;
   for (const s of dueSubs(date)) {
     try {
@@ -213,6 +226,52 @@ function materialise(date) {
         msg(u.phone, `Hi ${u.name}, your Navera Fresh wallet balance is ₹${balance(u.id)}. Please add money so your next repeat order is paid automatically.`);
     } catch (e) { console.error('repeat order failed for plan', s.id, e.message); } // e.g. product switched off
   }
+}
+
+// A plan moves to a new first delivery date. Skips and pauses move with their deliveries: the plan's k-th open delivery
+// on the old day becomes its k-th on the new day, so a skipped or paused week stays skipped or paused.
+function remapPlan(s, start) {
+  const ns = { ...s, start_date: start }, oldD = openPlanDates(s, 60), newD = openPlanDates(ns, 60);
+  const map = d => { const k = oldD.indexOf(d); return k >= 0 ? newD[k] || null : d; };
+  const skips = q('select date from skips where sub_id=?', s.id).map(r => r.date).filter(d => oldD.includes(d));
+  for (const d of skips) run('delete from skips where sub_id=? and date=?', s.id, d);
+  for (const d of skips.map(map).filter(Boolean)) run('insert or ignore into skips values(?,?)', s.id, d);
+  let from = s.paused_from, until = s.paused_until;
+  if (until && until !== PAUSED_OPEN && until >= today()) {
+    const k = oldD.findLastIndex(d => d <= until && (!from || d >= from));
+    until = k >= 0 ? newD[k] || until : (addDays(newD[0] || today(), -1) >= today() ? addDays(newD[0], -1) : null);
+    if (!until) from = null;
+  }
+  if (from && oldD.includes(from)) from = map(from);
+  run('update subs set start_date=?, paused_from=?, paused_until=? where id=?', start, from, until, s.id);
+  return newD[0] || start;
+}
+// The apartment stopped delivering on a plan's weekday (or the customer moved to an apartment that does not deliver on it):
+// the plan moves to the apartment's next delivery day, the customer sees why on Deliveries, and the team gets a
+// delivery-day request to follow up on.
+function moveStoppedPlans(uid = null, why = 'stopped') {
+  const plans = uid ? q("select * from subs where status!='cancelled' and user_id=?", uid) : q("select * from subs where status!='cancelled'");
+  for (const s of plans) {
+    if (!dayClosed(s)) continue;
+    const u = one('select * from users where id=?', s.user_id), first = u && slots(u.community_id, 1)[0]?.date;
+    if (!first) continue; // the apartment has no delivery day open at all: nothing to move to
+    tx(() => {
+      const until = remapPlan(s, first);
+      run('update subs set moved_from=?, moved_until=?, moved_reason=? where id=?', dow(s.start_date), until, why, s.id);
+      run('insert into day_requests(user_id,community_id,day,note,reason,date,ts) values(?,?,?,?,?,?,?)',
+        u.id, u.community_id, dow(s.start_date), '', why === 'apartment' ? 'changed apartment' : 'day stopped', today(), clock.now());
+    });
+  }
+}
+
+// A weekly delivery the wallet could not pay went to pay on delivery (wallet_short). Once the wallet covers it again and
+// it is not yet being prepared, it goes back to the wallet, oldest first, and the "wallet was short" notice disappears.
+// Never on or after its delivery day: by then it is on the owner's cash list, and switching it could charge it twice.
+function reclaimShort(uid) {
+  tx(() => {
+    for (const o of q("select id,total from orders where user_id=? and wallet_short=1 and paid=0 and status='placed' and date>? order by date, id", uid, today()))
+      if (walletStore.funds(uid).available >= o.total) run("update orders set pay_method='wallet', wallet_short=0 where id=?", o.id);
+  });
 }
 
 // ---------- the batch calculator ----------
@@ -367,6 +426,8 @@ R('PUT', '/api/me', 'user', c => {
   run('update users set name=?, community_id=?, flat=?, email=?, gender=?, dob=?, family=? where id=?',
     name === undefined ? u.name : String(name).trim(), community_id || u.community_id, flat === undefined ? u.flat : String(flat).trim(),
     keep(email, u.email), keep(gender, u.gender), keep(dob, u.dob), keep(family, u.family), u.id);
+  // a new apartment that does not deliver on the plan's weekday: the plan moves now, and the notice says why
+  if (community_id && u.community_id && Number(community_id) !== u.community_id) moveStoppedPlans(u.id, 'apartment');
   return meOut(one('select * from users where id=?', u.id));
 });
 // Refer & Earn page numbers: what the customer earned, and friends who have joined but not had a first delivery yet.
@@ -398,7 +459,8 @@ R('POST', '/api/orders', 'user', c => {
   msg(c.u.phone, `Hi ${c.u.name}, order #${id} is confirmed for ${fmt(date)}: ${itemsText(id)}. Total ₹${o.total} (${o.pay_method === 'wallet' ? 'reserved in wallet' : 'pay on delivery'}). Thank you, Navera Fresh!`);
   return { id, total: o.total };
 });
-R('GET', '/api/orders', 'user', c => q('select * from orders where user_id=? order by date desc, id desc limit 30', c.u.id)
+R('GET', '/api/orders', 'user', c => { reclaimShort(c.u.id); return ordersOut(c); });
+const ordersOut = c => q('select * from orders where user_id=? order by date desc, id desc limit 30', c.u.id)
   .map(o => ({ ...o, wallet_refunded: o.status === 'cancelled' && (o.pay_method === 'wallet' || o.pay_method === 'upi') && !!(
       one("select 1 from wallet_ledger where order_id=? and entry_type='adjustment'", o.id) ||
       one('select 1 from wallet_tx where user_id=? and note=?', c.u.id, `Refund order #${o.id}`)),
@@ -406,7 +468,7 @@ R('GET', '/api/orders', 'user', c => q('select * from orders where user_id=? ord
     detail: q(`select oi.qty, oi.price, v.label, p.name, p.kind from order_items oi join variants v on v.id=oi.variant_id
       join products p on p.id=v.product_id where oi.order_id=?`, o.id),
     cutoff: new Date(cutoffTs(o.date)).toISOString(),
-    reviewed: !!one('select 1 from reviews where order_id=?', o.id), can_cancel: o.status === 'placed' && !o.sub_id && isOpen(o.date) })));
+    reviewed: !!one('select 1 from reviews where order_id=?', o.id), can_cancel: o.status === 'placed' && !o.sub_id && isOpen(o.date) }));
 R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
   const o = one('select * from orders where id=? and user_id=?', c.m[1], c.u.id) || bad('Not found', 404);
   if (o.status !== 'placed' || o.sub_id || !isOpen(o.date)) bad('This order can no longer be cancelled. Message us on WhatsApp.', 409);
@@ -425,6 +487,16 @@ R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
       adjustment(c.u.id, o.total, `Refund order #${o.id}`, o.id);
     }
   });
+  return { ok: true };
+});
+// "None of these days work?": the customer tells us which day suits them. It never blocks an order.
+R('POST', '/api/day-requests', 'user', c => {
+  if (!c.u.community_id) bad('Pick your apartment first (Account tab)');
+  const day = Number(c.b.day), note = String(c.b.note ?? '').trim();
+  if (!Number.isInteger(day) || day < 0 || day > 6) bad('Pick a day');
+  if (note.length > 200) bad('Keep the note to 200 characters');
+  if (one("select count(*) n from day_requests where user_id=? and date=? and reason='asked'", c.u.id, today()).n >= 5) bad('Thanks, we already have your request.', 429);
+  run('insert into day_requests(user_id,community_id,day,note,reason,date,ts) values(?,?,?,?,?,?,?)', c.u.id, c.u.community_id, day, note, 'asked', today(), clock.now());
   return { ok: true };
 });
 R('POST', '/api/reviews', 'user', c => {
@@ -451,8 +523,28 @@ const subOut = s => {
   if (pausedNow && s.paused_until !== PAUSED_OPEN) for (let d = addDays(s.paused_until, 1), i = 0; !backOn && i < 60; d = addDays(d, 1), i++) if (isDue(s, d)) backOn = d;
   return { ...s, items, upcoming, full_price: full, saving: off, per_delivery: full - off,
     paused: pausedNow, paused_open: pausedNow && s.paused_until === PAUSED_OPEN, back_on: backOn,
-    next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null };
+    next_delivery: next?.date || null, next_payment_date: next?.date || null, change_from: change?.date || null,
+    // the first delivery items can still join: the same look-ahead the server uses when adding (checkout reads this)
+    next_open: nextPlanDate(s),
+    // the apartment has no open delivery day at all, so the plan could not be moved
+    day_closed: dayClosed(s),
+    // the plan was moved off a weekday the apartment stopped delivering on; shown on Deliveries until its first new delivery
+    moved_from: s.moved_from != null && s.moved_until >= today() ? s.moved_from : null, moved_reason: s.moved_reason || 'stopped' };
 };
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const commDays = uid => (one('select c.days from users u join communities c on c.id=u.community_id where u.id=? and c.active=1', uid)?.days || '')
+  .split(',').filter(Boolean).map(Number);
+const dayClosed = s => !commDays(s.user_id).includes(dow(s.start_date));
+const dayClosedMsg = s => `${DAY_NAMES[dow(s.start_date)]} deliveries have stopped for your apartment. Pick a new day.`;
+const perDelivery = rows => subTotal(rows) - subDiscount(subTotal(rows));
+// A wallet plan must cover at least one delivery at its new amount (with any one-time items paid from the wallet).
+// Lowering a plan is never refused.
+function checkWalletRaise(u, s, rows, extraTotal = 0) {
+  if (s.pay_method !== 'wallet') return;
+  const now = subOut(s).per_delivery, next = perDelivery(rows) + extraTotal;
+  if (next > now && !walletCovers(u, next))
+    bad(`Your wallet does not cover one delivery at ₹${next}. Add money, or switch your plan to pay on delivery.`, 402);
+}
 // Weekly plans hold paneer only; ghee is ordered when needed. A plan that already holds ghee keeps it (it can be lowered, never raised).
 const kindOf = vid => one('select p.kind from variants v join products p on p.id=v.product_id where v.id=?', vid)?.kind;
 function weeklyRows(items, current = []) {
@@ -466,10 +558,10 @@ const planItems = id => q('select variant_id, qty from sub_items where sub_id=?'
 const nextPlanDate = s => { for (const d of openPlanDates(s, 12)) if (!isPaused(s, d) && !one('select 1 from skips where sub_id=? and date=?', s.id, d)) return d; return null; };
 // Wallet can pay a weekly plan only when the available balance covers at least one delivery.
 const walletCovers = (u, amount) => walletStore.funds(u.id).available >= amount;
-const mySub = c => one("select * from subs where id=? and user_id=? and status!='cancelled'", c.m[1], c.u.id) || bad('Not found', 404);
+const mySub = c => (moveStoppedPlans(c.u.id), one("select * from subs where id=? and user_id=? and status!='cancelled'", c.m[1], c.u.id) || bad('Not found', 404));
 const setSubItems = (id, rows) => { run('delete from sub_items where sub_id=?', id); for (const r of rows) run('insert into sub_items values(?,?,?)', id, r.id, r.qty); };
 
-R('GET', '/api/subs', 'user', c => q("select * from subs where user_id=? and status!='cancelled' order by id desc", c.u.id).map(subOut));
+R('GET', '/api/subs', 'user', c => (moveStoppedPlans(c.u.id), q("select * from subs where user_id=? and status!='cancelled' order by id desc", c.u.id).map(subOut)));
 R('POST', '/api/subs', 'user', c => {
   ready(c.u);
   const { date, items, every, pay } = c.b;
@@ -510,16 +602,28 @@ const patchSub = c => {
     run('update subs set paused_from=null, paused_until=? where id=?', addDays(today(), days), s.id);
   } else if (a === 'resume') run('update subs set paused_from=null, paused_until=null where id=?', s.id);
   else if (a === 'cancel') run("update subs set status='cancelled', paused_from=null, paused_until=null where id=?", s.id);
-  else if (a === 'items') { const rows = weeklyRows(c.b.items, planItems(s.id)); setSubItems(s.id, rows); }
+  else if (a === 'items') { const rows = weeklyRows(c.b.items, planItems(s.id)); checkWalletRaise(c.u, s, rows); setSubItems(s.id, rows); }
+  else if (a === 'day') { // Change day: one of the apartment's delivery days; skips and pauses move with their deliveries
+    ready(c.u);
+    const day = Number(c.b.day), date = slots(c.u.community_id, 12).find(x => dow(x.date) === day)?.date;
+    if (!date) bad('That day is not open for your apartment. Pick another.', 409);
+    // a delivery on the old day that is past its cutoff is already being prepared: lock its order in before the plan moves
+    for (let d = today(); d < date; d = addDays(d, 1)) if (isDue(s, d) && !isOpen(d)) materialise(d);
+    tx(() => { if (dow(s.start_date) !== day) remapPlan(s, date); run('update subs set moved_from=null, moved_until=null, moved_reason=null where id=?', s.id); });
+  }
   else if (a === 'add') { // "Every week" checkout for a customer who already has a plan: the items join it
+    ready(c.u);
+    if (dayClosed(s)) bad(dayClosedMsg(s), 409);
     const date = nextPlanDate(s) || bad('Your plan has no delivery coming up. Resume it first.', 409);
     if (c.b.date && c.b.date !== date) bad('Your plan changed. Please check the date and try again.', 409);
     const add = weeklyRows(c.b.items || []), merged = planItems(s.id);
     for (const r of add) { const m = merged.find(i => i.variant_id === r.id); if (m) m.qty += r.qty; else merged.push({ variant_id: r.id, qty: r.qty }); }
     const extra = c.b.extra?.length ? c.b.extra : null;
     if (extra && !slots(c.u.community_id, 12).some(x => x.date === date)) bad('That delivery day is closed. Pick another.', 409);
+    const rows = weeklyRows(merged, planItems(s.id));
+    checkWalletRaise(c.u, s, rows, extra && c.b.pay === 'wallet' ? subTotal(priceItems(extra)) : 0);
     const orderId = tx(() => {
-      setSubItems(s.id, weeklyRows(merged, planItems(s.id)));
+      setSubItems(s.id, rows);
       return extra ? createOrder(c.u, date, extra, c.b.pay === 'wallet' ? 'wallet' : 'cod') : null;
     });
     if (orderId) msg(c.u.phone, `Hi ${c.u.name}, order #${orderId} is confirmed for ${fmt(date)}: ${itemsText(orderId)}. It comes with your weekly delivery. Thank you, Navera Fresh!`);
@@ -533,7 +637,7 @@ R('PATCH', '/api/subs/(\\d+)', 'user', patchSub);
 R('PUT', '/api/subs/(\\d+)', 'user', c => {
   if (c.b.action) return patchSub(c);
   const s = mySub(c);
-  if (c.b.items) setSubItems(s.id, weeklyRows(c.b.items, planItems(s.id)));
+  if (c.b.items) { const rows = weeklyRows(c.b.items, planItems(s.id)); checkWalletRaise(c.u, s, rows); setSubItems(s.id, rows); }
   if (c.b.every !== undefined) { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
   if (c.b.pay !== undefined) {
     if (c.b.pay === 'wallet' && s.pay_method !== 'wallet' && !walletCovers(c.u, subOut(s).per_delivery))
@@ -717,7 +821,29 @@ R('PUT', '/api/admin/settings', 'admin', c => {
 });
 R('PUT', '/api/admin/variants/(\\d+)', 'admin', c => { run('update variants set price=coalesce(?,price), active=coalesce(?,active) where id=?', c.b.price ?? null, c.b.active ?? null, c.m[1]); return { ok: true }; });
 R('POST', '/api/admin/communities', 'admin', c => { run('insert into communities(name,days) values(?,?)', String(c.b.name).trim(), c.b.days || '6,0,1'); return { ok: true }; });
-R('PUT', '/api/admin/communities/(\\d+)', 'admin', c => { run('update communities set days=coalesce(?,days), active=coalesce(?,active) where id=?', c.b.days ?? null, c.b.active ?? null, c.m[1]); return { ok: true }; });
+// One-time orders already placed for a day the apartment stops are left as they are (never moved or cancelled);
+// each gets a Day requests row so the team can sort it out with the customer.
+function flagStoppedOrders(cid, before) {
+  const c = one('select days, active from communities where id=?', cid), now = c?.active ? String(c.days || '').split(',').filter(Boolean).map(Number) : [];
+  const stopped = before.filter(d => !now.includes(d));
+  if (!stopped.length) return;
+  for (const o of q(`select o.id, o.date, o.user_id from orders o join users u on u.id=o.user_id where u.community_id=? and o.sub_id is null
+      and o.status not in ('cancelled','delivered') and o.date>=?`, cid, today()))
+    if (stopped.includes(dow(o.date)) && !one('select 1 from day_requests where order_id=?', o.id))
+      run('insert into day_requests(user_id,community_id,day,note,reason,date,ts,order_id) values(?,?,?,?,?,?,?,?)',
+        o.user_id, cid, dow(o.date), `Order #${o.id} for ${o.date}`, 'one-time order on stopped day', today(), clock.now(), o.id);
+}
+R('PUT', '/api/admin/communities/(\\d+)', 'admin', c => {
+  const was = one('select days, active from communities where id=?', c.m[1]);
+  const before = was?.active ? String(was.days || '').split(',').filter(Boolean).map(Number) : [];
+  run('update communities set days=coalesce(?,days), active=coalesce(?,active) where id=?', c.b.days ?? null, c.b.active ?? null, c.m[1]);
+  moveStoppedPlans(); // plans on a weekday that stopped move to the next delivery day now
+  flagStoppedOrders(Number(c.m[1]), before);
+  return { ok: true };
+});
+R('GET', '/api/admin/day-requests', 'admin', () => q(`select r.id, r.day, r.note, r.reason, r.date, r.order_id, u.name, u.phone, u.flat, c.name community
+  from day_requests r join users u on u.id=r.user_id left join communities c on c.id=r.community_id order by r.id desc limit 200`)
+  .map(r => ({ ...r, link: `https://wa.me/91${r.phone}?text=${encodeURIComponent(`Hi ${r.name}, this is Navera Fresh about your delivery day.`)}` })));
 
 // ---------- reminders ----------
 // A message goes to each repeat-plan customer reminder_hours before the cutoff, once per delivery, so they can change or skip.
@@ -727,7 +853,7 @@ export function sendReminders() {
     const u = one('select * from users where id=?', s.user_id);
     if (!u || !notifOf(u).sub_reminders) continue;
     for (let d = today(), n = 0; n < 45; d = addDays(d, 1), n++) {
-      if (!isDue(s, d) || isPaused(s, d) || !isOpen(d)) continue;
+      if (!isDue(s, d) || isPaused(s, d) || !isOpen(d) || !commDays(s.user_id).includes(dow(d))) continue; // never for a day with no delivery
       if (cutoffTs(d) - now > lead) break; // later deliveries are not due a reminder yet
       if (one('select 1 from skips where sub_id=? and date=?', s.id, d) || one('select 1 from reminders where sub_id=? and date=?', s.id, d)) continue;
       run('insert into reminders values(?,?)', s.id, d);
