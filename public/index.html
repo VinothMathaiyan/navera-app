@@ -186,13 +186,13 @@ body:has(.order-dialog){overflow:hidden}
 /* WhatsApp help button. It lives in the top bar of every screen, next to the cart. The bar is solid and
    sticky, so the button is always one tap away and can never sit on top of text, fields or buttons. */
 .hbtns{display:flex;align-items:center;gap:8px;flex:none}
-/* quiet outline icon, styled like the cart button; the full green WhatsApp button lives in Help & support */
-.wabtn{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--nv-border);background:var(--nv-card);color:var(--nv-green-700);display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
-.wabtn svg{width:22px;height:22px}
+/* green WhatsApp glyph on a white circle with a thin green border, the same 44px as the cart button */
+.wabtn{flex:none;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--nv-whatsapp);background:#fff;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.wabtn svg{width:26px;height:26px}
 .page-header .hbtns{margin:0 -6px 0 auto;gap:4px}
 .page-header .hbtns .cartbtn{margin:0}
-.page-header .wabtn{background:transparent;border:0;color:#fff}
-.page-header .wabtn svg{width:22px;height:22px}
+.page-header .wabtn{width:40px;height:40px;margin-right:2px}
+.page-header .wabtn svg{width:24px;height:24px}
 
 /* Profile Form */
 .field{margin:14px 16px 0}
@@ -244,7 +244,7 @@ body:has(.order-dialog){overflow:hidden}
 .subpromo b{color:var(--nv-green-900);font-size:16px}
 .pcard .pimg{border:0;width:100%;padding:0;background:linear-gradient(180deg,#EFEBDD,#F7F5EF);display:flex;align-items:center;justify-content:center;height:210px;cursor:pointer}
 .pcard .pimg img{height:184px;width:auto;max-width:80%;object-fit:contain;filter:drop-shadow(0 8px 14px rgba(75,46,30,.18))}
-.product-photo{width:100%;height:210px;object-fit:contain;display:block;background:var(--nv-card);border-radius:var(--r-card);padding:12px;margin-bottom:16px}
+.product-photo{width:100%;height:auto;aspect-ratio:1;object-fit:contain;display:block;background:var(--nv-card);border-radius:var(--r-card);margin-bottom:16px}
 .product-packs{margin-bottom:18px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .pcard button:focus-visible,.bar:focus-visible,.product-packs button:focus-visible,.order-dialog :focus-visible{outline:3px solid currentColor;outline-offset:-3px}
@@ -253,12 +253,15 @@ body:has(.order-dialog){overflow:hidden}
 .pcard h3{font-size:19px}
 .lnk-sm{font-size:13px;font-weight:600;color:var(--nv-green-700);text-decoration:none;white-space:nowrap}
 .vrow .vl{font-weight:600}
+.wkp{font-size:14px;margin-top:2px}
+.wkp b{color:var(--nv-green-700)}
+.wkp s{color:var(--nv-text-muted);margin-left:4px}
 .vrow .vp2{margin-left:8px;white-space:nowrap;color:var(--nv-green-700);font-weight:700;font-size:16px}
 .trustline{display:flex;gap:8px;justify-content:center;align-items:center;font-size:13px;color:var(--nv-text-muted);margin:6px 16px 0;flex-wrap:wrap}
 .trustline a{color:var(--nv-green-700);font-weight:600;text-decoration:none}
 .trustline svg{color:var(--nv-green-700)}
-.calm-badges{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:8px}
-.calm-badges li{display:flex;align-items:center;gap:10px;background:var(--nv-green-100);color:var(--nv-green-900);border-radius:12px;padding:10px 12px;font-size:14px;font-weight:500}
+.calm-badges{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-wrap:wrap;gap:6px}
+.calm-badges li{display:inline-flex;align-items:center;gap:4px;background:var(--nv-green-100);color:var(--nv-green-900);border-radius:var(--r-pill);padding:5px 9px 5px 8px;font-size:12.5px;font-weight:500;white-space:nowrap}
 .calm-badges svg{flex:none;color:var(--nv-green-700)}
 .plan-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 4px}
 .plan-actions .btn{height:48px;padding:0 10px}
@@ -315,6 +318,10 @@ body:has(.order-dialog){overflow:hidden}
 #app:has(.orders-page,.order-detail) .cartbtn i{font-size:12px}
 .pill-note{font-size:12.5px;color:var(--nv-text-muted)}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14.5px}
+/* FSSAI page: label in a fixed column, value left-aligned beside it */
+.fkv{justify-content:flex-start;gap:12px}
+.fkv>span:first-child{flex:0 0 88px;color:var(--nv-text-muted)}
+.fkv>span:last-child{flex:1;min-width:0;text-align:left}
 .tx-ico{width:34px;height:34px;border-radius:50%;background:var(--nv-green-100);color:var(--nv-green-700);display:flex;align-items:center;justify-content:center;flex:none;font-size:15px;font-weight:700}
 .switch{position:relative;width:46px;height:26px;flex:none}
 .switch input{opacity:0;width:100%;height:100%;margin:0;position:absolute;inset:0;cursor:pointer;z-index:1}
@@ -610,7 +617,7 @@ function productCard(p) {
 function shopView() {
   const me = ME(), next = S.slots[0], pct = S.cat.sub_discount_pct, guest = !S.me;
   const strip = guest
-    ? `<div class="strip"><small>Made fresh after you order</small><span class="big">Fresh paneer &amp; ghee at your door</span><div style="font-size:13.5px;opacity:.9">Browse freely. Sign in only when you check out.</div></div>`
+    ? `<div class="strip"><small>Prepared after your order</small><span class="big">Fresh paneer, prepared after your order</span><div style="font-size:13.5px;opacity:.9">Browse freely. Sign in only when you check out.</div></div>`
     : !me.community_id
     ? `<div class="strip"><b>Where should we deliver?</b><div style="margin-top:4px;font-size:14px;opacity:.9">Add your address to see delivery days.</div><button class="btn sm" style="background:#fff;color:var(--nv-green-700);margin-top:12px" data-a="goto" data-t="account" data-s="profile">Add address</button></div>`
     : next ? `<div class="strip"><small>Your next delivery</small><span class="big">${DL(next.date)}</span><div style="font-size:13.5px;opacity:.9">Order by ${TL(next.cutoff)}</div></div>`
@@ -774,22 +781,11 @@ function productDetailPage() {
             ? 'We make your paneer only after you order, from fresh cow milk and lemon juice.'
             : 'Our ghee is made in small batches from cow milk.'}
         </p>
-        <ul style="font-size:14px;color:var(--nv-text);padding-left:18px;margin-bottom:16px;line-height:1.7;">
-          ${isPaneer ? `
-            <li>Made with fresh cow milk and lemon juice</li>
-            <li>No added preservatives or chemicals</li>
-            ${SHOW_NUTRITION ? '<li>Rich in natural protein (23 g per 100 g)</li>' : ''}
-          ` : `
-            <li>Made with fresh cow milk</li>
-            <li>No added water or preservatives</li>
-          `}
-        </ul>
-
         <ul class="calm-badges" aria-label="${isPaneer ? 'About our paneer' : 'About our ghee'}">
           ${(isPaneer
             ? [['droplet', 'Cow milk and lemon only'], ['leaf', 'No preservatives'], ['sparkles', 'Prepared after your order']]
             : [['droplet', 'Made from cow milk'], ['leaf', 'No preservatives'], ['sparkles', 'Small batches']])
-            .map(([ic, t]) => `<li>${ICO[ic](16)}<span>${t}</span></li>`).join('')}
+            .map(([ic, t]) => `<li>${ICO[ic](14)}<span>${t}</span></li>`).join('')}
         </ul>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:16px;">
@@ -813,7 +809,7 @@ function productDetailPage() {
         <p style="font-size:13.5px;color:var(--nv-text-muted);line-height:1.55;">
           ${isPaneer
             ? 'Your paneer is made to order, never stocked ahead. Fresh cow milk is curdled with lemon juice, gently pressed and vacuum-sealed.'
-            : 'Cow milk is churned to separate the cream, which is slowly simmered until the ghee turns golden and granular.'}
+            : 'Cow milk is churned to separate the cream, which is slowly simmered until the ghee turns golden.'}
         </p>
         ${isPaneer ? `<p style="font-size:13.5px;color:var(--nv-text);line-height:1.55;margin-top:8px;">${cutoffRule()}${myComm() && deliveryDays(myComm()) ? ` Delivery days for ${esc(cleanName(community(myComm()).name))}: ${esc(deliveryDays(myComm()))}.` : ''}</p>` : ''}
       </div>
@@ -893,20 +889,23 @@ function pauseSheet() {
   </dialog>`;
 }
 
+// A pack's price on a weekly plan, rounded exactly as checkout and the server round it (checkoutPayable, subDiscount)
+const weekly = price => price - Math.round(price * (S.cat.sub_discount_pct || 0) / 100);
+const weeklyPrice = price => weekly(price) < price
+  ? `<div class="wkp"><b>${inr(weekly(price))} per week</b> <s>${inr(price)}</s></div>`
+  : `<div class="wkp"><b>${inr(price)} per week</b></div>`;
 function subsView() {
   const pct = S.cat.sub_discount_pct, n = cartCount();
   const regular = cartTotal(), mine = regular - Math.round(regular * pct / 100);
   const hero = `<div class="subhero"><h1 style="font-size:22px;color:var(--nv-green-900)">${PLAN_NAME}</h1><p style="color:var(--nv-green-900);font-size:14px;margin-top:4px">${pct ? `Save ${pct}% on every delivery. ` : ''}Skip or pause whenever you need to.</p></div>`;
   const start = `<section class="card" id="builder"><div class="pb"><h3>Build your weekly plan</h3>
-    ${S.cat.products.map(p => `<div class="sec">${esc(p.name)}</div>${p.variants.map(v => `<div class="vrow"><div><span class="vl">${esc(v.label)}</span> <span class="vp2" style="margin-left:10px">${inr(v.price)}</span></div>${stepper(v.id)}</div>`).join('')}`).join('')}
+    ${S.cat.products.map(p => `<div class="sec">${esc(p.name)}</div>${p.variants.map(v => `<div class="vrow"><div><span class="vl">${esc(v.label)}</span>${weeklyPrice(v.price)}</div>${stepper(v.id)}</div>`).join('')}`).join('')}
     ${n ? `<div class="kv" style="margin-top:12px"><span class="muted">Regular price</span><span class="muted" style="text-decoration:line-through">${inr(regular)}</span></div>
       <div class="kv"><b>Weekly price</b><b style="font-size:20px;color:var(--nv-green-700)">${inr(mine)}</b></div><div class="pill-note" style="margin-top:-4px">Per delivery, every week</div>` : ''}
     <button class="btn full" style="margin-top:12px" data-a="startsub" ${n ? '' : 'disabled'}>${n ? `Start weekly plan · ${n} item${n > 1 ? 's' : ''}` : 'Add a product to continue'}</button></div></section>`;
   if (!S.me) return hero + start;
   const groups = subGroups();
-  if (!groups.length) return hero + `<section class="card"><div class="empty"><div class="empty-icon">${ICO.repeat(24)}</div><h3>No weekly plan yet</h3>
-      <p class="muted" style="margin-top:4px">Choose your packs below and we will bring them every week.</p>
-      <button class="btn" data-a="startweekly">Start weekly paneer</button></div></section>` + start;
+  if (!groups.length) return hero + `<p class="muted pad" style="margin:0 0 4px">Choose your packs below and we will bring them every week.</p>` + start;
   return hero + `<div class="pad"><h2 style="margin:8px 0 10px">Your weekly plan</h2></div>` + groups.map(subGroupCard).join('') + subCalendar()
     + '<p class="muted pad">Quantity changes apply from the next delivery that is not yet being prepared. Cancelling stops all deliveries that are not yet being prepared. We remind you before each delivery is processed.</p>'
     + `<div class="pad" style="margin:18px 0 10px"><h2>Add to your week</h2></div>` + start;
@@ -1055,10 +1054,10 @@ function fssaiView() {
     <h3 style="text-align:center">FSSAI licensed</h3>
     ${certs.map(c => `<p style="text-align:center;font-size:18px;font-weight:700;color:var(--nv-green-700);margin:6px 0">${esc(String(c).replace(/^FSSAI\s*/i, ''))}</p>`).join('')}
     <div class="sec" style="margin-top:16px">Food safety at Navera Fresh</div>
-    <div class="kv"><span>Paneer</span><span style="text-align:right">Made to order. ${esc(PANEER_SHELF)}</span></div>
-    <div class="kv"><span>Ghee</span><span style="text-align:right">Best within 6 months, store in a cool, dry place.</span></div>
-    <div class="kv"><span>Ingredients</span><span style="text-align:right">Paneer: cow milk and lemon. Ghee: pure cow milk fat.</span></div>
-    <div class="kv"><span>Added</span><span style="text-align:right">No preservatives, starch or artificial ingredients.</span></div>
+    <div class="kv fkv"><span>Paneer</span><span>Made to order. ${esc(PANEER_SHELF)}</span></div>
+    <div class="kv fkv"><span>Ghee</span><span>Best within 6 months, store in a cool, dry place.</span></div>
+    <div class="kv fkv"><span>Ingredients</span><span>Paneer: cow milk and lemon. Ghee: pure cow milk fat.</span></div>
+    <div class="kv fkv"><span>Added</span><span>No preservatives, starch or artificial ingredients.</span></div>
     <p style="margin-top:12px"><a href="#" data-a="goto" data-t="account" data-s="farm">How your paneer is made ›</a></p>
   </div></section></div>`;
 }
@@ -1067,7 +1066,7 @@ function termsView() {
   const pct = S.cat?.sub_discount_pct;
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
     <h3>How ordering works</h3>
-    <div class="sec">Made to order</div><p class="muted">Paneer is prepared only after your order is confirmed and delivered fresh on your chosen day.</p>
+    <div class="sec">Made to order</div><p class="muted">We prepare your paneer only after you order, and deliver it fresh on your community's delivery day.</p>
     <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day (${cutoffClock()} the day before delivery). After that, preparation has started.</p>
     <div class="sec">Cancellation and refunds</div><p class="muted">${COPY.terms}</p>
     <div class="sec">Payments</div><p class="muted">Pay by UPI or online, pay on delivery, or use the optional Navera Wallet. You never need to add money to the wallet to place an order.</p>
@@ -1078,10 +1077,10 @@ function termsView() {
 
 function notifView() {
   const n = S.me.notif || {};
-  const row = (k, t, h, on, locked) => `<div class="line" style="border-top:1px solid var(--nv-border)"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div></div>
+  const row = (k, t, h, on, locked, first) => `<div class="line" style="${first ? '' : 'border-top:1px solid var(--nv-border)'}"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div></div>
     ${locked ? '<span class="always">Always on</span>' : `<label class="switch"><input type="checkbox" ${on ? 'checked' : ''} data-a="notif" data-k="${k}" aria-label="${t}"><span></span></label>`}</div>`;
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
-    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered, so you never miss your order.', true, true)}
+    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered, so you never miss your order.', true, true, true)}
     ${row('sub_reminders', 'Weekly plan reminders', 'A reminder before each weekly delivery is prepared, so you can change or skip it.', n.sub_reminders !== false)}
     ${row('offers', 'News and offers', 'Occasional updates from Navera Fresh.', n.offers !== false)}
   </div></section></div>`;
@@ -1224,7 +1223,7 @@ function renderOrderOverlay(app) {
 
 // WhatsApp help button + cart, shown together in the top bar of every screen (see .wabtn in the styles).
 // line-style chat bubble with a handset, drawn in the same 1.75px stroke as the cart icon
-const WA_LINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.2 8.6c.2-.5.6-.6.9-.6h.4c.2 0 .4.1.5.4l.6 1.4c.1.2 0 .5-.1.6l-.5.6c.5 1 1.3 1.8 2.3 2.3l.6-.5c.2-.1.4-.2.6-.1l1.4.6c.2.1.4.3.4.5v.4c0 .3-.1.7-.6.9-.6.3-1.4.4-2.3 0a8 8 0 0 1-4.4-4.4c-.4-.9-.3-1.7 0-2.3Z"/></svg>`;
+const WA_LINE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#25D366" d="M12 2.2a9.8 9.8 0 0 0-8.4 14.9L2.2 21.8l4.8-1.3A9.8 9.8 0 1 0 12 2.2Z"/><path fill="#fff" d="M8.9 7.2c.2-.4.4-.5.7-.5h.6c.2 0 .4 0 .6.5l.8 1.9c.1.2 0 .4 0 .5l-.4.6c-.1.2-.2.3 0 .5.4.7.9 1.3 1.5 1.8.6.6 1.3.9 1.7 1.1.2.1.4.1.5-.1l.7-.8c.2-.2.3-.2.5-.1l1.8.9c.2.1.4.2.4.3.1.2.1.8-.2 1.4-.3.6-1.4 1.2-1.9 1.2-.5.1-1.1.2-3.4-.8a11 11 0 0 1-4.5-4c-.4-.6-1-1.7-1-2.8 0-1.2.6-1.8.9-2Z"/></svg>`;
 function waBtn() {
   return `<a class="wabtn" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_LINE}</a>`;
 }
@@ -1534,11 +1533,6 @@ const act = {
     try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', body); await refresh(); render(); toast('Deliveries paused'); } catch (e) { toast(e.message); render(); }
   },
   async resume(d) { try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'resume' }); await refresh(); render(); toast('Deliveries resumed'); } catch (e) { toast(e.message); } },
-  startweekly() {
-    if (cartCount()) return act.startsub();
-    const b = document.getElementById('builder'); b?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    b?.querySelector('[data-a="qty"]')?.focus({ preventScroll: true });
-  },
   // Home "Order again": an empty cart is filled straight away; otherwise the customer chooses replace or add first.
   againcart(d) {
     if (!againLines(+d.o).length) return toast('Those items are not available right now');

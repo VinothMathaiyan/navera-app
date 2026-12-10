@@ -159,7 +159,7 @@ try {
   await tap('[data-a="closeproduct"]');
   await tap('button.pimg[data-kind="ghee"]'); await until('!!' + q('.calm-badges'));
   const ghee = await text();
-  assert.ok(ghee.includes('Made from cow milk') && ghee.includes('Small batches') && ghee.includes('No added water or preservatives') && ghee.includes('Best within 6 months'));
+  assert.ok(ghee.includes('Made from cow milk') && ghee.includes('Small batches') && ghee.includes('No preservatives') && !ghee.includes('No added water') && ghee.includes('Best within 6 months'));
   assert.ok(!/Rich aroma|granular texture|lemon/i.test(ghee));
   await shot('07c-product-page-ghee', '.calm-badges');
   await tap('[data-a="closeproduct"]');
