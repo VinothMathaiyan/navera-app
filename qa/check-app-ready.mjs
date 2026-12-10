@@ -185,6 +185,11 @@ try {
   assert.equal(line.text, '₹165 reserved for upcoming wallet orders');
   assert.ok(line.oneLine, 'reserved line fits on one line ' + JSON.stringify(line)); assert.ok(line.hidden, 'explanation starts hidden');
   await shot('05a-wallet-reserved-info-closed', '.wallet-balance');
+  // narrower than 360px: the line wraps to two lines instead of ending in "…"
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 2, mobile: true }); await sleep(200);
+  const narrow = await evaluate(`(()=>{const s=${q('.wallet-line span')},cs=getComputedStyle(s);return {full:s.scrollWidth<=s.clientWidth, wrap:cs.whiteSpace, lines:Math.round(s.getBoundingClientRect().height/parseFloat(cs.lineHeight||cs.fontSize*1.2)), page:document.documentElement.scrollWidth}})()`);
+  assert.ok(narrow.full && narrow.wrap === 'normal' && narrow.page <= 320, 'reserved line wraps at 320px ' + JSON.stringify(narrow));
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true }); await sleep(200);
   await tap('.wallet-info');
   await until('!' + q('#wallet-reserved-info') + '.hidden && ' + q('.wallet-info') + '.getAttribute("aria-expanded")==="true"');
   assert.equal(await evaluate('document.activeElement.className'), 'wallet-info');

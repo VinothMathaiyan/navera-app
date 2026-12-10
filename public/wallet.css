@@ -46,8 +46,10 @@
 .wallet-funds{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;border-top:1px solid #c8d7c6;margin-top:12px;padding-top:6px;font-size:14px}
 .wallet-funds b{font-weight:700}
 /* the reserved amount stays on one line; the explanation opens only from the (i) */
-.wallet-balance .wallet-line{font-weight:500;display:flex;align-items:center;gap:6px;min-height:44px;margin:0;font-size:clamp(13px,3.6vw,14px);gap:4px}
+.wallet-balance .wallet-line{font-weight:500;display:flex;align-items:center;min-height:44px;margin:0;font-size:clamp(13px,3.6vw,14px);gap:4px}
 .wallet-line>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* below 360px the line wraps to two lines instead of being cut off */
+@media (max-width:359.98px){.wallet-line>span{white-space:normal;overflow:visible}}
 .wallet-info{flex:none;position:relative;width:24px;height:24px;margin-left:auto;padding:0;border:0;background:transparent;color:var(--nv-green-900);display:grid;place-items:center;cursor:pointer;border-radius:50%}
 .wallet-info::after{content:"";position:absolute;inset:-10px} /* 44 px tap area around a 24 px icon */
 .wallet-balance .wallet-reserved-info{margin:0 0 8px;padding:10px 12px;border-radius:10px;background:#f4f8f3;font-weight:400}
