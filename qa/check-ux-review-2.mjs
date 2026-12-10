@@ -203,8 +203,7 @@ try {
 
   // 9. Review fixes.
   // a) Account > Wallet > Deliveries (bottom nav) > Manage > Pause: choosing an option closes only the sheet and stays on Deliveries.
-  await tap('[data-a="tab"][data-t="account"]'); await until('!!' + q('[data-a="goto"][data-s="wallet"]'));
-  await tap('[data-a="goto"][data-s="wallet"]'); await until('!!' + q('#wallet-balance'));
+  await tap('[data-a="tab"][data-t="wallet"]'); await until('!!' + q('#wallet-balance'));
   await tap('nav.bottom-nav [data-t="deliveries"]').catch(async () => { await evaluate("act.tab({t:'deliveries'})"); });
   await until('S.tab==="deliveries" && !S.sub && !!' + q('.plan-card [data-a="manage"]'));
   await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog [data-w="d2"]');
@@ -224,7 +223,7 @@ try {
     assert.deepEqual(await evaluate('[S.loginOpen, S.tab, !!document.querySelector(".skel"), !!document.querySelector("#phone,[data-a=sendotp]")]'), [false, t, true, false], t + ' while loading');
   }
   await cdp('Fetch.continueRequest', { requestId: paused.shift().requestId }); await cdp('Fetch.disable');
-  await until('S.me?.flat==="C-101" && !S.loading && !!' + q('[data-a="goto"][data-s="wallet"]'));
+  await until('S.me?.flat==="C-101" && !S.loading && !!' + q('.vp[data-s="profile"]'));
   assert.equal(await evaluate('S.loginOpen'), false);
   console.log('Tabs tapped while the account loads open after loading, no sign-in');
 

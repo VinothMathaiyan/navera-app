@@ -4,7 +4,8 @@ const offlinePanel = (retry = 'retryload') => `<section class="wallet-panel wall
   <p>${OFFLINE}</p><button type="button" class="btn" data-a="${retry}">Try again</button></section>`;
 const INFO_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>';
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
-const walletActive = w => S.wallet === w && S.me && (w.inline ? layerOf('qtop')?.id === w.id : w.topup ? layerOf('topup')?.id === w.id : isWalletPage(S.sub));
+const walletActive = w => S.wallet === w && S.me && (w.inline ? layerOf('qtop')?.id === w.id : w.topup ? layerOf('topup')?.id === w.id
+  : isWalletPage(S.sub) || (w.mode === 'wallet' && S.tab === 'wallet' && !S.sub && !topScreen()));
 function lowWalletNotice(low, opensWallet = false) {
   if (!low) return '';
   const message = 'Wallet is low, feel free to recharge.';
@@ -26,7 +27,7 @@ async function fetchWalletPage(w) {
 function openWalletPage(layer = null) {
   const amount = layer?.n ? String(layer.n) : null, inline = layer?.k === 'qtop';
   const w = S.wallet = { topup:!!layer && !inline, inline, for:layer?.for ?? null, s:layer?.s ?? null, chips:layer?.chips ?? null, per:layer?.per ?? null,
-    id:layer?.id ?? null, mode:inline ? 'inline' : layer ? 'topup' : S.sub, loading:true, amount, prefilled:!!amount, entries:[], next:null, error:'', flow:null };
+    id:layer?.id ?? null, mode:inline ? 'inline' : layer ? 'topup' : S.sub || 'wallet', loading:true, amount, prefilled:!!amount, entries:[], next:null, error:'', flow:null };
   fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t load your wallet. Please try again.'; })
     .finally(() => { w.loading = false; if (walletActive(w)) render(); });
 }
@@ -66,7 +67,7 @@ function walletEntry(row, w) {
 }
 function walletList(w, full) {
   return `<section class="wallet-history" aria-label="Transactions">${full ? '' : `<div class="wallet-heading">
-    <h2>Recent transactions</h2>${w.hasTransactions ? '<button class="wallet-link" data-a="goto" data-t="account" data-s="wallet-history">See all</button>' : ''}</div>`}
+    <h2>Recent transactions</h2>${w.hasTransactions ? '<button class="wallet-link" data-a="goto" data-t="wallet" data-s="wallet-history">See all</button>' : ''}</div>`}
     ${w.entries.length ? `<ul>${w.entries.map(row => walletEntry(row,w)).join('')}</ul>` : `<p class="wallet-empty">${w.hasTransactions ? 'No recent transactions.' : 'No transactions yet.'}</p>`}
     ${full && w.next ? `<button class="btn ghost full" data-a="walletMore" ${w.moreBusy ? 'disabled' : ''}>${w.moreError ? 'Retry' : 'Load more'}</button>` : ''}
     ${w.moreError ? '<p role="alert">Couldn’t load more transactions.</p>' : ''}</section>`;
@@ -148,10 +149,12 @@ function renderWalletInline(app) {
   dialog.showModal();
   if (document.getElementById('wallet-amount')) syncWalletAmount();
 }
-function renderWallet(app) {
+// asTab: the Wallet tab itself, with the app's header and bottom tabs and no Back arrow
+function renderWallet(app, asTab = false) {
   const w = S.wallet, full = w?.mode === 'wallet-history';
-  app.innerHTML = `<div class="page-header wallet-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${w?.topup ? 'Add money' : full ? 'Wallet history' : 'Wallet'}</h1>${waBtn()}</div>
-    <main class="wallet-page">${walletBody(w,full)}</main>${w?.flow ? walletDialog(w.flow,w.summary.test_mode) : ''}`;
+  app.innerHTML = (asTab ? `<header>${wordmark()}${topBtns(true)}</header><main class="wallet-page wallet-tab"><h1>Wallet</h1>${walletBody(w,full)}</main>${bottomNav()}`
+    : `<div class="page-header wallet-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${w?.topup ? 'Add money' : full ? 'Wallet history' : 'Wallet'}</h1>${waBtn()}</div>
+    <main class="wallet-page">${walletBody(w,full)}</main>`) + (w?.flow ? walletDialog(w.flow,w.summary.test_mode) : '');
   if (document.getElementById('wallet-amount')) syncWalletAmount();
   if (w?.added) document.querySelector('[data-a="walletDone"]')?.focus();
   const dialog = app.querySelector('dialog');

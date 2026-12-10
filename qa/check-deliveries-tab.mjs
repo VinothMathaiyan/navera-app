@@ -107,7 +107,7 @@ try {
   void later;
 
   // Tabs are Home · Deliveries · Account; old links to Orders or Every Week open Deliveries.
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("nav.bottom-nav button")].map(b=>b.innerText.trim())'), ['Home', 'Deliveries', 'Account']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("nav.bottom-nav button")].map(b=>b.innerText.trim())'), ['Home', 'Deliveries', 'Wallet', 'Account']);
 
   // 1. No plan, no orders: one card, "Order fresh paneer", and the weekly line.
   await signIn('9876521001', 'Asha');

@@ -84,7 +84,7 @@ try {
   await cdp('Page.navigate',{url:origin});await until('typeof S!=="undefined" && S.me?.flat==="QA"');
   const a=name=>'[data-a="'+name+'"]', tab=t=>tap(a('tab')+'[data-t="'+t+'"]');
   const title=()=>evaluate('document.querySelector("h1")?.textContent');
-  const wallet=async()=>{await tab('account');await tap('[data-s=wallet]');await until('!!document.querySelector("#wallet-amount")');};
+  const wallet=async()=>{await tab('wallet');await until('S.tab==="wallet" && !!document.querySelector("#wallet-amount")');};
   const close=async()=>{await tap('dialog '+a('walletClose'));await until('!document.querySelector("dialog")');};
   const checkout=async variant=>{
     await tap('[data-a=qty][data-d="1"][data-id="'+variant+'"]');
@@ -119,7 +119,7 @@ try {
   await wallet();
   assert.equal(await evaluate(q('#wallet-balance')+'.textContent'),'₹0');assert.equal(await evaluate('!!document.querySelector(".wallet-link,.wallet-reserved,.wallet-available,.wallet-low")'),false);
   assert.equal(await evaluate('getComputedStyle(document.getElementById("wallet-balance")).fontVariantNumeric'),'lining-nums tabular-nums');
-  await topup('Success');await tap(a('back2'));await tab('shop');
+  await topup('Success');await tab('shop'); // Wallet is a tab: no Back arrow
   await checkout(1);assert.ok(await evaluate(q("[data-p=cod]")+'.getAttribute("aria-pressed")==="true"'));
   await tap(walletOpt);assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);
   await tap(a('place'));await until('!!S.done && !S.busy');
@@ -132,7 +132,7 @@ try {
   await shot('02-reserved-and-available');
   assert.ok(await evaluate(q('#wallet-reserved-info')+'.hidden'));
   await tap('.wallet-info');assert.ok(await evaluate('!'+q('#wallet-reserved-info')+'.hidden && '+q('.wallet-info')+'.getAttribute("aria-expanded")==="true"'));
-  await tap(a('back2'));await tab('shop');await checkout(2);
+  await tab('shop');await checkout(2);
   // the Wallet option is never disabled: short, it offers to add money in place
   assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet₹335 · Tap to add money');
   assert.equal(await evaluate('!!document.querySelector("[data-a=walletShortfall]")'),false,'no separate Add link: tapping Wallet is the way');
