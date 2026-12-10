@@ -202,7 +202,7 @@ try {
   // 6. Manage > Pause > Resume; the sheet follows Back.
   await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
   const manage = await text('dialog.manage');
-  assert.match(manage, /Your weekly plan.*Pause.*Pause 2 deliveries.*Until I resume.*Change items.*Fresh Paneer 200 g.*Add a product.*Payment method Wallet Pay on delivery.*Cancel plan/, manage);
+  assert.match(manage, /Your weekly plan.*Pause.*Pause 2 deliveries.*Until I resume.*Change items.*Fresh Paneer 200 g.*Add a product.*Payment method Wallet( ₹\d+ · Tap to add money)? Pay on delivery.*Cancel plan/, manage);
   await shot('06a-manage-sheet', null, 'center');
   await back(); await until('!document.querySelector("dialog") && !S.manage && S.tab==="deliveries"');
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
@@ -297,10 +297,11 @@ try {
   await evaluate('refresh().then(render)'); await until('!!' + q('.dnotice [data-a="switchcod"]'));
   assert.equal(await text('.dnotice p'), 'Your wallet covers 1 more delivery. Add money or switch to pay on delivery.');
   await tap('.dnotice [data-a="switchcod"]'); await until('S.subs[0].pay_method==="cod" && !' + q('.dnotice'));
-  // Manage: Wallet cannot be chosen when it does not cover one delivery
+  // Manage: below one delivery, Wallet is not disabled; it offers to add money (qa/check-wallet-inline-topup.mjs)
   await api('/admin/wallet', { phone: '9876521004', amount: -200 }, 'POST', true); await evaluate('refresh().then(render)'); await settle();
   await tap('.plan-strip [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
-  assert.ok(await evaluate(q('dialog.manage [data-p="wallet"]') + '.disabled'), 'wallet off below one delivery');
+  assert.equal(await evaluate(q('dialog.manage [data-p="wallet"]') + '.disabled'), false, 'wallet never disabled');
+  assert.match(await text('dialog.manage [data-p="wallet"]'), /^Wallet ₹\d+ · Tap to add money$/);
   await back(); await until('!S.manage');
   console.log('Wallet notice, Add ₹71 (prefilled), back to Home, Switch to pay on delivery');
 

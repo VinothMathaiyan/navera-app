@@ -4,7 +4,7 @@ const offlinePanel = (retry = 'retryload') => `<section class="wallet-panel wall
   <p>${OFFLINE}</p><button type="button" class="btn" data-a="${retry}">Try again</button></section>`;
 const INFO_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>';
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
-const walletActive = w => S.wallet === w && S.me && (w.topup ? layerOf('topup')?.id === w.id : isWalletPage(S.sub));
+const walletActive = w => S.wallet === w && S.me && (w.inline ? layerOf('qtop')?.id === w.id : w.topup ? layerOf('topup')?.id === w.id : isWalletPage(S.sub));
 function lowWalletNotice(low, opensWallet = false) {
   if (!low) return '';
   const message = 'Wallet is low, feel free to recharge.';
@@ -21,10 +21,12 @@ async function fetchWalletPage(w) {
   if (w.amount === null) w.amount = String(recommended);
   else if (w.prefilled) w.amount = String(Math.min(max, Math.max(min, Number(w.amount)))); // a filled-in amount, kept within the top-up limits
 }
-// The Wallet page (from Account or the low-balance banner), or the Add money screen (layer: a 'topup' entry with its amount).
+// The Wallet page (from Account or the low-balance banner), the Add money screen (layer: a 'topup' entry with its amount),
+// or the inline Add money sheet (layer: a 'qtop' entry, opened by tapping Wallet when it is short).
 function openWalletPage(layer = null) {
-  const amount = layer?.n ? String(layer.n) : null;
-  const w = S.wallet = { topup:!!layer, id:layer?.id ?? null, mode:layer ? 'topup' : S.sub, loading:true, amount, prefilled:!!amount, entries:[], next:null, error:'', flow:null };
+  const amount = layer?.n ? String(layer.n) : null, inline = layer?.k === 'qtop';
+  const w = S.wallet = { topup:!!layer && !inline, inline, for:layer?.for ?? null, s:layer?.s ?? null, chips:layer?.chips ?? null, per:layer?.per ?? null,
+    id:layer?.id ?? null, mode:inline ? 'inline' : layer ? 'topup' : S.sub, loading:true, amount, prefilled:!!amount, entries:[], next:null, error:'', flow:null };
   fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t load your wallet. Please try again.'; })
     .finally(() => { w.loading = false; if (walletActive(w)) render(); });
 }
@@ -115,6 +117,37 @@ function walletDialog(f, testMode) {
     ${f.error ? `<p role="alert" class="wallet-limit">${esc(f.error)}</p>` : ''}
     <div class="wallet-actions" aria-busy="${!!f.busy}">${buttons}</div></dialog>`;
 }
+// The inline Add money sheet: the same amount field, chips, Add button and payment sheet as the Wallet page, over the
+// screen the customer is on. While the payment sheet is open it shows in place of this one.
+function walletInlineSheet(w) {
+  const x = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  let body;
+  if (w.loading) body = '<div class="wallet-skeleton" role="status" aria-label="Loading wallet"><i></i><i></i></div>';
+  else if (w.error) body = `<section class="wallet-panel wallet-error" role="alert"><p>${esc(w.error)}</p><button class="btn" data-a="walletRetry">Try again</button></section>`;
+  else if (!w.summary.settings.enabled) body = '<p class="muted">Adding money is not available right now. You can pay on delivery.</p>';
+  else {
+    const { min, max } = w.summary.settings, seen = new Set();
+    const chips = (w.chips || []).map(([label, n]) => [label, Math.min(max, Math.max(min, n))]).filter(([, n]) => !seen.has(n) && seen.add(n));
+    body = `<p class="muted">Available in your wallet: ${inr(w.summary.available)}.${w.for === 'plan' && w.per ? ` One delivery is ${inr(w.per)}.` : ''}</p>
+      <label class="sr-only" for="wallet-amount">Amount to add</label>
+      <div class="wallet-input"><span aria-hidden="true">₹</span><input id="wallet-amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="wallet-limit"></div>
+      <p id="wallet-limit" class="wallet-limit" aria-live="polite"></p>
+      <div class="wallet-presets qtop-chips">${chips.map(([label, n]) => `<button type="button" data-a="walletPreset" data-n="${n}">${esc(label.replace('{n}', inr(n)))}</button>`).join('')}</div>
+      <button type="button" class="btn full" id="wallet-add" data-a="walletAdd">Add money</button>
+      ${w.summary.test_mode ? '<p class="wallet-mode">Test mode - no real money</p>' : ''}`;
+  }
+  return `<dialog class="sheet order-dialog qtop" aria-labelledby="qtop-title"><div class="review-heading"><h2 id="qtop-title">Add money</h2>
+    <button class="sheet-x" data-a="walletInlineClose" aria-label="Close">${x}</button></div>${body}</dialog>`;
+}
+function renderWalletInline(app) {
+  const w = S.wallet;
+  if (!w?.inline || !walletActive(w)) return;
+  app.insertAdjacentHTML('beforeend', w.flow ? walletDialog(w.flow, w.summary.test_mode) : walletInlineSheet(w));
+  const dialog = app.lastElementChild;
+  dialog.addEventListener('cancel', e => { e.preventDefault(); w.flow ? walletActions.walletClose() : walletActions.walletInlineClose(); });
+  dialog.showModal();
+  if (document.getElementById('wallet-amount')) syncWalletAmount();
+}
 function renderWallet(app) {
   const w = S.wallet, full = w?.mode === 'wallet-history';
   app.innerHTML = `<div class="page-header wallet-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${w?.topup ? 'Add money' : full ? 'Wallet history' : 'Wallet'}</h1>${waBtn()}</div>
@@ -143,6 +176,9 @@ async function requestWalletStatus(w, f, path, body) {
     // Add money opened from somewhere else: once the money is in, the payment sheet closes (one Back) and the screen
     // shows "₹… added" with Done, which returns to where Add money was opened.
     if (w.topup && f.stage === 'succeeded' && walletActive(w)) { w.added = f.amount; f.busy = false; return nav.back(); }
+    // the inline sheet: only once the server confirms the money is in, both sheets close (one Back each) and the
+    // screen underneath selects and saves Wallet
+    if (w.inline && f.stage === 'succeeded' && walletActive(w)) { w.added = f.amount; f.busy = false; return nav.back(() => nav.back(() => walletToppedUp(w))); }
   } catch (e) {
     f.error = e.message;
     if (e.message === 'Not configured') f.stage = 'unavailable';
@@ -183,7 +219,8 @@ const walletActions = {
     const row = S.wallet.entries.find(r => r.topup_id === Number(d.id) && r.status === 'pending');
     if (row) openWalletFlow({ stage:'provider', amount:row.amount, id:row.topup_id });
   },
-  walletRetry() { openWalletPage(layerOf('topup')); render(); },
+  walletRetry() { openWalletPage(layerOf('topup') || layerOf('qtop')); render(); },
+  walletInlineClose() { if (!S.wallet?.flow?.busy && topLayer()?.k === 'qtop') nav.back(); },
   async walletMore() {
     const w = S.wallet;
     if (!w.next || w.moreBusy) return;

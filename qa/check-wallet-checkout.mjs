@@ -126,7 +126,9 @@ try {
   assert.ok(await evaluate(q('#wallet-reserved-info')+'.hidden'));
   await tap('.wallet-info');assert.ok(await evaluate('!'+q('#wallet-reserved-info')+'.hidden && '+q('.wallet-info')+'.getAttribute("aria-expanded")==="true"'));
   await tap(a('back2'));await tab('shop');await checkout(2);
-  assert.ok(await evaluate(q(walletOpt)+'.disabled'));assert.equal(await evaluate(q(shortfall)+'.textContent'),'Add ₹65 to use wallet');
+  // the Wallet option is never disabled: short, it offers to add money in place
+  assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet₹335 · Tap to add money');
+  assert.equal(await evaluate(q(shortfall)+'.textContent'),'Add ₹65 to use wallet');
   assert.ok(await evaluate('!document.querySelector("[data-p=cod]").disabled && !document.querySelector("[data-p=upi]").disabled'));
   const cart=await evaluate('JSON.stringify(S.cart)'),date=await evaluate('S.co.date');
   await tap('[data-p=cod]');
@@ -145,7 +147,7 @@ try {
   assert.equal(await evaluate(q('#wallet-amount')+'.value'),'400');
   await evaluate('document.querySelector("#wallet-amount").select()');await cdp('Input.insertText',{text:'50'});
   await topup('Success');await until(chosen('cod'));await until(q(shortfall)+'?.textContent==="Add ₹350 to use wallet"');
-  assert.equal(await evaluate(q(walletOpt)+'.disabled'),true);
+  assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);assert.match(await evaluate(q(walletOpt)+'.textContent'),/· Tap to add money$/);
   await tap(a('closeco'));await until('!S.sheet');
   await api('/admin/orders/'+first,{delivered:true},'POST',true);
   const note='Correction to an earlier test credit';

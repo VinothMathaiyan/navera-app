@@ -370,6 +370,10 @@ body:has(.order-dialog){overflow:hidden}
 .dnotice .btn.sm{height:42px}
 .dnotice .short-note{color:inherit;margin-top:0}
 .dayreq-link{margin-top:10px;font-size:14px}
+.chip .chip-sub{display:block;font-size:12px;font-weight:500;opacity:.85}
+.chip:has(.chip-sub){flex-direction:column;align-items:flex-start;gap:0;line-height:1.3}
+.qtop .wallet-input{margin-top:10px}
+.qtop .qtop-chips button{flex:1 1 40%}
 .dayreq-thanks{margin-top:10px;font-size:14px;color:var(--nv-green-700);font-weight:500}
 .dayreq .dr-days{gap:8px;margin:8px 0 14px}
 .dayreq .dr-days .chip{min-width:56px;justify-content:center;min-height:44px}
@@ -565,7 +569,8 @@ function validLayers(L) {
       co: cartCount() > 0,
       plan: out.some(x => x.k === 'co') && !!myPlan(),
       topup: !!S.me,
-      flow: !!S.wallet?.flow && out.some(x => x.k === 'topup' || (x.k === 'sub' && isWalletPage(x.s))),
+      flow: !!S.wallet?.flow && out.some(x => x.k === 'topup' || x.k === 'qtop' || (x.k === 'sub' && isWalletPage(x.s))),
+      qtop: !!S.me,
       prod: !!S.cat?.products.some(p => p.kind === l.kind),
       sub: (!!SUBPAGES[l.s] || l.s === 'past' || isWalletPage(l.s)) && (!!S.me || OPEN_SUBS.has(l.s)),
       manage: !!S.me && S.subs.some(s => String(l.s).split(',').map(Number).includes(s.id)),
@@ -592,24 +597,24 @@ function applyNav(tab, L, d, how) {
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
   const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
   // the wallet: the Add money screen (topup) or the Wallet pages; leaving them clears the top-up and its "return to" screen
-  const tp = has('topup'), mode = tp ? 'topup' : isWalletPage(sub) && S.me ? sub : null;
+  const tp = has('topup') || has('qtop'), mode = tp ? (tp.k === 'qtop' ? 'inline' : 'topup') : isWalletPage(sub) && S.me ? sub : null;
   if (!mode) S.wallet = null;
   else if (!wallet || wallet.mode !== mode || (tp && wallet.id !== tp.id)) openWalletPage(tp);
   if (S.wallet && !has('flow')) S.wallet.flow = null;
   const leftWallet = wallet && S.wallet !== wallet && S.me, payBefore = S.co.pay;
   if (leftWallet) { // money may have been added: back in checkout, the wallet is chosen when it now covers the order
-    if (wallet.added && topScreen()?.k === 'co' && (wallet.summary?.available ?? 0) >= checkoutPayable()) S.co.pay = 'wallet';
+    if (wallet.added && !wallet.inline && topScreen()?.k === 'co' && (wallet.summary?.available ?? 0) >= checkoutPayable()) S.co.pay = 'wallet';
     refresh().then(render).catch(() => {}); // and the wallet notices on Home and Deliveries change
   }
   if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
   if (enteredSub && sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
   render();
-  if (topScreen()?.k === 'co' && (leftWallet || !before.some(l => l.k === 'co'))) updateCheckoutFunds(leftWallet && wallet.added ? payBefore : null); // funds may have changed elsewhere
+  if (topScreen()?.k === 'co' && (leftWallet || !before.some(l => l.k === 'co'))) updateCheckoutFunds(leftWallet && wallet.added && !wallet.inline ? payBefore : null); // funds may have changed elsewhere
   if (how === 'open') {
     const top = topLayer();
     if (SCREENS.has(top?.k)) scrollTo(0, 0);
     document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', later: '#later-title', login: '#phone',
-      manage: 'dialog.manage [data-a="pause"],dialog.manage [data-a="resume"]', dayreq: 'dialog.dayreq [data-a="drday"]' }[top?.k] || null)?.focus();
+      manage: 'dialog.manage [data-a="pause"],dialog.manage [data-a="resume"]', dayreq: 'dialog.dayreq [data-a="drday"]', qtop: 'dialog.qtop .sheet-x' }[top?.k] || null)?.focus();
   } else if (how === 'back') {
     const closed = before[NAV.L.length]; // the lowest layer that closed knows where its screen was scrolled and what opened it
     if (closed && SCREENS.has(closed.k)) scrollTo(0, closed.y || 0);
@@ -844,7 +849,7 @@ function checkoutPage() {
     : `${plan ? '<p class="muted" style="margin-bottom:4px">For the items that come once.</p>' : ''}
       ${onlineOk ? opt('upi', 'UPI / Online payment', COPY.upiNote) : ''}
       ${opt('cod', 'Pay on delivery', '')}
-      ${guest ? '' : opt('wallet', `Pay from wallet (${inr(available)} available)`, shortfall ? (repeat && !plan ? 'Wallet can pay a weekly plan when it covers one delivery.' : '') : 'Deducted after delivery.', shortfall > 0)}
+      ${guest ? '' : shortfall ? opt('wallet', 'Pay from wallet', `${inr(Math.max(0, available))} · Tap to add money`) : opt('wallet', `Pay from wallet (${inr(available)} available)`, 'Deducted after delivery.')}
       ${!guest && shortfall ? `<button type="button" class="wallet-link" data-a="walletShortfall" data-n="${shortfall}">Add ${inr(shortfall)} to use wallet</button>` : ''}${planShortNote}`;
   return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1>${topBtns(false)}</div>
   <div class="cwrap">
@@ -1033,6 +1038,32 @@ function renderDayReq(app) {
   dialog.addEventListener('click', event => { if (event.target === dialog && event.clientY < dialog.getBoundingClientRect().top) act.closedayreq(); });
   dialog.showModal();
 }
+// ---- Add money inline: tapping Wallet when it does not cover the delivery ----
+// Chip amounts are what to add so the wallet covers that many deliveries; the sheet keeps them within the top-up limits.
+function planTopup(forWhat, s, per, first = per) {
+  const have = Math.max(0, S.me.available ?? 0), need = n => Math.max(1, Math.ceil(first + per * (n - 1) - have));
+  return { for: forWhat, s, per, n: need(3), chips: [['1 delivery ({n})', need(1)], ['3 deliveries ({n})', need(3)], ['{n}', 500], ['{n}', 1000]] };
+}
+function checkoutTopup(short) {
+  const split = cartSplit(), repeat = weeklyOn() && !myPlan();
+  if (repeat) return planTopup('coplan', null, weeklyPayable(split.weeklyTotal), checkoutPayable()); // a new weekly plan: same as a plan
+  return { for: 'co', s: null, n: Math.ceil(short), chips: [['{n}', 500], ['{n}', 1000]] };
+}
+const openInlineTopup = t => { if (S.me) nav.open({ k: 'qtop', id: navId(), ...t }); };
+// Both sheets have closed and the money is confirmed: select Wallet and save it, on the same screen.
+async function walletToppedUp(w) {
+  const added = inr(w.added);
+  await refresh().catch(() => {});
+  if (w.for === 'plan') {
+    try {
+      for (const id of String(w.s).split(',').map(Number)) await api(`/subs/${id}`, 'PUT', { pay: 'wallet' });
+      await refresh(); render(); toast(`${added} added. Your plan now pays from wallet.`);
+    } catch (e) { render(); toast(`${added} added. ${e.message}`); }
+    return;
+  }
+  if (topScreen()?.k === 'co' && (S.me.available ?? 0) >= checkoutPayable()) { S.co.pay = 'wallet'; S.co.picked = true; render(); toast(`${added} added. You can pay from wallet.`); }
+  else { render(); toast(`${added} added.`); }
+}
 const DONE_SHORT = 'Not charged: your wallet was short. Add money or pay on delivery.';
 // once it is being prepared it can no longer go back to the wallet, so only pay on delivery is offered
 const shortText = o => o.status === 'placed' ? DONE_SHORT : 'Not charged: your wallet was short. This delivery is pay on delivery.';
@@ -1157,8 +1188,7 @@ function manageSheet() {
     ${change ? `<p class="pill-note" style="margin-top:6px">Changes apply from ${DS(change)}.</p>` : ''}
     <button class="linkbtn" data-a="manageadd">Add a product ›</button>
     <div class="sec">Payment method</div>
-    <div class="row"><button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet" aria-pressed="${wallet}" ${walletOk ? '' : 'disabled'}>Wallet</button><button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod" aria-pressed="${!wallet}">Pay on delivery</button></div>
-    ${walletOk ? '' : `<p class="pill-note" style="margin-top:6px">Wallet can pay when it covers one delivery (${inr(per)}). You have ${inr(S.me.available ?? 0)}.</p>`}
+    <div class="row"><button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet" aria-pressed="${wallet}">Wallet${walletOk ? '' : `<small class="chip-sub">${inr(Math.max(0, S.me.available ?? 0))} · Tap to add money</small>`}</button><button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod" aria-pressed="${!wallet}">Pay on delivery</button></div>
     <div style="margin-top:18px;border-top:1px solid var(--nv-border);padding-top:6px"><button class="btn-text-danger" style="padding:0" data-a="cancelsub" data-s="${ids}">Cancel plan</button></div>
   </dialog>`;
 }
@@ -1481,6 +1511,7 @@ function render() {
   const app = document.getElementById('app');
   renderScreen(app);
   renderDayReq(app);
+  renderWalletInline(app);
   showOfflineBar();
 }
 // One shared offline message, under the screen's top bar, unless the screen already shows it in place of its content.
@@ -1701,7 +1732,12 @@ const act = {
   },
   open() { openCheckout(); },
   closeco() { nav.back(); },
-  date(d) { S.co.date = d.d; S.co.dateTouched = true; render(); }, pay(d) { S.co.pay = d.p; S.co.picked = true; render(); },
+  date(d) { S.co.date = d.d; S.co.dateTouched = true; render(); },
+  pay(d) {
+    const short = d.p === 'wallet' && S.me ? checkoutPayable() - Math.max(0, S.me.available ?? 0) : 0;
+    if (short > 0) return openInlineTopup(checkoutTopup(short)); // Wallet stays unselected until the money is in
+    S.co.pay = d.p; S.co.picked = true; render();
+  },
   async place() {
     if (S.busy) return;
     if (!S.me) { S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return nav.open({ k: 'login' }); }
@@ -1896,7 +1932,10 @@ const act = {
       toast(e.message, need > 0 ? { label: 'Add money', run: () => act.walletTopup({ n: need }) } : null);
     }
   },
-  async subpay(d, button) { try { for (const id of ids(d)) await api(`/subs/${id}`, 'PUT', { pay: d.p }); await refresh(); render(); refocus(button); } catch (e) { toast(e.message); } },
+  async subpay(d, button) {
+    const g = S.subs.filter(s => ids(d).includes(s.id)), per = g.reduce((t, s) => t + s.per_delivery, 0);
+    if (d.p === 'wallet' && g[0]?.pay_method !== 'wallet' && (S.me.available ?? 0) < per) return openInlineTopup(planTopup('plan', String(d.s), per));
+    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PUT', { pay: d.p }); await refresh(); render(); refocus(button); } catch (e) { toast(e.message); } },
   // ---- orders ----
   detail(d) { nav.open({ k: 'detail', o: +d.o }); }, closedetail() { nav.back(); },
   invoice(d) { nav.open({ k: 'invoice', o: +d.o }); }, closeinvoice() { nav.back(); },
@@ -2004,7 +2043,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
 });
-const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.invoice && !S.confirmOrder && !S.dayReq;
+const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.invoice && !S.confirmOrder && !S.dayReq && !S.wallet;
 setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); }, 30000);
 addEventListener('offline', () => { S.offline = true; showOfflineBar(); });
 addEventListener('online', () => { // back online: drop the message; a screen that had nothing to show loads again
