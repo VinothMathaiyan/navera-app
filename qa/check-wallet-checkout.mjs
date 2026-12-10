@@ -106,7 +106,7 @@ try {
   assert.equal(await evaluate(q('#wallet-balance')+'.textContent'),'₹0');assert.equal(await evaluate('!!document.querySelector(".wallet-link,.wallet-reserved,.wallet-available,.wallet-low")'),false);
   assert.equal(await evaluate('getComputedStyle(document.getElementById("wallet-balance")).fontVariantNumeric'),'lining-nums tabular-nums');
   await topup('Success');await tap(a('back2'));await tab('shop');
-  await checkout(1);assert.ok(await evaluate(q('[data-p=upi]')+'.getAttribute("aria-pressed")==="true"'));
+  await checkout(1);assert.ok(await evaluate(q("[data-p=cod]")+'.getAttribute("aria-pressed")==="true"'));
   await tap(walletOpt);assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);
   await tap(a('place'));await until('!!S.done && !S.busy');
   const first=await evaluate('S.done.id');const s=await available();assert.deepEqual([s.balance,s.reserved,s.available],[500,165,335]);

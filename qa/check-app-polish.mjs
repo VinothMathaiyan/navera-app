@@ -136,12 +136,12 @@ try {
   await shot('06-paused-card-until-resume', '.paused-note');
   await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-actions'));
   await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !S.subs[0].paused_open');
-  assert.equal(await evaluate(q('.paused-note') + '.textContent'), `Paused · Back on ${days[2]}`);
+  assert.equal(await evaluate(q('.paused-note') + '.textContent'), `Back on ${days[2]}`);
   assert.equal(await evaluate('S.subs[0].upcoming.filter(u=>u.paused).length'), 2);
   await shot('06b-paused-card-2-deliveries', '.paused-note');
   await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false && !!' + q('.plan-actions'));
   await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d3"]'); await until('S.subs[0]?.paused===true');
-  assert.equal(await evaluate(q('.paused-note') + '.textContent'), `Paused · Back on ${days[3]}`);
+  assert.equal(await evaluate(q('.paused-note') + '.textContent'), `Back on ${days[3]}`);
   assert.equal(await evaluate('S.subs[0].upcoming.filter(u=>u.paused).length'), 3);
   await shot('06d-paused-card-3-deliveries', '.paused-note');
   await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');

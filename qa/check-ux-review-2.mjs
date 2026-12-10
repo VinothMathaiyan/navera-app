@@ -126,6 +126,7 @@ try {
   const pct = await evaluate('S.cat.sub_discount_pct'); assert.ok(pct > 0, 'discount setting is on');
   const prices = await evaluate(`(()=>{S.co.mode='repeat';return S.cat.products.flatMap(p=>p.variants).map((v,i)=>({id:v.id,price:v.price,
     shown:document.querySelectorAll('#builder .wkp')[i].innerText,checkout:checkoutPayable(v.price)}))})()`);
+  await evaluate("S.co.mode='once'");
   for (const p of prices) assert.equal(p.shown, `₹${p.checkout} per week ₹${p.price}`, JSON.stringify(p));
   console.log('Weekly prices at ' + pct + '%:', prices.map(p => p.price + ' → ' + p.checkout).join(', '));
   const subsText = await evaluate('document.getElementById("app").innerText');
@@ -161,6 +162,64 @@ try {
   const farm = await evaluate('document.getElementById("app").innerText');
   assert.match(farm, /Our ghee is made in small batches from pure cow milk\./); assert.ok(!/crafted|richness/.test(farm));
   await noSideways('farm'); await back();
+
+  // 6. Checkout payment default. Asha has a weekly plan but no one-time order yet: Pay on delivery.
+  const onCheckout = async () => { await tap('[data-a="tab"][data-t="shop"]'); await tap('.pcard [data-a="qty"][data-id="1"]');
+    await tap('header [data-a="open"]'); await until('S.sheet && !!' + q('.radio.on')); await settle(); };
+  const chosen = () => evaluate(`[S.co.pay, ${q('.radio.on')}.dataset.p, document.querySelectorAll('[data-p="upi"]').length]`);
+  await onCheckout();
+  assert.deepEqual(await chosen(), ['cod', 'cod', 1], 'first one-time order starts on Pay on delivery, UPI offered ' + JSON.stringify(await evaluate('[S.co, S.cat.pay_mode]')));
+  assert.equal(await evaluate(q('[data-p="upi"] small') + '.textContent'), 'Pay now by UPI. If you cancel before the cutoff, the refund goes to your Navera wallet.');
+  await shot('06a-checkout-one-time', '[data-p="upi"]');
+  await evaluate("pickFreq('1')"); await settle();
+  assert.deepEqual(await chosen(), ['cod', 'cod', 0], 'weekly: no UPI, Pay on delivery');
+  await shot('06b-checkout-weekly', '.radio.on');
+  await evaluate("pickFreq('once')"); await settle();
+  // pay by UPI (test mode), then the next checkout remembers it, also after a reload
+  await tap('[data-p="upi"]'); await tap('.ctabar .btn'); await until('!!S.done && S.orders[0]?.pay_method==="upi"');
+  await evaluate('S.done=null;render()');
+  await onCheckout(); assert.deepEqual(await chosen(), ['upi', 'upi', 1], 'remembers UPI');
+  await cdp('Page.reload'); await until('typeof S!=="undefined" && S.me?.flat==="C-101" && !!' + q('.pcard'));
+  await tap('header [data-a="open"]'); await until('S.sheet && !!' + q('.radio.on'));
+  assert.deepEqual(await chosen(), ['upi', 'upi', 1], 'remembers UPI after a reload');
+  await tap('[data-p="cod"]'); await tap('.ctabar .btn'); await until('!!S.done && S.orders[0]?.pay_method==="cod"');
+  await evaluate('S.done=null;render()');
+  await onCheckout(); assert.deepEqual(await chosen(), ['cod', 'cod', 1], 'remembers Pay on delivery');
+  await back(); await until('!S.sheet'); await evaluate('S.cart={};saveCart();render()');
+
+  // 7. Orders tracker: every step the owner can set, Milk sourced included, lights up.
+  const upiOrder = (await api('/orders')).find(o => o.pay_method === 'upi');
+  await api('/admin/orders/' + upiOrder.id, { stage: 'sourced' }, 'POST', true);
+  await tap('[data-a="tab"][data-t="orders"]'); await evaluate('refresh().then(render)'); await until('!!' + q('.orders-page .track'));
+  const track = await evaluate(`[...document.querySelectorAll('.track')].map(t=>t.innerText.replace(/\\s+/g,' '))`);
+  assert.equal(track.length, 2);
+  assert.ok(track.every(t => /^Confirmed .*Milk sourced .*Freshly prepared & packed Out for delivery Delivered $/.test(t)), JSON.stringify(track));
+  assert.equal(track.filter(t => /Milk sourced \d/.test(t)).length, 1, 'the sourced order shows when milk was sourced ' + JSON.stringify(track));
+  await shot('07-orders-tracker', '.track');
+
+  // 8. Active plan card: Pause full width, two summary lines, no top Skip; Skip stays on Upcoming deliveries.
+  await tap('[data-a="tab"][data-t="subs"]'); await until('!!' + q('.plan-actions'));
+  const sub0 = await evaluate('S.subs[0]');
+  const card = await evaluate(`(()=>{const c=${q('.plan-actions')}.closest('.card'),b=c.querySelector('[data-a="pausesheet"]').getBoundingClientRect(),pb=c.querySelector('.pb'),cs=getComputedStyle(pb);
+    return {text:c.innerText,sum:c.querySelector('.plan-sum').textContent,next:c.querySelector('.plan-next').textContent,btn:b.width,
+      inner:pb.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),page:document.getElementById('app').innerText}})()`);
+  assert.equal(card.sum, `₹${sub0.per_delivery} per delivery · you save ₹${sub0.saving}`);
+  assert.equal(card.sum, '₹157 per delivery · you save ₹8');
+  assert.equal(card.next, `Next: ${await evaluate(`DS(${JSON.stringify(sub0.next_delivery)})`)} · Pay on delivery`);
+  assert.ok(Math.abs(card.btn - card.inner) < 1, 'Pause is full width ' + JSON.stringify([card.btn, card.inner]));
+  assert.ok(!/Skip next delivery|Next payment|You save \d+%|Per delivery\n/.test(card.text), card.text);
+  assert.ok(await evaluate(`document.querySelectorAll('.cal [data-a="skip"]').length`) >= 1, 'Skip on Upcoming deliveries');
+  assert.match(card.page, /Changes apply to deliveries not yet being prepared\./);
+  assert.ok(!/Quantity changes apply from the next delivery|Add to your week/.test(card.page));
+  assert.match(card.page, /Add more to your weekly plan/);
+  await shot('08-active-plan-card', '.plan-actions');
+  // paused for two deliveries: Resume full width and "Back on <date>"
+  const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
+  await tap('[data-a="pausesheet"]'); await tap('dialog [data-w="d2"]'); await until('S.subs[0]?.paused===true && !!' + q('[data-a="resume"]'));
+  assert.equal(await evaluate(q('.paused-note') + '.textContent'), `Back on ${days[2]}`);
+  assert.ok(!(await evaluate('!!' + q('.plan-next'))) && !(await evaluate('!!' + q('[data-a="pausesheet"]'))));
+  await shot('09-paused-plan-card', '.plan-actions');
+  await tap('[data-a="resume"]'); await until('S.subs[0]?.paused===false');
 
   assert.deepEqual(errors, []);
   console.log('PASS ux review 2');

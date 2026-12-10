@@ -265,6 +265,10 @@ body:has(.order-dialog){overflow:hidden}
 .calm-badges svg{flex:none;color:var(--nv-green-700)}
 .plan-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 4px}
 .plan-actions .btn{height:48px;padding:0 10px}
+.plan-actions.one{grid-template-columns:1fr}
+.plan-sum{border-top:1px solid var(--nv-border);padding-top:10px;margin-top:4px;font-size:15px;color:var(--nv-green-700)}
+.plan-sum b{color:var(--nv-text)}
+.plan-next{font-size:14px;color:var(--nv-text-muted);margin:4px 0 2px}
 .paused-note{background:#f7ecd0;color:#6d4c00;border-radius:12px;padding:10px 12px;margin:12px 0 8px;font-weight:600;font-size:14px}
 .empty{text-align:center;padding:28px 16px}
 .empty .btn{margin-top:14px}
@@ -412,7 +416,7 @@ const myComm = () => S.me?.community_id || guestComm();
 // Refund wording lives here so it is easy to change. Rule (owner, 9 Dec 2026): a paid online order that is cancelled
 // is refunded to the Navera wallet only, never back to the UPI source. Confirm with Razorpay / the CA before launch.
 const COPY = {
-  upiNote: 'Pay now. If it fails you can retry, we never place the order twice. If you cancel, the refund is added to your Navera wallet.',
+  upiNote: 'Pay now by UPI. If you cancel before the cutoff, the refund goes to your Navera wallet.',
   cancelPaidUpi: total => `${inr(total)} will be added to your Navera wallet. It will not go back to your UPI account.`,
   cancelOther: 'Cancel this order?',
   refunded: 'Refunded to wallet',
@@ -520,7 +524,7 @@ window.addEventListener('popstate', ({state}) => {
   } else if (S.sub) S.sub = null; else return;
   render();
 });
-function logout() { S.pauseSheet = null; setTimeout(() => loadGuestSlots().then(render), 0); S.review = S.detail = S.invoice = S.confirmOrder = null; S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
+function logout() { S.pauseSheet = null; S.co.picked = false; setTimeout(() => loadGuestSlots().then(render), 0); S.review = S.detail = S.invoice = S.confirmOrder = null; S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1; S.sub = null; S.tab = 'shop'; S.sheet = false; S.done = null; S.loginOpen = false; render(); }
 
 // ---------- data ----------
 async function load() {
@@ -528,7 +532,7 @@ async function load() {
   try {
     const first = !S.cat;
     [S.cat, S.trust] = await Promise.all([api('/catalog'), api('/trust')]);
-    if (first) S.co.pay = S.cat.pay_mode !== 'off' ? 'upi' : 'cod'; // paying directly is the default; the wallet is optional
+    if (first) S.co.pay = 'cod'; // openCheckout picks the real default once the customer's orders are known
     if (!S.token) { S.loading = false; render(); await loadGuestSlots(); return render(); }
     await refresh();
     S.loading = false;
@@ -675,7 +679,7 @@ function nextPlanCard() {
   </div></section>`;
 }
 
-window.pickFreq = k => { if (k === 'once') S.co.mode = 'once'; else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
+window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
 
 // one simple checkout page: items, delivery, payment and the price summary together
 function checkoutPayable(total = cartTotal()) {
@@ -687,7 +691,7 @@ function checkoutPage() {
   const pay = checkoutPayable(total), off = total - pay;
   const slot = S.slots.find(s => s.date === co.date);
   const shortfall = Math.max(0, pay - available), noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
-  if (co.pay === 'wallet' && shortfall) co.pay = onlineOk ? 'upi' : 'cod';
+  if (co.pay === 'wallet' && shortfall) co.pay = 'cod';
   const opt = (k, title, sub, disabled = false) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" data-a="pay" data-p="${k}" aria-pressed="${co.pay === k}" ${disabled ? 'disabled' : ''}><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : repeat ? 'Start weekly plan' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
   const gid = guest && guestComm(), gslot = gid && S.guestSlots?.[0];
@@ -819,7 +823,6 @@ function productDetailPage() {
 
 // ---------- subscriptions ----------
 // plans with the same frequency and weekday are shown as one group, with one consolidated delivery calendar
-const dayBefore = d => new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10);
 function subGroups() {
   const g = {};
   for (const s of S.subs) (g[s.every + '|' + new Date(s.start_date).getUTCDay()] ||= []).push(s);
@@ -845,18 +848,10 @@ function subGroupCard(g) {
   const next = g.map(s => s.next_delivery).filter(Boolean).sort()[0], change = g.map(s => s.change_from).filter(Boolean).sort()[0];
   const wallet = s0.pay_method === 'wallet';
   const backOn = g.map(s => s.back_on).filter(Boolean).sort().pop(); // deliveries restart once every plan in the group is back
-  // the next delivery that can still be skipped: not paused, not already skipped, not yet being prepared
-  const by = {};
-  for (const s of g) for (const u of s.upcoming) if (!u.paused && !u.skipped && !u.locked) (by[u.date] ||= []).push(s.id);
-  const skipDate = Object.keys(by).sort()[0];
   const weekday = new Date(s0.start_date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
-  const top = paused
-    ? `<div class="paused-note" role="status">${pausedOpen || !backOn ? 'Paused until you resume' : `Paused · Back on ${DS(backOn)}`}</div>
-       <button class="btn full" data-a="resume" data-s="${ids}">Resume</button>`
-    : `<div class="plan-actions">
-        <button class="btn ghost" data-a="skip" data-s="${skipDate ? by[skipDate].join(',') : ids}" data-d="${skipDate || ''}" ${skipDate ? '' : 'disabled'} aria-label="${skipDate ? `Skip next delivery, ${D(skipDate)}` : 'No delivery to skip'}">Skip next delivery</button>
-        <button class="btn ghost" data-a="pausesheet" data-s="${ids}">Pause</button></div>
-       ${skipDate ? `<p class="pill-note" style="margin-bottom:6px">Skip applies to ${D(skipDate)}. You can undo it before the cutoff.</p>` : ''}`;
+  // Paused: Resume. Active: Pause. Single deliveries are skipped from Upcoming deliveries below.
+  const top = paused ? `<div class="plan-actions one"><button class="btn full" data-a="resume" data-s="${ids}">Resume</button></div>`
+    : `<div class="plan-actions one"><button class="btn ghost full" data-a="pausesheet" data-s="${ids}">Pause</button></div>`;
   return `<section class="card"><div class="pb">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${s0.every === 1 ? 'Every week' : `Every ${s0.every} weeks`} · ${weekday}</h3>
     ${paused ? '<span class="badge o">Paused</span>' : '<span class="badge">Active</span>'}</div>
@@ -864,10 +859,9 @@ function subGroupCard(g) {
     ${g.flatMap(s => s.items.map(i => `<div class="vrow"><div>${esc(i.name)} ${esc(i.label)}<div class="muted">${inr(i.price)} each</div></div>
       <span class="step"><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="-1" aria-label="Remove one ${esc(i.name)} ${esc(i.label)} from the plan">−</button><span>${i.qty}</span><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="1" aria-label="Add one ${esc(i.name)} ${esc(i.label)} to the plan">+</button></span></div>`)).join('')}
     ${change ? `<p class="pill-note" style="margin:0 0 6px">Quantity changes apply from ${D(change)}.</p>` : ''}
-    ${save ? `<div class="line" style="color:var(--nv-green-700)"><span>You save ${S.cat.sub_discount_pct}% every delivery</span><span>−${inr(save)}</span></div>` : ''}
-    <div class="line"><b>Per delivery</b><b>${inr(per)}</b></div>
-    <div class="line muted"><span>Next delivery</span><span>${next ? D(next) : '—'}</span></div>
-    <div class="line muted"><span>Next payment</span><span style="text-align:right">${next ? (wallet ? `${inr(per)} from wallet on ${D(dayBefore(next))}` : `${inr(per)} on delivery, ${D(next)}`) : '—'}</span></div>
+    <div class="plan-sum"><b>${inr(per)} per delivery</b>${save ? ` · you save ${inr(save)}` : ''}</div>
+    ${paused ? `<div class="paused-note" role="status">${pausedOpen || !backOn ? 'Paused until you resume' : `Back on ${DS(backOn)}`}</div>`
+      : `<div class="plan-next">${next ? `Next: ${DS(next)} · ${wallet ? 'Pay from wallet' : 'Pay on delivery'}` : 'No delivery scheduled'}</div>`}
     <div class="sec">Payment method</div>
     <div class="row"><button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet">Wallet</button><button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod">Pay on delivery</button></div>
     <div style="margin-top:14px"><button class="btn-text-danger" style="padding:0" data-a="cancelsub" data-s="${ids}">Cancel plan</button></div></div></section>`;
@@ -907,8 +901,8 @@ function subsView() {
   const groups = subGroups();
   if (!groups.length) return hero + `<p class="muted pad" style="margin:0 0 4px">Choose your packs below and we will bring them every week.</p>` + start;
   return hero + `<div class="pad"><h2 style="margin:8px 0 10px">Your weekly plan</h2></div>` + groups.map(subGroupCard).join('') + subCalendar()
-    + '<p class="muted pad">Quantity changes apply from the next delivery that is not yet being prepared. Cancelling stops all deliveries that are not yet being prepared. We remind you before each delivery is processed.</p>'
-    + `<div class="pad" style="margin:18px 0 10px"><h2>Add to your week</h2></div>` + start;
+    + '<p class="muted pad">Changes apply to deliveries not yet being prepared.</p>'
+    + `<div class="pad" style="margin:18px 0 10px"><h2>Add more to your weekly plan</h2></div>` + start;
 }
 
 // ---------- orders ----------
@@ -1297,8 +1291,16 @@ function loadRazorpay() {
 }
 const ids = d => String(d.s).split(',').map(Number);
 const cartText = () => cartItems().map(i => { const v = variant(i.variant_id); return `${i.qty} × ${v.pname} ${v.label}`; }).join(', ');
+// Checkout starts on Pay on delivery for a first order, then on the method of the customer's last one-time order.
+// UPI is never the default unless they chose it last time; weekly plans cannot use UPI.
+function defaultPay() {
+  const last = S.orders.filter(o => !o.sub_id).reduce((a, o) => !a || o.id > a.id ? o : a, null)?.pay_method;
+  const pay = last === 'wallet' || (last === 'upi' && S.cat.pay_mode !== 'off') ? last : 'cod';
+  return S.co.mode === 'repeat' && pay === 'upi' ? 'cod' : pay;
+}
 function openCheckout(replace = false) {
   if (!cartCount()) return toast('Your cart is empty');
+  if (!S.co.picked) S.co.pay = defaultPay(); // a choice made earlier in this visit is kept
   S.sheet = true; history[replace ? 'replaceState' : 'pushState']({ co: 1 }, ''); render(); scrollTo(0, 0);
   updateCheckoutFunds();
 }
@@ -1436,7 +1438,7 @@ const act = {
   open() { openCheckout(); },
   closeco() { if (history.state?.co) history.back(); else { S.sheet = false; render(); } },
   close() { S.sheet = false; render(); },
-  date(d) { S.co.date = d.d; render(); }, pay(d) { S.co.pay = d.p; render(); },
+  date(d) { S.co.date = d.d; render(); }, pay(d) { S.co.pay = d.p; S.co.picked = true; render(); },
   async place() {
     if (S.busy) return;
     if (!S.me) { S.loginOpen = true; S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return render(); }
@@ -1449,8 +1451,7 @@ const act = {
       const pay = checkoutPayable();
       const finish = (id, p) => {
         S.done = { sub, id, date: b.date, total: pay, pay: p, items: text };
-        S.cart = {}; saveCart(); S.sheet = false; S.co.mode = 'once'; S.co.ref = null;
-        if (p === 'wallet') S.co.pay = S.cat.pay_mode !== 'off' ? 'upi' : 'cod';
+        S.cart = {}; saveCart(); S.sheet = false; S.co.mode = 'once'; S.co.ref = null; S.co.picked = false;
       };
 
       if (!sub && S.co.pay === 'upi') {
