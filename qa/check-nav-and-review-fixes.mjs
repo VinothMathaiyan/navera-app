@@ -355,8 +355,38 @@ try {
   // Signed out: the sign-in screen is a screen like any other.
   await evaluate('logout()'); await until('!S.me && !NAV.busy && S.tab==="shop"');
   await sweep('signed out: Deliveries asks to sign in', () => tap('nav.bottom-nav [data-t="deliveries"]'));
-  await sweep('signed out: sign in from checkout', async () => { await cartOf({ 1: 1 }); await openCheckout(); await tap('.ctabar .btn'); await until('S.loginOpen'); }, 2, ['[data-a="browse"]']);
+  await sweep('signed out: sign in from checkout', async () => { await cartOf({ 1: 1 }); await openCheckout(); await tap('.ctabar .btn'); await until('S.loginOpen'); }, 2);
   console.log('Signed out: sign-in and checkout close with Back');
+
+  // Signed out with an apartment chosen on Home: checkout shows its real delivery dates and cutoffs
+  await evaluate('localStorage.nv_comm="1"; loadGuestSlots().then(render)'); await until('Array.isArray(S.guestSlots) && S.guestSlots.length>0'); await settle();
+  await cartOf({ 1: 2, 3: 1 }); await openCheckout();
+  const gname = await evaluate('cleanName(community(1).name)');
+  const days = await evaluate(`[...document.querySelectorAll('.gdays li')].map(l=>l.textContent)`);
+  assert.deepEqual(days, await evaluate(`S.guestSlots.map(s=>D(s.date)+' · order by '+T(s.cutoff))`));
+  assert.ok(days.length > 0);
+  assert.match(await text(), new RegExp('Delivery days for ' + gname));
+  assert.doesNotMatch(await text(), /Sign in to see the delivery days/);
+  assert.equal(await text('.ctabar .btn'), 'Sign in to place order', 'placing the order still needs sign-in');
+  await shot('11-guest-checkout-delivery-days', '.gdays');
+  // sign-in from checkout: Back to shop (cart kept), or order on WhatsApp with the cart
+  await tap('.ctabar .btn'); await until('S.loginOpen'); await settle();
+  assert.equal(await text('[data-a="browse"]'), 'Back to shop. Your cart is saved.');
+  assert.doesNotMatch(await text(), /Continue browsing without signing in/);
+  const wa = new URL(await evaluate(`[...document.querySelectorAll('.login a')].find(a=>a.textContent==='Order on WhatsApp instead')?.href || ''`));
+  assert.equal(wa.origin + wa.pathname, 'https://wa.me/916385911104');
+  assert.equal(wa.searchParams.get('text'), `Hi, I'd like to order:\n2 × Fresh Paneer 200 g\n1 × Ghee 250 ml\nApartment: ${gname}`);
+  await shot('12-sign-in-from-checkout', '.login');
+  await tap('[data-a="browse"]');
+  await until('!S.loginOpen && !topScreen() && S.tab==="shop" && !NAV.busy'); await settle();
+  assert.deepEqual(await evaluate('S.cart'), { 1: 2, 3: 1 }, 'the cart is kept');
+  assert.deepEqual(await evaluate('history.state'), { nv: 1, tab: 'shop', L: [], d: 0 }, 'back on Home');
+  // sign-in from anywhere else keeps "Continue browsing without signing in"
+  await tap('nav.bottom-nav [data-t="deliveries"]'); await until('S.loginOpen'); await settle();
+  assert.equal(await text('[data-a="browse"]'), 'Continue browsing without signing in');
+  assert.doesNotMatch(await text(), /Order on WhatsApp instead/);
+  await tap('[data-a="browse"]'); await until('!S.loginOpen && !NAV.busy');
+  console.log('Signed out: checkout shows the apartment\'s delivery days; sign-in from checkout offers Back to shop and WhatsApp');
 
   assert.deepEqual(errors, []);
   console.log('PASS nav and review fixes (' + presses + ' Back presses)');

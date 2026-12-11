@@ -76,6 +76,7 @@ clock.now = () => testStart;
 
 // ---- catalog + slots: Sat 28, Sun 29, Mon 30 are open on Thursday ----
 const cat = (await call('GET', '/catalog')).j;
+assert.equal(testHooks.db.prepare('select descr from products where id=1').get().descr, 'Milk and lemon, nothing else. Prepared after your order.');
 assert.equal(cat.products[0].variants[1].price, 400);
 assert.equal(cat.pay_mode, 'razorpay');
 assert.equal(cat.sub_discount_pct, 5);

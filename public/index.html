@@ -259,6 +259,7 @@ body:has(.order-dialog){overflow:hidden}
 .cal-legend i{width:8px;height:8px;border-radius:50%}
 .cal-day{border-top:1px solid var(--nv-border);margin:10px 8px 0;padding-top:10px}
 .cal-day p{margin:0;font-size:14.5px}
+.gdays{list-style:none;margin:6px 0 8px;padding:0}.gdays li{padding:4px 0;font-size:14.5px}
 .cal-cut{margin:8px 8px 0;padding-top:8px;border-top:1px solid var(--nv-border);font-size:13.5px;color:var(--nv-text-muted)}
 .cal-cut a{padding:12px 0;color:var(--nv-green-700);font-weight:600} /* a 44 px tap area without spreading the lines */
 .cal-day .cl2{display:flex;gap:6px;white-space:nowrap;min-width:0;margin-top:2px;color:var(--nv-text-muted)}
@@ -732,8 +733,18 @@ function loginView() {
     <button type="button" class="btn ghost" id="resend" data-a="resend">Resend code</button>
     <button class="btn full" style="margin-top:8px" data-a="login">Continue</button>
     <p style="text-align:center;margin-top:14px"><a href="#" data-a="back" class="muted">Change number</a></p>`}
-  <p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" class="muted">Continue browsing without signing in</a></p>
+  ${layerOf('login')?.from === 'co' // opened from checkout: back to Home with the cart kept, or order on WhatsApp instead
+    ? `<p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" data-to="shop" class="muted">Back to shop. Your cart is saved.</a></p>
+    <p style="text-align:center;margin-top:4px"><a href="${waLink(waOrderText())}" target="_blank" rel="noopener" class="lnk-sm">Order on WhatsApp instead</a></p>`
+    : `<p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" class="muted">Continue browsing without signing in</a></p>`}
   <div class="err" id="err" role="alert"></div></div>`;
+}
+
+// the cart as a WhatsApp order: the items with quantities, and the apartment if one was chosen
+function waOrderText() {
+  const lines = cartItems().map(i => { const v = variant(i.variant_id); return `${i.qty} × ${v.pname} ${v.label}`; });
+  const c = myComm();
+  return ["Hi, I'd like to order:", ...lines, ...(c ? ['Apartment: ' + cleanName(community(c).name)] : [])].join('\n');
 }
 
 function stepper(id) {
@@ -908,7 +919,13 @@ function checkoutPage() {
   const planNeed = plan?.pay_method === 'wallet' ? weeklyPayable(plan.full_price + split.weeklyTotal) + (mixed && co.pay === 'wallet' ? split.onceTotal : 0) : 0;
   const planShort = plan && planNeed > plan.per_delivery && available < planNeed ? planNeed - Math.max(0, available) : 0;
   let dateCard;
-  if (guest) dateCard = gslot ? `<p><b>${esc(cleanName(community(gid).name))}: next delivery ${DL(gslot.date)}</b></p><p class="muted">Sign in to pick your delivery day. ${cutoffRule()}</p>` : `<p class="muted">Sign in to see the delivery days for your apartment. ${cutoffRule()}</p>`;
+  // signed out with an apartment chosen on Home: its real delivery dates and cutoffs; placing the order still needs sign-in
+  if (guest && gid && S.guestSlots === null) dateCard = '<p class="muted">Checking delivery days…</p>';
+  else if (guest && gslot) dateCard = `<p><b>Delivery days for ${esc(cleanName(community(gid).name))}</b></p>
+      <ul class="gdays">${S.guestSlots.map(s => `<li><b>${D(s.date)}</b> · order by ${T(s.cutoff)}</li>`).join('')}</ul>
+      <p class="muted">Sign in to pick your day and place the order.</p>`;
+  else if (guest && gid) dateCard = `<p class="muted">No open delivery days for ${esc(cleanName(community(gid).name))} right now. <a href="${waLink('Hi Navera, when is the next delivery to ' + cleanName(community(gid).name) + '?')}" target="_blank" rel="noopener">Message us on WhatsApp</a> and we will arrange one.</p>`;
+  else if (guest) dateCard = `<p class="muted">Sign in to see the delivery days for your apartment. ${cutoffRule()}</p>`;
   else if (plan?.day_closed) dateCard = dayClosedBlock([plan]);
   else if (plan) dateCard = from ? `<p><b>From ${DL(from)}</b></p><p class="muted">Your weekly plan comes on ${weekday}s.${mixed ? ' The ghee comes once, with that delivery.' : ''}</p>`
     : `<p class="muted">Your weekly plan is paused. Resume it in Deliveries to add to it.</p>`;
@@ -1536,7 +1553,7 @@ function contactView() {
 
 // 3.2 Refer & Earn
 const refLink = () => `${location.origin}/?ref=${S.me.ref_code}`;
-const refMsg = () => `Hi! I order fresh paneer from Navera Fresh. It’s made only after you order. Use my code ${S.me.ref_code} when you sign up and we both get ${inr(S.cat.referral_bonus || 50)}. ${refLink()}`;
+const refMsg = () => `Hi! I order fresh paneer from Navera Fresh. It’s prepared only after you order. Use my code ${S.me.ref_code} when you sign up and we both get ${inr(S.cat.referral_bonus || 50)}. ${refLink()}`;
 function referView() {
   const r = S.refs, b = S.cat.referral_bonus || 50;
   return `<div class="hero"><small>Refer a friend</small><h2>Give ${inr(b)}, get ${inr(b)}</h2></div>
@@ -1817,7 +1834,7 @@ const act = {
     finally { if (button.isConnected) button.disabled = false; }
   },
   signin() { S.loginMsg = ''; S.step = 1; nav.open({ k: 'login' }); },
-  browse() { stopSmsAutofill(); S.loginMsg = ''; S.step = 1; nav.back(); },
+  browse(d) { stopSmsAutofill(); S.loginMsg = ''; S.step = 1; if (d.to === 'shop') nav.tab('shop'); else nav.back(); },
   async tab(d) {
     // signed in but the account is still loading (or failed to load): the same switch shows that tab's placeholders,
     // never the sign-in form, and closes checkout or a product page, so the tapped tab is what shows once loading ends
@@ -1868,7 +1885,7 @@ const act = {
   },
   async place() {
     if (S.busy) return;
-    if (!S.me) { S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return nav.open({ k: 'login' }); }
+    if (!S.me) { S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return nav.open({ k: 'login', from: 'co' }); }
     if (!S.me.flat) { nav.open({ k: 'sub', s: 'profile' }); return toast('Add your flat number to place an order'); } // Back returns to checkout
     S.busy = true; render();
     try {

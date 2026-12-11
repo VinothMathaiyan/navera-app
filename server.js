@@ -106,12 +106,14 @@ run('insert or ignore into content values(?,?)', 'certs', 'FSSAI Lic. No. 224263
 if (!one('select 1 from products')) {
   for (const c of ['Casagrand Irene', 'Casagrand Castle', 'Airview', 'Navins Jayram', 'DLF Cybercity', 'Casagrand Woodside',
     'Casagrand Utopia', 'Casagrand Vivant', 'Casagrand Primera', 'Villupuram']) run('insert into communities(name, days) values(?,?)', c, '6,0,1');
-  run('insert into products values(1,?,?,?)', 'Fresh Paneer', 'paneer', 'Milk and lemon, nothing else. Made after you order.');
+  run('insert into products values(1,?,?,?)', 'Fresh Paneer', 'paneer', 'Milk and lemon, nothing else. Prepared after your order.');
   run('insert into products values(2,?,?,?)', 'Ghee', 'ghee', 'Pure cow ghee.');
   // paneer prices come from naverafresh.in; ghee prices are PLACEHOLDERS: edit in /admin > Setup
   for (const [p, l, pr, g] of [[1, '200 g', 165, 200], [1, '500 g', 400, 500], [2, '250 ml', 350, null], [2, '500 ml', 680, null]])
     run('insert into variants(product_id,label,price,grams) values(?,?,?,?)', p, l, pr, g);
 }
+// the paneer description still on the earlier default gets the current wording; one the owner edited is left alone
+run('update products set descr=? where descr=?', 'Milk and lemon, nothing else. Prepared after your order.', 'Milk and lemon, nothing else. Made after you order.');
 const newRef = () => { let c; do c = crypto.randomBytes(3).toString('hex').toUpperCase(); while (one('select 1 from users where ref_code=?', c)); return c; };
 for (const u of q('select id from users where ref_code is null')) run('update users set ref_code=? where id=?', newRef(), u.id);
 
