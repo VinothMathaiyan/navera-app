@@ -125,11 +125,12 @@ try {
   assert.doesNotMatch(await text(), /Save \d+%/, 'no weekly saving shown');
   assert.match(await text('.subpromo'), /Coming soon/);
   await shot('01-home-signed-out');
-  await tap('nav.bottom-nav [data-t="wallet"]'); await until('S.tab==="wallet"'); await settle();
-  assert.match(await text(), /Wallet Coming soon/);
-  await shot('02-wallet-coming-soon');
+  await tap('nav.bottom-nav [data-t="wallet"]'); await settle();
+  // the wallet is on since round B: signed out, the Wallet tab asks to sign in, as in local mode
+  await until('topScreen()?.k==="login"'); assert.match(await text(), /Sign in to see your wallet\./);
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await settle();
   await tabTo('shop');
-  console.log('Signed out: catalog, apartments and delivery dates from Supabase; wallet and weekly plans say Coming soon');
+  console.log('Signed out: catalog, apartments and delivery dates from Supabase; weekly plans say Coming soon; Wallet asks to sign in');
 
   // 2. 9000000001: add paneer, sign in from checkout, new-customer form (first time), place a one-time order
   async function signIn(phone, name, from, { wrongCode = false } = {}) {
@@ -179,8 +180,8 @@ try {
   const created1 = await signIn('9000000001', 'QA Customer One', 'c1', { wrongCode: true });
   assert.ok(await evaluate('!!S.me.community_id && !!S.me.flat'), 'the account has an apartment and flat');
   await until('topScreen()?.k==="co"'); await settle();
-  // Supabase mode: pay on delivery only; no UPI, no wallet; Every week is not available yet
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="pay"]')].map(b=>b.dataset.p)`), ['cod']);
+  // Supabase mode: pay on delivery (the default) or the wallet; no UPI; Every week is not available yet
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="pay"]')].map(b=>b.dataset.p+':'+b.getAttribute('aria-pressed'))`), ['cod:true', 'wallet:false']);
   assert.equal(await evaluate(`[...document.querySelectorAll('.seg button')].find(b=>/Every week/.test(b.textContent)).disabled`), true);
   assert.match(await text(), /Weekly plans: coming soon\./);
   assert.doesNotMatch(await text(), /None of these days work/, 'no day requests');
@@ -238,15 +239,13 @@ try {
     'the new-customer details do not skip the code either');
   console.log('A stored session does not stand in for the code');
 
-  // (review 3) Add money and Refer & Earn say Coming soon and open nothing
-  await evaluate('act.walletTopup({n:100})'); await until(`document.getElementById("toast").textContent==="Coming soon"`);
-  assert.notEqual(await evaluate('topScreen()?.k'), 'topup', 'Add money does not open');
+  // (review 3) Refer & Earn says Coming soon (round C); the wallet is checked in check-supabase-round-b.mjs
   await evaluate('nav.open({k:"sub",s:"refer"})'); await until('S.sub==="refer"'); await settle();
   assert.match(await text(), /Refer & Earn .*Coming soon/);
   assert.equal(await evaluate('reloadScreen().then(()=>"ok",e=>e.message)'), 'ok', 'Try again on the Refer page does not fail');
   assert.match(await text(), /Coming soon/);
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
-  console.log('Add money and Refer & Earn: Coming soon');
+  console.log('Refer & Earn: Coming soon');
 
   // 4. Sign out with no connection (review 1): the session saved on this phone is cleared all the same
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
@@ -286,7 +285,7 @@ try {
     await evaluate(`S.orders.push({id:999999,pay_method:'wallet',sub_id:null,status:'cancelled',date:'2026-01-01',total:0,detail:[],lines:[],created_at:Date.now()});S.co.pay='wallet';S.co.picked=false`);
     await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
     assert.equal(await evaluate('S.co.pay'), 'cod');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="pay"]')].map(b=>b.dataset.p+':'+b.getAttribute('aria-pressed'))`), ['cod:true']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="pay"]')].map(b=>b.dataset.p+':'+b.getAttribute('aria-pressed'))`), ['cod:true', 'wallet:false']);
     await tap('.ctabar .btn');
     const limit = 'You have placed a few orders today. Please WhatsApp us and we will sort the rest out with you.';
     await until(`document.getElementById("toast").textContent===${JSON.stringify(limit)}`);
