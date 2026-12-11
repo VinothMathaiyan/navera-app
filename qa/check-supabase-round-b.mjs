@@ -283,11 +283,6 @@ try {
   assert.doesNotMatch(await text(), /Wallet is low/);
   console.log('Low-balance notice follows is_low; labels: Order, Refund for, Referral reward, Welcome credit, Adjustment + note');
 
-  // weekly plans are still round C
-  await evaluate(`S.cart={${p200}:1};saveCart()`); await evaluate('openCheckout()'); await until('topScreen()?.k==="co"'); await settle();
-  assert.equal(await evaluate(`[...document.querySelectorAll('.seg button')].find(b=>/Every week/.test(b.textContent)).disabled`), true);
-  assert.match(await text(), /Weekly plans: coming soon\./);
-  await evaluate('S.cart={};saveCart();nav.back()'); await until('!topScreen() && !NAV.busy');
   const ending = await summary();
   console.log('Ends with balance', inr(ending.balance), 'reserved', inr(ending.reserved), 'available', inr(ending.available));
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();

@@ -123,14 +123,14 @@ try {
   await evaluate('localStorage.nv_comm=String(S.cat.communities[0].id); loadGuestSlots().then(render)'); await until('Array.isArray(S.guestSlots) && S.guestSlots.length>0'); await settle();
   assert.ok(await evaluate('S.guestSlots.every(s=>/^\\d{4}-\\d{2}-\\d{2}$/.test(s.date) && Date.parse(s.cutoff) > Date.now())'), 'delivery dates with future cutoffs');
   assert.doesNotMatch(await text(), /Save \d+%/, 'no weekly saving shown');
-  assert.match(await text('.subpromo'), /Coming soon/);
+  assert.match(await text('.subpromo'), /Fresh Paneer, Every Week .*Start/, 'weekly plans are on (round C)');
   await shot('01-home-signed-out');
   await tap('nav.bottom-nav [data-t="wallet"]'); await settle();
   // the wallet is on since round B: signed out, the Wallet tab asks to sign in, as in local mode
   await until('topScreen()?.k==="login"'); assert.match(await text(), /Sign in to see your wallet\./);
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await settle();
   await tabTo('shop');
-  console.log('Signed out: catalog, apartments and delivery dates from Supabase; weekly plans say Coming soon; Wallet asks to sign in');
+  console.log('Signed out: catalog, apartments and delivery dates from Supabase; Wallet asks to sign in');
 
   // 2. 9000000001: add paneer, sign in from checkout, new-customer form (first time), place a one-time order
   async function signIn(phone, name, from, { wrongCode = false } = {}) {
@@ -180,11 +180,10 @@ try {
   const created1 = await signIn('9000000001', 'QA Customer One', 'c1', { wrongCode: true });
   assert.ok(await evaluate('!!S.me.community_id && !!S.me.flat'), 'the account has an apartment and flat');
   await until('topScreen()?.k==="co"'); await settle();
-  // Supabase mode: pay on delivery (the default) or the wallet; no UPI; Every week is not available yet
+  // Supabase mode: pay on delivery (the default) or the wallet; no UPI; Every week is offered (checked in round C)
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="pay"]')].map(b=>b.dataset.p+':'+b.getAttribute('aria-pressed'))`), ['cod:true', 'wallet:false']);
-  assert.equal(await evaluate(`[...document.querySelectorAll('.seg button')].find(b=>/Every week/.test(b.textContent)).disabled`), true);
-  assert.match(await text(), /Weekly plans: coming soon\./);
-  assert.doesNotMatch(await text(), /None of these days work/, 'no day requests');
+  assert.equal(await evaluate(`[...document.querySelectorAll('.seg button')].find(b=>/Every week/.test(b.textContent)).disabled`), false);
+  assert.match(await text(), /None of these days work\?/, 'day requests are on (round C)');
   await shot('c1-05-checkout');
   const firstDate = await evaluate('S.co.date');
   assert.equal(firstDate, await evaluate('S.slots[0].date'));
@@ -279,7 +278,9 @@ try {
   const placed = [];
   try {
     const one = () => evaluate(`api('/orders','POST',{date:${JSON.stringify(firstDate)},items:[{variant_id:${paneer},qty:1}],pay:'cod',client_ref:crypto.randomUUID()}).then(r=>r.id,e=>'ERR '+e.message)`);
-    for (let i = 0; i < 5; i++) { const r = await one(); if (typeof r === 'number') placed.push(r); else assert.fail('order ' + (i + 1) + ': ' + r); }
+    // orders this customer already has from the last 24 hours (not cancelled, not weekly) count too, delivered ones included
+    const already = await evaluate('refresh().then(()=>S.orders.filter(o=>o.status!=="cancelled" && !o.sub_id && o.created_at>=Date.now()-864e5).length)');
+    for (let i = already; i < 5; i++) { const r = await one(); if (typeof r === 'number') placed.push(r); else assert.fail('order ' + (i + 1) + ': ' + r); }
     await evaluate('S.cart={' + paneer + ':1};saveCart();refresh().then(render)'); await settle();
     // (review 4) checkout starts on Pay on delivery, even when the last order was paid from the wallet
     await evaluate(`S.orders.push({id:999999,pay_method:'wallet',sub_id:null,status:'cancelled',date:'2026-01-01',total:0,detail:[],lines:[],created_at:Date.now()});S.co.pay='wallet';S.co.picked=false`);
@@ -297,7 +298,7 @@ try {
   } finally { for (const id of placed) await api_cancel(id).catch(() => {}); }
   await evaluate('S.cart={};saveCart();nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy');
   await evaluate('refresh().then(render)'); await settle();
-  assert.equal(await evaluate(`S.orders.filter(o=>o.status!=='cancelled').length`), 0, 'every order this check made is cancelled');
+  assert.equal(await evaluate(`S.orders.filter(o=>${JSON.stringify(placed)}.includes(o.id) && o.status!=='cancelled').length`), 0, 'every order this check made is cancelled');
   // Edit profile: app_update_profile, read back from the customer's own row
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
   await tap('.vp[data-s="profile"]'); await until('S.sub==="profile"'); await settle();
