@@ -907,7 +907,18 @@ const rawBody = req => new Promise((ok, no) => {
 const json = (res, st, o) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const TYPES = { '.html': 'text/html', '.json': 'application/json', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
+// DATA_SOURCE=local or supabase (environment) serves public/config.js with that data source for this server only;
+// the file itself is never changed. Unset: config.js as saved (Supabase DEV by default). The qa/ checks use this.
+const SOURCE = ['local', 'supabase'].includes(ENV.DATA_SOURCE) ? ENV.DATA_SOURCE : null;
+const savedSource = () => /DATA_SOURCE:\s*'(\w+)'/.exec(fs.readFileSync(path.join(ROOT, 'public', 'config.js'), 'utf8'))?.[1] || 'local';
 function serve(p, res) {
+  if (p === '/config.js' && SOURCE) {
+    const text = fs.readFileSync(path.join(ROOT, 'public', 'config.js'), 'utf8');
+    const out = text.replace(/DATA_SOURCE:\s*'\w+'/, `DATA_SOURCE: '${SOURCE}'`);
+    if (out === text && savedSource() !== SOURCE) throw new Error('public/config.js has no DATA_SOURCE line to override');
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end(out);
+  }
   const f = path.normalize(path.join(ROOT, 'public', p === '/' ? 'index.html' : p === '/admin' ? 'admin.html' : p));
   if (!f.startsWith(path.join(ROOT, 'public')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) bad('Not found', 404);
   res.writeHead(200, { 'content-type': (TYPES[path.extname(f)] || 'text/plain') + '; charset=utf-8' });
@@ -939,5 +950,7 @@ export const start = (port = ENV.PORT || 3000) => new Promise((ok, fail) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) setInterval(() => { try { sendReminders(); } catch (e) { console.error('reminders failed', e.message); } }, 10 * 60e3).unref();
 if (process.argv[1] === fileURLToPath(import.meta.url)) start().then(s => {
   console.log(`Navera Fresh running: http://localhost:${s.address().port}  owner dashboard: /admin${DEV ? `  (key: ${ADMIN_KEY})` : ''}`);
+  const source = SOURCE || savedSource();
+  console.log(`Data source: ${source === 'supabase' ? 'Supabase DEV' : 'local (this server and SQLite)'}${SOURCE ? ' (DATA_SOURCE setting)' : ' (public/config.js)'}`);
   console.log(`Login codes: ${smsOn ? 'MSG91 SMS' : 'shown on screen (test mode)'} | Payments: ${rzpOn ? 'Razorpay' : DEV ? 'simulated' : 'OFF'} | WhatsApp: ${waOn ? 'automatic' : 'owner taps Send'}`);
 });
