@@ -88,6 +88,17 @@ Account tab > **Edit profile**, **Help & support**, **Refer & Earn**, plus a gre
 - **Refer & Earn**: unique code per customer, Tap to Copy, Share (phone share sheet) and Share on WhatsApp with a prefilled message and a link like `https://YOUR-DOMAIN/?ref=CODE`. Opening that link pre-fills the code on sign-up. The reward amount is Owner > Setup > Referral bonus (set 0 to hide the amount until the rules are final).
 - The contact number lives in one place: `WA_NUM` / `WA_SHOW` at the top of the script in `public/index.html`.
 
+## Data source: local server or Supabase (round A)
+One setting in `public/config.js`: `DATA_SOURCE: 'local'` (default) or `'supabase'`.
+- **local**: the app uses `/api` on `server.js` with SQLite, exactly as before.
+- **supabase**: the app talks to the Supabase **DEV** project (`navera-dev`, `rnwsmaktsklyyceyjtga`) directly, using the publishable key in `config.js`. Never put a service_role key or any other secret in the app or the repo.
+
+All Supabase calls are in `public/data-supabase.js`. It answers the same requests as `/api` with the same shapes, so the screens do not change.
+- **Library:** `@supabase/supabase-js` **2.120.0**, browser build saved at `public/vendor/supabase-js-2.120.0.js` (MIT licence next to it). There is no CDN at runtime, so the Android app works offline-first. To update it, replace the file and the `<script>` tag in `index.html`, and change the version here.
+- **Round A (connected):** sign-in by SMS code (`signInWithOtp` / `verifyOtp`, session kept in Supabase's own storage and cleared on this phone at sign-out even offline, the code is always checked, 60-second resend timer: Supabase's minimum), `app_link_account` with the new-customer form (name, apartment, flat, optional referral code), `app_update_profile`, `app_catalog` (packs, prices, apartments, delivery dates and cutoffs), one-time orders with `app_place_order` (pay on delivery, one `client_ref` per checkout attempt), the order list and tracker from the `orders` and `order_items` tables, and `app_cancel_order`. Messages from the database are shown to the customer as they are, for example a wrong referral code or the limit of 5 orders a day (orders in the last 24 hours; cancelled ones do not count). A wrong or expired sign-in code shows the app's own message: "That code didn't work. Check it, or tap Resend for a new one."
+- **Not yet (rounds B and C):** the wallet, weekly plans, day requests, reviews and Refer & Earn say "Coming soon". UPI is hidden, and orders are pay on delivery only.
+- **Check:** `node qa/check-supabase-round-a.mjs` (needs internet). It runs the app in Supabase mode against DEV with the test numbers 9000000001 and 9000000002 (code 123456, no SMS is sent). Screenshots are in `qa/supabase-round-a/`. The orders it makes stay in DEV, cancelled.
+
 ## Switching on the real services
 Copy `.env.example` to `.env` and fill in only what you have. The start-up line tells you what is live:
 `Login codes: ... | Payments: ... | WhatsApp: ...`
@@ -123,5 +134,5 @@ Back up `navera.db` daily.
 - The word "organic" is not used anywhere. Add it only with certification.
 
 ## Files
-`server.js` backend and API, `public/index.html` customer app (installable from the phone browser menu),
+`server.js` backend and API, `public/index.html` customer app (installable from the phone browser menu), `public/config.js` the data source setting, `public/data-supabase.js` the Supabase calls,
 `public/admin.html` owner dashboard, `test.js` automatic checks, `.env.example` the keys you will need.
