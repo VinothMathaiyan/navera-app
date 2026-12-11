@@ -41,7 +41,7 @@ async function wait(fn, label, tries = 200) {
   throw Error('Timed out waiting for ' + label + (last ? ' (' + last.message + ')' : ''));
 }
 let socket;
-const errors = [];
+const errors = [], linkPlan = [], linkBodies = [];
 try {
   const debug = await wait(() => fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0], 'Chrome startup');
   const target = await (await fetch('http://127.0.0.1:' + debug + '/json/new?about:blank', { method: 'PUT' })).json();
@@ -51,8 +51,17 @@ try {
   socket.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.id) { const [ok, no] = calls.get(m.id); calls.delete(m.id); m.error ? no(Error(m.error.message)) : ok(m.result); }
-    else if (m.method === 'Fetch.requestPaused') // config.js for this run: Supabase mode
-      cdp('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(supaConfig).toString('base64') });
+    else if (m.method === 'Fetch.requestPaused') {
+      const r = m.params.request, requestId = m.params.requestId;
+      if (r.url.includes('/config.js')) // config.js for this run: Supabase mode
+        cdp('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(supaConfig).toString('base64') });
+      else if (r.method === 'POST' && linkPlan.length) { // app_link_account answered by this script (the test numbers already have accounts)
+        linkBodies.push(JSON.parse(r.postData || '{}'));
+        const [code, body] = linkPlan.shift();
+        cdp('Fetch.fulfillRequest', { requestId, responseCode: code, body: Buffer.from(JSON.stringify(body)).toString('base64'),
+          responseHeaders: [{ name: 'content-type', value: 'application/json' }, { name: 'access-control-allow-origin', value: origin }] });
+      } else cdp('Fetch.continueRequest', { requestId });
+    }
     else if (m.method === 'Network.requestWillBeSent') {
       const url = m.params.request.url;
       if (url.startsWith(SUPA_HOST)) requests.add(m.params.requestId);
@@ -94,10 +103,11 @@ try {
     fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(data, 'base64')); console.log('Captured ' + name);
   }
   const text = sel => evaluate(`(${sel ? q(sel) : 'document.getElementById("app")'}?.innerText || '').replace(/\\s+/g,' ').trim()`);
+  const api_cancel = async id => { const r = await evaluate(`api('/orders/${id}/cancel','POST',{}).then(()=>'ok',e=>e.message)`); assert.equal(r, 'ok'); };
   const tabTo = async t => { await tap(`nav.bottom-nav [data-t="${t}"]`); await until(`S.tab==="${t}" && !topScreen() && !NAV.busy`); await settle(); };
 
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Log.enable');
-  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/config.js*' }] });
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/config.js*' }, { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' }] });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
   await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('.pcard'));
   await evaluate('document.fonts.ready.then(()=>1)'); await sleep(300);
@@ -122,24 +132,39 @@ try {
   console.log('Signed out: catalog, apartments and delivery dates from Supabase; wallet and weekly plans say Coming soon');
 
   // 2. 9000000001: add paneer, sign in from checkout, new-customer form (first time), place a one-time order
-  async function signIn(phone, name, from) {
+  async function signIn(phone, name, from, { wrongCode = false } = {}) {
     await until('S.loginOpen'); await settle();
     await type('#phone', phone); await tap('[data-a="otp"]');
     await until('S.step===2 && !!' + q('#code')); await settle();
     assert.match(await text('#resend'), /^Resend in (29|30)s$/, 'the 30-second resend timer');
     assert.equal(await evaluate('S.devCode'), '', 'no code shown on screen');
     await shot(`${from}-03-enter-code`);
+    if (wrongCode) { // a wrong code: our own words, not the auth service's
+      await type('#code', '000000'); await tap('[data-a="login"]');
+      await until(`document.getElementById("err").textContent===${JSON.stringify("That code didn't work. Check it, or tap Resend for a new one.")}`);
+      assert.equal(await evaluate('!!S.me || !S.loginOpen'), false, 'still on the sign-in screen');
+      await shot(`${from}-03b-wrong-code`);
+    }
     await type('#code', '123456'); await tap('[data-a="login"]');
     const form = 'S.loginOpen && ' + q('#signup-name') + '?.hidden===false';
     await until('!!S.me || ' + form);
     let created = false;
     if (await evaluate(form)) {
       await settle();
-      assert.ok(await evaluate('!!' + q('#scomm') + ' && !!' + q('#sflat') + ' && !' + q('#ref')), 'the new-customer form asks for the apartment and flat');
+      assert.ok(await evaluate('!!' + q('#scomm') + ' && !!' + q('#sflat') + ' && !!' + q('#ref')), 'the new-customer form asks for the apartment, flat and a referral code');
       await shot(`${from}-04-new-customer-form`, '#signup-name');
       await tap('[data-a="login"]'); // empty: says what is missing, does not sign in
       await until(`document.getElementById("err").textContent==="Tell us your name"`);
       await type('#name', name); await type('#sflat', 'QA-' + phone.slice(-2));
+      if (linkPlan.length) { // a wrong referral code: the database's message, as it is; then without a code
+        await type('#ref', 'badref'); await tap('[data-a="login"]');
+        await until(`document.getElementById("err").textContent==="That referral code was not found."`);
+        const sent = linkBodies.at(-1);
+        assert.deepEqual([sent.p_name, sent.p_flat, sent.p_referral_code, typeof sent.p_area_id], [name, 'QA-' + phone.slice(-2), 'BADREF', 'string'], 'the referral code is sent with the profile');
+        assert.equal(await evaluate('!!S.me || !S.loginOpen'), false, 'not signed in');
+        await shot(`${from}-04b-wrong-referral`, '#signup-name');
+        await type('#ref', '');
+      }
       await tap('[data-a="login"]');
       created = true;
     }
@@ -151,7 +176,7 @@ try {
   await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
   assert.match(await text(), /Delivery days for/);
   await tap('.ctabar .btn'); // Sign in to place order
-  const created1 = await signIn('9000000001', 'QA Customer One', 'c1');
+  const created1 = await signIn('9000000001', 'QA Customer One', 'c1', { wrongCode: true });
   assert.ok(await evaluate('!!S.me.community_id && !!S.me.flat'), 'the account has an apartment and flat');
   await until('topScreen()?.k==="co"'); await settle();
   // Supabase mode: pay on delivery only; no UPI, no wallet; Every week is not available yet
@@ -196,7 +221,7 @@ try {
   await shot('c1-09-cancelled');
   // cancelling again: the database's own message, shown as it is
   const again = await evaluate(`api('/orders/${order.id}/cancel','POST',{}).then(()=>'ok',e=>e.message)`);
-  assert.equal(again, 'This order is already being prepared and cannot be cancelled.');
+  assert.equal(again, 'This order is already cancelled.');
   console.log('Cancelled', order.ref, '; a second cancel shows the database message as is');
 
   // a retry of the same checkout attempt (same client_ref) gives back the same order, never a second one
@@ -213,7 +238,11 @@ try {
 
   // 5. 9000000002 must not see 9000000001's order, nor cancel it
   await tap('nav.bottom-nav [data-t="deliveries"]');
+  // the test numbers already have accounts: the first app_link_account answers needs_profile so the sign-up form shows,
+  // and the next one answers the database's wrong-referral message; after that the real database answers
+  linkPlan.push([200, { needs_profile: true, phone: '9000000002' }], [400, { code: 'P0001', message: 'That referral code was not found.', details: null, hint: null }]);
   const created2 = await signIn('9000000002', 'QA Customer Two', 'c2');
+  assert.equal(linkPlan.length, 0, 'both answers were used');
   await evaluate('refresh().then(render)'); await settle();
   assert.equal(await evaluate(`S.orders.some(o=>o.ref===${JSON.stringify(order.ref)} || o.id===${order.id})`), false, 'not in the list');
   await evaluate('nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy'); await settle();
@@ -222,6 +251,25 @@ try {
   const steal = await evaluate(`api('/orders/${order.id}/cancel','POST',{}).then(()=>'ok',e=>e.message)`);
   assert.equal(steal, 'Order not found.', 'cannot cancel another customer\'s order');
   await shot('c2-10-other-customer-deliveries');
+  // 5 orders a day per customer: the 6th says so in the database's words; cancelled orders do not count
+  const placed = [];
+  try {
+    const one = () => evaluate(`api('/orders','POST',{date:${JSON.stringify(firstDate)},items:[{variant_id:${paneer},qty:1}],pay:'cod',client_ref:crypto.randomUUID()}).then(r=>r.id,e=>'ERR '+e.message)`);
+    for (let i = 0; i < 5; i++) { const r = await one(); if (typeof r === 'number') placed.push(r); else assert.fail('order ' + (i + 1) + ': ' + r); }
+    await evaluate('S.cart={' + paneer + ':1};saveCart();refresh().then(render)'); await settle();
+    await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
+    await tap('.ctabar .btn');
+    const limit = 'You have placed a few orders today. Please WhatsApp us and we will sort the rest out with you.';
+    await until(`document.getElementById("toast").textContent===${JSON.stringify(limit)}`);
+    assert.equal(await evaluate('topScreen()?.k'), 'co', 'no order placed');
+    await sleep(150); fs.writeFileSync(path.join(out, 'c2-10b-daily-limit.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64')); console.log('Captured c2-10b-daily-limit');
+    await api_cancel(placed.pop()); // one cancelled: a new one is allowed again
+    const sixth = await one(); assert.equal(typeof sixth, 'number', 'after a cancel: ' + sixth); placed.push(sixth);
+    console.log('Daily limit: 5 orders, the 6th refused with the database message; a cancelled one frees a place');
+  } finally { for (const id of placed) await api_cancel(id).catch(() => {}); }
+  await evaluate('S.cart={};saveCart();nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy');
+  await evaluate('refresh().then(render)'); await settle();
+  assert.equal(await evaluate(`S.orders.filter(o=>o.status!=='cancelled').length`), 0, 'every order this check made is cancelled');
   // Edit profile: app_update_profile, read back from the customer's own row
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
   await tap('.vp[data-s="profile"]'); await until('S.sub==="profile"'); await settle();
@@ -248,7 +296,7 @@ try {
   console.log('Edit profile and notification preferences saved through app_update_profile');
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
   await tap('[data-a="logout"]'); await until('!S.me && !S.token && !NAV.busy');
-  console.log('9000000002 does not see or cancel', order.ref, created2 ? '(new customer: form filled)' : '(existing customer)');
+  console.log('9000000002 does not see or cancel', order.ref, created2 ? '(sign-up form shown: wrong referral refused, then signed in)' : '(existing customer)');
 
   assert.deepEqual(localApi, [], 'Supabase mode never calls /api');
   assert.deepEqual(errors, []);

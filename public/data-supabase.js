@@ -81,12 +81,15 @@
     if (error) raise(error);
     return { ok: true, phone, resend_seconds: 30 };
   }
+  const WRONG_CODE = "That code didn't work. Check it, or tap Resend for a new one.";
   async function login(b) {
     const phone = normPhone(b.phone) || fail('Enter a valid 10-digit mobile number');
     const { data: { session } } = await sb.auth.getSession();
     // the code is checked once; the new-customer form that may follow uses the session it opened
     if (!String(session?.user?.phone || '').endsWith(phone)) {
       const { error } = await sb.auth.verifyOtp({ phone: '+91' + phone, token: String(b.code), type: 'sms' });
+      // a wrong or expired code: our own words, not the auth service's ("Token has expired or is invalid")
+      if (error && error.status !== 0 && (error.code === 'otp_expired' || /expired|invalid/i.test(error.message || ''))) fail(WRONG_CODE);
       if (error) raise(error);
     }
     let args = {};
@@ -94,7 +97,8 @@
       if (String(b.name).trim().length < 2) fail('Tell us your name');
       if (!uuid(b.community_id)) fail('Choose your apartment');
       if (!String(b.flat || '').trim()) fail('Enter your flat number');
-      args = { p_name: String(b.name).trim(), p_area_id: uuid(b.community_id), p_flat: String(b.flat).trim() };
+      // a wrong referral code: the database's message ("That referral code was not found."), shown as it is
+      args = { p_name: String(b.name).trim(), p_area_id: uuid(b.community_id), p_flat: String(b.flat).trim(), p_referral_code: String(b.ref || '').trim().toUpperCase() || null };
     }
     const r = await rpc('app_link_account', args);
     if (r.needs_profile) return { needs_name: true };

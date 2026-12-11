@@ -749,9 +749,9 @@ function loginView() {
     <div id="signup-name" hidden><label for="name">Your name</label>
       <input id="name" autocomplete="name" maxlength="60" placeholder="Name for your delivery">
       ${SUPA ? `<label for="scomm">Apartment / community</label><select id="scomm"><option value="">Choose your apartment</option>${S.cat.communities.map(c => `<option value="${c.id}" ${c.id === guestComm() ? 'selected' : ''}>${esc(cleanName(c.name))}</option>`).join('')}</select>
-      <label for="sflat">Flat number</label><input id="sflat" autocomplete="address-line2" maxlength="30" placeholder="e.g. B-204">` // Supabase: the account is made with its address
-      : `<label for="ref">Referral code (optional)</label>
-      <input id="ref" placeholder="Referral code (optional)" maxlength="6" value="${esc(S.refPrefill.toUpperCase().slice(0, 6))}" style="text-transform:uppercase">`}</div>
+      <label for="sflat">Flat number</label><input id="sflat" autocomplete="address-line2" maxlength="30" placeholder="e.g. B-204">` : ''}
+      <label for="ref">Referral code (optional)</label>
+      <input id="ref" placeholder="Referral code (optional)" maxlength="6" value="${esc(S.refPrefill.toUpperCase().slice(0, 6))}" style="text-transform:uppercase"></div>
     <button type="button" class="btn ghost" id="resend" data-a="resend">Resend code</button>
     <button class="btn full" style="margin-top:8px" data-a="login">Continue</button>
     <p style="text-align:center;margin-top:14px"><a href="#" data-a="back" class="muted">Change number</a></p>`}
@@ -1848,7 +1848,7 @@ const act = {
     button.disabled = true;
     try {
       const body = { phone: S.phone, code };
-      if (!nameField.hidden) { body.name = val('name'); if (SUPA) Object.assign(body, { community_id: +val('scomm') || null, flat: val('sflat') }); else body.ref = val('ref'); }
+      if (!nameField.hidden) { body.name = val('name'); body.ref = val('ref'); if (SUPA) Object.assign(body, { community_id: +val('scomm') || null, flat: val('sflat') }); } // Supabase: the account is made with its address
       const r = await api('/login', 'POST', body);
       if (!button.isConnected) return;
       if (r.needs_name) {
