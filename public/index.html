@@ -759,7 +759,7 @@ function productCard(p) {
     <button type="button" class="pimg" data-a="product" data-kind="${esc(p.kind)}" aria-label="View ${esc(p.name)} details"><img src="/${esc(p.kind)}.webp" alt=""></button>
     <div class="pb">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3>${esc(p.name)}</h3><a class="lnk-sm" href="#product-${esc(p.kind)}" data-a="product" data-kind="${esc(p.kind)}" aria-label="Product details for ${esc(p.name)}">Product details ›</a></div>
-      <div class="muted" style="margin-top:2px">${isP ? 'Milk and lemon only. Made fresh after you order.' : 'Pure cow milk ghee, made in small batches.'}</div>
+      <div class="muted" style="margin-top:2px">${isP ? 'Milk and lemon only. Prepared after your order.' : 'Pure cow milk ghee, made in small batches.'}</div>
       <div style="margin-top:8px">${p.variants.map(packRow).join('')}</div>
     </div></section>`;
 }
