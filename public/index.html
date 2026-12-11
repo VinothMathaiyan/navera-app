@@ -703,7 +703,7 @@ async function reloadScreen() {
   if (!S.cat || (S.token && !S.me)) return load();
   if (!S.me) { const r = await Promise.all([api('/catalog'), api('/trust')]); [S.cat, S.trust] = r; await loadGuestSlots(); return render(); }
   await refresh();
-  if (S.sub === 'refer') S.refs = await api('/referrals');
+  if (S.sub === 'refer' && !SUPA) S.refs = await api('/referrals'); // Supabase mode: the page says Coming soon
   if (topScreen()?.k === 'co') updateCheckoutFunds();
   render();
 }
@@ -926,7 +926,7 @@ function checkoutPage() {
   const pay = checkoutPayable(), weeklyPay = weeklyPayable(split.weeklyTotal);
   const slot = S.slots.find(s => s.date === co.date);
   const shortfall = Math.max(0, pay - available), noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
-  if (co.pay === 'wallet' && shortfall) co.pay = 'cod';
+  if ((co.pay === 'wallet' && shortfall) || (SUPA && co.pay !== 'cod')) co.pay = 'cod';
   if (repeat && co.pay === 'upi') co.pay = 'cod';
   const opt = (k, title, sub, disabled = false) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" data-a="pay" data-p="${k}" aria-pressed="${co.pay === k}" ${disabled ? 'disabled' : ''}><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : plan ? 'Add to weekly plan' : repeat ? 'Start weekly plan' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
@@ -1654,10 +1654,13 @@ const topBtns = withCart => `<div class="hbtns">${waBtn()}${withCart ? cartBtn()
 const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView],
   addresses: ['Saved addresses', addressesView], notifications: ['Notification preferences', notifView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
 // Supabase mode, round A: the Wallet tab says what is coming instead of loading a wallet that is not connected yet
-function soonPage() {
+function soonPage(what = 'wallet') {
+  const card = (ic, line) => `<section class="card"><div class="empty"><div class="empty-icon">${ic}</div><h2 style="font-size:18px">${SOON}</h2>
+      <p class="muted" style="margin-top:4px">${line}</p>`;
+  if (what === 'refer') return `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Refer &amp; Earn</h1>${topBtns(true)}</div>
+    <div class="pad" style="padding-top:12px">${card(ICO.gift(24), 'Refer &amp; Earn is on its way.')}</div></section></div>`;
   return `<header>${wordmark()}${topBtns(true)}</header><main class="dl-page"><h1>Wallet</h1>
-    <section class="card"><div class="empty"><div class="empty-icon">${ICO.wallet(24)}</div><h2 style="font-size:18px">${SOON}</h2>
-      <p class="muted" style="margin-top:4px">The Navera wallet is on its way. For now, pay on delivery.</p>
+    ${card(ICO.wallet(24), 'The Navera wallet is on its way. For now, pay on delivery.')}
       <button class="btn" style="margin-top:12px" data-a="tab" data-t="shop">Order fresh paneer</button></div></section></main>${bottomNav()}`;
 }
 function render() {
@@ -1694,6 +1697,8 @@ function renderScreen(app) {
   const screen = topScreen()?.k, n = cartCount();
   if (screen === 'login') { app.innerHTML = loginView(); updateResend(); return; }
   if (screen === 'done') { app.innerHTML = donePage(); return; }
+  if (SUPA && (S.tab === 'wallet' && !topScreen() || screen === 'sub' && isWalletPage(S.sub) || screen === 'topup')) { app.innerHTML = soonPage(); return; }
+  if (SUPA && screen === 'sub' && S.sub === 'refer') { app.innerHTML = soonPage('refer'); return; }
   if (screen === 'topup') { renderWallet(app); return; }
   if (screen === 'co') {
     app.innerHTML = checkoutPage();
@@ -1703,7 +1708,6 @@ function renderScreen(app) {
   }
   if (screen === 'detail') { app.innerHTML = orderDetailSheet(); renderOrderOverlay(app); return; }
   if (screen === 'prod') { app.innerHTML = productDetailPage(); return; }
-  if (SUPA && (S.tab === 'wallet' && !topScreen() || screen === 'sub' && isWalletPage(S.sub) || screen === 'topup')) { app.innerHTML = soonPage(); return; }
   if (screen === 'sub' && isWalletPage(S.sub)) { renderWallet(app); return; }
   if (screen === 'sub' && S.sub === 'past') {
     app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Past deliveries</h1>${topBtns(true)}</div>${pastView()}<div style="height:88px"></div>`;
@@ -1750,6 +1754,7 @@ const cartText = () => cartItems().map(i => { const v = variant(i.variant_id); r
 // Checkout starts on Pay on delivery for a first order, then on the method of the customer's last one-time order.
 // UPI is never the default unless they chose it last time; weekly plans cannot use UPI.
 function defaultPay() {
+  if (SUPA) return 'cod'; // Supabase mode: pay on delivery is the only method for now
   const last = S.orders.filter(o => !o.sub_id).reduce((a, o) => !a || o.id > a.id ? o : a, null)?.pay_method;
   const pay = last === 'wallet' || (last === 'upi' && S.cat.pay_mode !== 'off') ? last : 'cod';
   return S.co.mode === 'repeat' && pay === 'upi' ? 'cod' : pay;
@@ -2006,7 +2011,7 @@ const act = {
   },
   // Every top-up entry point (wallet notices on Home and Deliveries, checkout, a plan the wallet cannot cover) opens the
   // same Add money screen with the amount filled in. Back, or Done once the money is added, returns to where it was opened.
-  walletTopup(d) { if (S.me && Number(d.n) > 0) nav.open({ k: 'topup', n: Math.ceil(Number(d.n)), id: navId() }); },
+  walletTopup(d) { if (SUPA) return toast(SOON); if (S.me && Number(d.n) > 0) nav.open({ k: 'topup', n: Math.ceil(Number(d.n)), id: navId() }); },
   changeday(d) { S.changeDay = d.s; render(); document.querySelector('.dnotice.moved .chip')?.focus(); },
   dayreq() { if (S.me?.community_id) nav.open({ k: 'dayreq' }); },
   closedayreq() { nav.back(); },

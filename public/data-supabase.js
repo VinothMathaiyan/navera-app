@@ -50,7 +50,7 @@
     cat = await rpc('app_catalog', {});
     const groups = {};
     for (const p of cat.products) {
-      const g = groups[p.kind] ||= { id: p.kind === 'paneer' ? 1 : 2, name: productName(p.name), kind: p.kind, descr: p.description || '', variants: [] };
+      const g = groups[p.kind] ||= { id: num('kind:' + p.kind), name: productName(p.name), kind: p.kind, descr: p.description || '', variants: [] };
       // prices come only from the database; weekly_price is what a weekly plan will charge (round B)
       g.variants.push({ id: num(p.id), label: packLabel(p.size, p.unit), price: Number(p.price), weekly_price: Number(p.weekly_price) });
     }
@@ -79,18 +79,22 @@
     const phone = normPhone(b.phone) || fail('Enter a valid 10-digit mobile number');
     const { error } = await sb.auth.signInWithOtp({ phone: '+91' + phone });
     if (error) raise(error);
-    return { ok: true, phone, resend_seconds: 30 };
+    return { ok: true, phone, resend_seconds: 60 }; // Supabase's minimum time between two codes for one number
   }
   const WRONG_CODE = "That code didn't work. Check it, or tap Resend for a new one.";
+  let verified = null; // the number whose code was checked in this visit; only the new-customer form that follows reuses its session
   async function login(b) {
     const phone = normPhone(b.phone) || fail('Enter a valid 10-digit mobile number');
     const { data: { session } } = await sb.auth.getSession();
-    // the code is checked once; the new-customer form that may follow uses the session it opened
-    if (!String(session?.user?.phone || '').endsWith(phone)) {
+    // the code is always checked, whatever session is stored; the one exception is the new-customer form sent right after
+    const formAfterCode = b.name !== undefined && verified === phone && String(session?.user?.phone || '').endsWith(phone);
+    if (!formAfterCode) {
+      verified = null;
       const { error } = await sb.auth.verifyOtp({ phone: '+91' + phone, token: String(b.code), type: 'sms' });
       // a wrong or expired code: our own words, not the auth service's ("Token has expired or is invalid")
       if (error && error.status !== 0 && (error.code === 'otp_expired' || /expired|invalid/i.test(error.message || ''))) fail(WRONG_CODE);
       if (error) raise(error);
+      verified = phone;
     }
     let args = {};
     if (b.name !== undefined) {
@@ -105,7 +109,8 @@
     return { token: 'supabase' };
   }
   const hasSession = async () => !!(await sb.auth.getSession()).data.session;
-  const signOut = () => sb.auth.signOut().catch(() => {});
+  // scope 'local' clears the session saved on this phone without asking the server, so it works offline too
+  const signOut = () => { verified = null; return sb.auth.signOut({ scope: 'local' }).catch(() => {}); };
 
   // ---- profile ----
   async function customer() {
@@ -123,8 +128,9 @@
   async function saveProfile(b) {
     const c = await customer(), pick = (v, cur) => v === undefined ? cur : v;
     if (b.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email)) fail('Enter a valid email address');
+    // an apartment number this phone does not know keeps the saved apartment; it is never cleared
     await rpc('app_update_profile', {
-      p_name: pick(b.name, c.name), p_area_id: b.community_id ? uuid(b.community_id) : c.delivery_area_id, p_flat: pick(b.flat, c.flat),
+      p_name: pick(b.name, c.name), p_area_id: (b.community_id && uuid(b.community_id)) || c.delivery_area_id, p_flat: pick(b.flat, c.flat),
       p_email: pick(b.email, c.email) || null, p_date_of_birth: pick(b.dob, c.date_of_birth) || null, p_family_size: pick(b.family, c.family_size),
       p_notify_plan_reminders: pick(b.sub_reminders, c.notify_plan_reminders), p_notify_offers: pick(b.offers, c.notify_offers),
     });

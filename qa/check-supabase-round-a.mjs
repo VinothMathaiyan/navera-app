@@ -136,7 +136,7 @@ try {
     await until('S.loginOpen'); await settle();
     await type('#phone', phone); await tap('[data-a="otp"]');
     await until('S.step===2 && !!' + q('#code')); await settle();
-    assert.match(await text('#resend'), /^Resend in (29|30)s$/, 'the 30-second resend timer');
+    assert.match(await text('#resend'), /^Resend in (59|60)s$/, 'the 60-second resend timer (Supabase\'s minimum)');
     assert.equal(await evaluate('S.devCode'), '', 'no code shown on screen');
     await shot(`${from}-03-enter-code`);
     if (wrongCode) { // a wrong code: our own words, not the auth service's
@@ -230,11 +230,36 @@ try {
   assert.equal(retry[0], retry[1], 'same client_ref, same order');
   console.log('Retry with the same client_ref returned the same order', retry[2], '(cancelled)');
 
-  // 4. Sign out
+  // (review 2) a stored session never stands in for the code: a new visit with 9000000001's session still saved
+  await cdp('Page.reload'); await until(`typeof S!=="undefined" && S.me?.phone==="9000000001" && !S.loading`); await settle();
+  const WRONG = "That code didn't work. Check it, or tap Resend for a new one.";
+  assert.equal(await evaluate(`api('/login','POST',{phone:'9000000001',code:'000000'}).then(()=>'signed in',e=>e.message)`), WRONG, 'a wrong code is refused with a session stored');
+  assert.equal(await evaluate(`api('/login','POST',{phone:'9000000001',code:'000000',name:'Someone',community_id:S.cat.communities[0].id,flat:'X1'}).then(()=>'signed in',e=>e.message)`), WRONG,
+    'the new-customer details do not skip the code either');
+  console.log('A stored session does not stand in for the code');
+
+  // (review 3) Add money and Refer & Earn say Coming soon and open nothing
+  await evaluate('act.walletTopup({n:100})'); await until(`document.getElementById("toast").textContent==="Coming soon"`);
+  assert.notEqual(await evaluate('topScreen()?.k'), 'topup', 'Add money does not open');
+  await evaluate('nav.open({k:"sub",s:"refer"})'); await until('S.sub==="refer"'); await settle();
+  assert.match(await text(), /Refer & Earn .*Coming soon/);
+  assert.equal(await evaluate('reloadScreen().then(()=>"ok",e=>e.message)'), 'ok', 'Try again on the Refer page does not fail');
+  assert.match(await text(), /Coming soon/);
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
+  console.log('Add money and Refer & Earn: Coming soon');
+
+  // 4. Sign out with no connection (review 1): the session saved on this phone is cleared all the same
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
-  await tap('[data-a="logout"]'); await until('!S.me && !S.token && S.tab==="shop" && !NAV.busy'); await settle();
-  assert.equal(await evaluate('NaveraData.hasSession()'), false, 'the Supabase session is gone');
-  console.log('Signed out');
+  assert.equal(await evaluate('NaveraData.hasSession()'), true, 'signed in before');
+  await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await tap('[data-a="logout"]'); await until('!S.me && !S.token && S.tab==="shop" && !NAV.busy');
+  await until('NaveraData.hasSession().then(s=>!s)');
+  assert.deepEqual(await evaluate('Object.keys(localStorage).filter(k=>/^sb-.*auth-token/.test(k))'), [], 'no saved session');
+  await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await cdp('Page.reload'); await until('typeof S!=="undefined" && !!S.cat && !S.loading && !!' + q('.pcard'));
+  await sleep(500); requests.clear(); await settle(); // requests cut off by the reload never report finishing
+  assert.equal(await evaluate('!S.me && S.token===""'), true, 'still signed out after a reload');
+  console.log('Signed out offline; still signed out after a reload');
 
   // 5. 9000000002 must not see 9000000001's order, nor cancel it
   await tap('nav.bottom-nav [data-t="deliveries"]');
@@ -257,7 +282,11 @@ try {
     const one = () => evaluate(`api('/orders','POST',{date:${JSON.stringify(firstDate)},items:[{variant_id:${paneer},qty:1}],pay:'cod',client_ref:crypto.randomUUID()}).then(r=>r.id,e=>'ERR '+e.message)`);
     for (let i = 0; i < 5; i++) { const r = await one(); if (typeof r === 'number') placed.push(r); else assert.fail('order ' + (i + 1) + ': ' + r); }
     await evaluate('S.cart={' + paneer + ':1};saveCart();refresh().then(render)'); await settle();
+    // (review 4) checkout starts on Pay on delivery, even when the last order was paid from the wallet
+    await evaluate(`S.orders.push({id:999999,pay_method:'wallet',sub_id:null,status:'cancelled',date:'2026-01-01',total:0,detail:[],lines:[],created_at:Date.now()});S.co.pay='wallet';S.co.picked=false`);
     await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
+    assert.equal(await evaluate('S.co.pay'), 'cod');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="pay"]')].map(b=>b.dataset.p+':'+b.getAttribute('aria-pressed'))`), ['cod:true']);
     await tap('.ctabar .btn');
     const limit = 'You have placed a few orders today. Please WhatsApp us and we will sort the rest out with you.';
     await until(`document.getElementById("toast").textContent===${JSON.stringify(limit)}`);
@@ -293,6 +322,8 @@ try {
   await shot('c2-12-notifications');
   await tap('[data-a="notif"][data-k="offers"]'); await until(`S.me.notif.offers===${before}`); await settle();
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
+  const area = await evaluate('S.me.community_id'); // (review) a number this phone does not know never clears the saved apartment
+  assert.equal(await evaluate(`api('/me','PUT',{community_id:987654}).then(m=>m.community_id,e=>e.message)`), area);
   console.log('Edit profile and notification preferences saved through app_update_profile');
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
   await tap('[data-a="logout"]'); await until('!S.me && !S.token && !NAV.busy');
