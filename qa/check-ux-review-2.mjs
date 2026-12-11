@@ -93,7 +93,9 @@ try {
   assert.ok(!(await evaluate('!!' + q('.strip small'))), 'no eyebrow line');
   assert.equal(await evaluate(q('.strip .big') + '.textContent'), 'Fresh paneer and ghee at your door');
   assert.equal(await evaluate(q('header .logo small') + '.textContent'), 'Prepared after your order');
-  assert.equal(await evaluate('(document.getElementById("app").innerText.match(/Prepared after your order/gi) || []).length'), 1, 'only in the tagline');
+  // the tagline, and the paneer card's line (December 2026 wording: "Milk and lemon only. Prepared after your order.")
+  assert.equal(await evaluate('(document.getElementById("app").innerText.match(/Prepared after your order/gi) || []).length'), 2, 'in the tagline and on the paneer card');
+  assert.equal(await evaluate(`[...document.querySelectorAll('.pcard .muted')].map(e=>e.textContent).find(t=>/Prepared/.test(t))`), 'Milk and lemon only. Prepared after your order.');
   assert.match(await evaluate(q('.strip') + '.textContent'), /Browse freely/);
   const wa = await evaluate(`(()=>{const w=${q('header .wabtn')},c=${q('header .cartbtn')},s=getComputedStyle(w),a=w.getBoundingClientRect(),b=c.getBoundingClientRect();
     return {bg:s.backgroundColor,border:s.borderTopColor,bw:parseFloat(s.borderTopWidth),w:a.width,h:a.height,cw:b.width,ch:b.height,
@@ -203,8 +205,7 @@ try {
 
   // 9. Review fixes.
   // a) Account > Wallet > Deliveries (bottom nav) > Manage > Pause: choosing an option closes only the sheet and stays on Deliveries.
-  await tap('[data-a="tab"][data-t="account"]'); await until('!!' + q('[data-a="goto"][data-s="wallet"]'));
-  await tap('[data-a="goto"][data-s="wallet"]'); await until('!!' + q('#wallet-balance'));
+  await tap('[data-a="tab"][data-t="wallet"]'); await until('!!' + q('#wallet-balance'));
   await tap('nav.bottom-nav [data-t="deliveries"]').catch(async () => { await evaluate("act.tab({t:'deliveries'})"); });
   await until('S.tab==="deliveries" && !S.sub && !!' + q('.plan-card [data-a="manage"]'));
   await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog [data-w="d2"]');
@@ -224,7 +225,7 @@ try {
     assert.deepEqual(await evaluate('[S.loginOpen, S.tab, !!document.querySelector(".skel"), !!document.querySelector("#phone,[data-a=sendotp]")]'), [false, t, true, false], t + ' while loading');
   }
   await cdp('Fetch.continueRequest', { requestId: paused.shift().requestId }); await cdp('Fetch.disable');
-  await until('S.me?.flat==="C-101" && !S.loading && !!' + q('[data-a="goto"][data-s="wallet"]'));
+  await until('S.me?.flat==="C-101" && !S.loading && !!' + q('.vp[data-s="profile"]'));
   assert.equal(await evaluate('S.loginOpen'), false);
   console.log('Tabs tapped while the account loads open after loading, no sign-in');
 

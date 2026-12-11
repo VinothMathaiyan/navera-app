@@ -107,7 +107,7 @@ try {
   void later;
 
   // Tabs are Home · Deliveries · Account; old links to Orders or Every Week open Deliveries.
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("nav.bottom-nav button")].map(b=>b.innerText.trim())'), ['Home', 'Deliveries', 'Account']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("nav.bottom-nav button")].map(b=>b.innerText.trim())'), ['Home', 'Deliveries', 'Wallet', 'Account']);
 
   // 1. No plan, no orders: one card, "Order fresh paneer", and the weekly line.
   await signIn('9876521001', 'Asha');
@@ -328,6 +328,26 @@ try {
   assert.equal(await text('.dnotice p'), msg); assert.equal(await evaluate('document.querySelectorAll(".dnotice,.wallet-low").length'), 1);
   await shot('09-wallet-short-delivery', null);
   console.log('Wallet-short delivery: not charged, message on the delivery and one notice');
+  // (review) on its delivery day adding money no longer helps: the notice and the card say pay on delivery, no Add money
+  const todayIst = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  let sdb = new DatabaseSync(process.env.DB); sdb.prepare('update orders set date=? where id=?').run(todayIst, shortOrder.id); sdb.close();
+  await evaluate('refresh().then(render)'); await settle();
+  const podMsg = 'Not charged: your wallet was short. This delivery is pay on delivery.';
+  assert.equal(await text('.dnotice p'), podMsg);
+  assert.equal(await evaluate('!!' + q('.dnotice [data-a="walletTopup"]')), false, 'no Add money on the delivery day');
+  assert.equal(await text(`.next-card[data-date="${todayIst}"] .short-note`), podMsg);
+  await shot('09b-wallet-short-on-delivery-day', '.dnotice', 'start');
+  sdb = new DatabaseSync(process.env.DB); sdb.prepare('update orders set date=? where id=?').run(sat, shortOrder.id); sdb.close();
+  await evaluate('refresh().then(render)'); await settle();
+  assert.equal(await text('.dnotice p'), msg, 'before the day: Add money is offered again');
+  console.log('Wallet-short delivery on its day: pay-on-delivery wording, no Add money');
+  // (review) the plan switched to Pay on delivery: adding money would not move the order back, so it isn't offered
+  await api(`/subs/${ePlan.id}`, { pay: 'cod' }, 'PUT');
+  await evaluate('refresh().then(render)'); await until('S.subs[0]?.pay_method==="cod"'); await settle();
+  assert.equal(await text('.dnotice p'), podMsg);
+  assert.equal(await evaluate('!!' + q('.dnotice [data-a="walletTopup"]')), false, 'no Add money once the plan pays on delivery');
+  assert.equal(await text(`.next-card[data-date="${sat}"] .short-note`), podMsg);
+  console.log('Wallet-short delivery after switching the plan to pay on delivery: no Add money');
 
   assert.deepEqual(errors, []);
   console.log('PASS deliveries tab');

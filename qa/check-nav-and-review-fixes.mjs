@@ -174,9 +174,12 @@ try {
   await tabTo('account');
   for (const s of ['profile', 'addresses', 'refer', 'notifications', 'contact', 'farm', 'fssai', 'terms'])
     await sweep('Account > ' + s, () => tap(`[data-a="goto"][data-s="${s}"]`), 1, s === 'farm' ? ['[data-a="back2"]'] : []);
-  await sweep('Wallet > See all', async () => { await tap('[data-s="wallet"]'); await until('!S.wallet?.loading && !!' + q('[data-s="wallet-history"]')); await tap('[data-s="wallet-history"]'); await until('S.sub==="wallet-history"'); }, 2);
-  await sweep('Wallet > Add money sheet', async () => { await tap('[data-s="wallet"]'); await until('!!' + q('#wallet-add') + ' && !S.wallet.loading'); await tap('#wallet-add'); await until('!!S.wallet.flow'); }, 2, ['dialog [data-a="walletClose"]']);
-  await tap('[data-a="openplan"]'); await until('!!S.manage && S.tab==="deliveries"');
+  // Wallet is a tab: its pages and sheets close back to the Wallet tab
+  await tabTo('wallet'); await until('S.tab==="wallet" && !!S.wallet && !S.wallet.loading && !!' + q('#wallet-add'));
+  await sweep('Wallet > See all', async () => { await tap('[data-s="wallet-history"]'); await until('S.sub==="wallet-history"'); }, 1);
+  await until('S.tab==="wallet" && !!S.wallet && !S.wallet.loading && !!' + q('#wallet-add'));
+  await sweep('Wallet > Add money sheet', async () => { await tap('#wallet-add'); await until('!!S.wallet.flow'); }, 1, ['dialog [data-a="walletClose"]']);
+  await tabTo('account'); await tap('[data-a="openplan"]'); await until('!!S.manage && S.tab==="deliveries"');
   await pressBack('Account > weekly plan opens Deliveries with Manage');
   assert.equal(await evaluate('[S.tab, topScreen()?.k||"root", !!S.manage].join()'), 'deliveries,root,false');
   console.log('Back sweep: every screen and sheet, ' + presses + ' Back presses, no dead press, never left the app');
@@ -197,13 +200,13 @@ try {
   console.log('Double taps: one entry per open, one Back per close, Pause once');
 
   // After a reload: leftover screens are not reopened; the app starts on Home's root entry and Back still works everywhere.
-  await tabTo('account'); await tap('[data-s="wallet"]'); await tap('[data-s="wallet-history"]'); await until('S.sub==="wallet-history"');
-  assert.equal(await evaluate('history.state.d'), 2);
+  await tabTo('wallet'); await until('S.tab==="wallet" && !!S.wallet && !S.wallet.loading && !!' + q('#wallet-add')); await tap('[data-s="wallet-history"]'); await until('S.sub==="wallet-history"');
+  assert.equal(await evaluate('history.state.d'), 1);
   await reload();
   assert.deepEqual(await evaluate('[history.state, S.tab, S.sub, topScreen()]'), [{ nv: 1, tab: 'shop', L: [], d: 0 }, 'shop', null, null], 'reload starts on Home');
   await sweep('after reload: product page', () => tap('button.pimg[data-kind="paneer"]'));
-  await tabTo('account');
-  await sweep('after reload: Wallet > See all', async () => { await tap('[data-s="wallet"]'); await tap('[data-s="wallet-history"]'); await until('S.sub==="wallet-history"'); }, 2);
+  await tabTo('wallet'); await until('S.tab==="wallet" && !!S.wallet && !S.wallet.loading && !!' + q('#wallet-add'));
+  await sweep('after reload: Wallet > See all', async () => { await tap('[data-s="wallet-history"]'); await until('S.sub==="wallet-history"'); }, 1);
   await tabTo('shop'); await tap('button.pimg[data-kind="ghee"]'); await until('S.prodInfo==="ghee"');
   await reload();
   assert.deepEqual(await evaluate('[history.state.d, S.prodInfo]'), [0, null], 'reload on a product page starts on Home');
@@ -287,12 +290,12 @@ try {
   // later Account > Wallet > Add money: Done must close only the payment sheet and stay on the Wallet page.
   await tap('.dnotice [data-a="walletTopup"]'); await until('!!S.wallet?.topup && !S.wallet.loading');
   await pressBack('4. leave Add money without paying'); assert.equal(await evaluate('S.wallet'), null, 'nothing of that top-up is kept');
-  await tabTo('account'); await tap('[data-s="wallet"]'); await until('!!' + q('#wallet-add') + ' && !S.wallet.loading');
+  await tabTo('wallet'); await until('S.tab==="wallet" && !!S.wallet && !S.wallet.loading && !!' + q('#wallet-add'));
   await tap('#wallet-add'); await tap('[data-a="walletContinue"]'); await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
   await tap('[data-result="Success"]'); await until('S.wallet.flow?.stage==="succeeded" && !S.wallet.flow.busy');
   await tap('dialog [data-a="walletClose"]'); await until('!S.wallet.flow && !NAV.busy');
-  assert.equal(await evaluate('[S.tab, S.sub, history.state.d].join()'), 'account,wallet,1', 'Done on the Wallet page closes only the sheet');
-  await pressBack('4. back from wallet'); await tabTo('deliveries');
+  assert.equal(await evaluate('[S.tab, S.sub, history.state.d].join()'), 'wallet,,0', 'Done on the Wallet tab closes only the sheet');
+  await tabTo('deliveries');
   console.log('4. Notice top-up left unpaid; a later Wallet page top-up: Done stays on the Wallet page');
 
   // 3, continued: a short delivery already being prepared stays pay on delivery, and nothing offers Add money for it
@@ -331,6 +334,19 @@ try {
   assert.ok(!laterRows.includes(await DSx(week2)), 'not listed again under Later weekly dates: ' + laterRows);
   assert.equal(await evaluate(`[...document.querySelectorAll('[data-a="skip"]')].filter(b=>b.dataset.d===${JSON.stringify(week2)}).length`), 1, 'one Skip for that date on the page');
   await shot('10-one-card-per-date', `.next-card[data-date="${week2}"]`);
+  // (review) skipped on that date: the weekly part stays in the card, struck through, with Undo; also in Upcoming weekly dates
+  await tap(`.next-card[data-date="${week2}"] [data-a="skip"]`);
+  await until(`!!${q(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-u="1"]`)}`);
+  assert.match(await text(`.next-card[data-date="${week2}"] [data-part="weekly-off"]`), /^Every week 1 × Fresh Paneer 200 g Skipped Undo$/);
+  assert.ok((await evaluate(`[...document.querySelectorAll('.plan-card .cal .line b')].map(b=>b.textContent)`)).includes(await DSx(week2)), 'listed in Upcoming weekly dates too');
+  await shot('10b-skipped-week-in-order-card', `.next-card[data-date="${week2}"]`);
+  await tap(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-u="1"]`);
+  await until(`!${q(`.next-card[data-date="${week2}"] [data-part="weekly-off"]`)} && !!${q(`.next-card[data-date="${week2}"] [data-part="weekly"] [data-a="skip"]`)}`);
+  // paused over that date: the card shows Paused with Resume
+  await tap('.plan-card [data-a="manage"]'); await tap('dialog.manage [data-a="managebreak"]'); await tap('dialog.manage [data-w="d2"]');
+  await until(`S.subs[0]?.paused===true && !S.manage && !NAV.busy && !!${q(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-a="resume"]`)}`); await settle();
+  assert.match(await text(`.next-card[data-date="${week2}"] [data-part="weekly-off"]`), /Paused Resume$/);
+  await tap(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-a="resume"]`); await until('S.subs[0]?.paused===false');
   console.log('10. One card for', week2, 'and not repeated under Later:', laterRows.join(', '));
 
   // 5. A stopped weekday now moves the plan (business decision, December 2026): see qa/check-delivery-day-requests.mjs.
@@ -339,8 +355,38 @@ try {
   // Signed out: the sign-in screen is a screen like any other.
   await evaluate('logout()'); await until('!S.me && !NAV.busy && S.tab==="shop"');
   await sweep('signed out: Deliveries asks to sign in', () => tap('nav.bottom-nav [data-t="deliveries"]'));
-  await sweep('signed out: sign in from checkout', async () => { await cartOf({ 1: 1 }); await openCheckout(); await tap('.ctabar .btn'); await until('S.loginOpen'); }, 2, ['[data-a="browse"]']);
+  await sweep('signed out: sign in from checkout', async () => { await cartOf({ 1: 1 }); await openCheckout(); await tap('.ctabar .btn'); await until('S.loginOpen'); }, 2);
   console.log('Signed out: sign-in and checkout close with Back');
+
+  // Signed out with an apartment chosen on Home: checkout shows its real delivery dates and cutoffs
+  await evaluate('localStorage.nv_comm="1"; loadGuestSlots().then(render)'); await until('Array.isArray(S.guestSlots) && S.guestSlots.length>0'); await settle();
+  await cartOf({ 1: 2, 3: 1 }); await openCheckout();
+  const gname = await evaluate('cleanName(community(1).name)');
+  const days = await evaluate(`[...document.querySelectorAll('.gdays li')].map(l=>l.textContent)`);
+  assert.deepEqual(days, await evaluate(`S.guestSlots.map(s=>D(s.date)+' · order by '+T(s.cutoff))`));
+  assert.ok(days.length > 0);
+  assert.match(await text(), new RegExp('Delivery days for ' + gname));
+  assert.doesNotMatch(await text(), /Sign in to see the delivery days/);
+  assert.equal(await text('.ctabar .btn'), 'Sign in to place order', 'placing the order still needs sign-in');
+  await shot('11-guest-checkout-delivery-days', '.gdays');
+  // sign-in from checkout: Back to shop (cart kept), or order on WhatsApp with the cart
+  await tap('.ctabar .btn'); await until('S.loginOpen'); await settle();
+  assert.equal(await text('[data-a="browse"]'), 'Back to shop. Your cart is saved.');
+  assert.doesNotMatch(await text(), /Continue browsing without signing in/);
+  const wa = new URL(await evaluate(`[...document.querySelectorAll('.login a')].find(a=>a.textContent==='Order on WhatsApp instead')?.href || ''`));
+  assert.equal(wa.origin + wa.pathname, 'https://wa.me/916385911104');
+  assert.equal(wa.searchParams.get('text'), `Hi, I'd like to order:\n2 × Fresh Paneer 200 g\n1 × Ghee 250 ml\nApartment: ${gname}`);
+  await shot('12-sign-in-from-checkout', '.login');
+  await tap('[data-a="browse"]');
+  await until('!S.loginOpen && !topScreen() && S.tab==="shop" && !NAV.busy'); await settle();
+  assert.deepEqual(await evaluate('S.cart'), { 1: 2, 3: 1 }, 'the cart is kept');
+  assert.deepEqual(await evaluate('history.state'), { nv: 1, tab: 'shop', L: [], d: 0 }, 'back on Home');
+  // sign-in from anywhere else keeps "Continue browsing without signing in"
+  await tap('nav.bottom-nav [data-t="deliveries"]'); await until('S.loginOpen'); await settle();
+  assert.equal(await text('[data-a="browse"]'), 'Continue browsing without signing in');
+  assert.doesNotMatch(await text(), /Order on WhatsApp instead/);
+  await tap('[data-a="browse"]'); await until('!S.loginOpen && !NAV.busy');
+  console.log('Signed out: checkout shows the apartment\'s delivery days; sign-in from checkout offers Back to shop and WhatsApp');
 
   assert.deepEqual(errors, []);
   console.log('PASS nav and review fixes (' + presses + ' Back presses)');
