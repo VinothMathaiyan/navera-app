@@ -2,7 +2,8 @@
 // With NAVERA_CONFIG.DATA_SOURCE = 'supabase', index.html's api(path, method, body) sends each request here instead of to
 // /api, and gets back the same shapes server.js returns, so the screens are the same whichever source is on.
 // Round A: sign in, profile, catalog and delivery dates, one-time orders (place, list, cancel).
-// Wallet, weekly plans and day requests are rounds B and C: their requests answer "Coming soon".
+// Round B: the wallet (balance, transactions, Add money with test payments, paying orders from the wallet).
+// Weekly plans and day requests are round C: their requests answer "Coming soon".
 (() => {
   const cfg = window.NAVERA_CONFIG || {};
   if (cfg.DATA_SOURCE !== 'supabase') return;
@@ -121,8 +122,7 @@
     if (r.error) raise(r.error, r.status);
     return r.data;
   }
-  const meOut = c => ({ id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '', ref_code: c.referral_code || '',
-    balance: null, reserved: 0, available: 0, is_low: false, // the wallet is round B
+  const meOut = (c, w) => ({ ...funds(w), id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '', ref_code: c.referral_code || '',
     email: c.email || '', gender: '', dob: c.date_of_birth || '', family: c.family_size || 1,
     notif: { sub_reminders: c.notify_plan_reminders !== false, offers: c.notify_offers !== false } });
   async function saveProfile(b) {
@@ -134,8 +134,9 @@
       p_email: pick(b.email, c.email) || null, p_date_of_birth: pick(b.dob, c.date_of_birth) || null, p_family_size: pick(b.family, c.family_size),
       p_notify_plan_reminders: pick(b.sub_reminders, c.notify_plan_reminders), p_notify_offers: pick(b.offers, c.notify_offers),
     });
-    return meOut(await customer());
+    return me();
   }
+  const me = async () => { const c = await customer(); return meOut(c, await walletRaw()); };
 
   // ---- orders: Row Level Security returns only the signed-in customer's own rows ----
   // Tracker: Confirmed (created_at) > Milk sourced (sourced_at) > Freshly prepared and packed (prepared_at, or status preparing)
@@ -163,16 +164,60 @@
     });
   }
   async function placeOrder(b) {
-    if (b.pay !== 'cod') fail('Only pay on delivery is available for now.');
+    if (b.pay !== 'cod' && b.pay !== 'wallet') fail('Please choose pay on delivery or wallet.');
     const items = (b.items || []).map(i => ({ product_id: uuid(i.variant_id), quantity: Number(i.qty) }));
     if (items.some(i => !i.product_id)) fail('That pack is not available.');
     // p_client_ref: one per checkout attempt, sent again on a retry, so a retry never makes a second order
-    const r = await rpc('app_place_order', { p_items: items, p_delivery_date: b.date, p_payment_choice: 'cod', p_client_ref: b.client_ref, p_address_note: b.address_note || null });
+    const r = await rpc('app_place_order', { p_items: items, p_delivery_date: b.date, p_payment_choice: b.pay, p_client_ref: b.client_ref, p_address_note: b.address_note || null });
     return { id: num(r.order_id), total: Number(r.total), ref: r.reference };
   }
   async function cancelOrder(id) {
     const o = uuid(id) || fail('Order not found.', 404);
     return rpc('app_cancel_order', { p_order_id: o });
+  }
+
+  // ---- wallet: the database keeps the money; the app only reads it and starts test payments ----
+  // One app_wallet call answers the balance and the transactions; the two requests a wallet page makes together share it.
+  let walletCall = null;
+  function walletRaw() {
+    walletCall ||= rpc('app_wallet').finally(() => setTimeout(() => { walletCall = null; }, 0));
+    return walletCall;
+  }
+  const funds = w => {
+    const balance = Number(w.balance), reserved = Number(w.reserved);
+    return { balance, reserved, available: Number(w.available), is_low: !!w.is_low };
+  };
+  async function walletSummary() {
+    const [w] = await Promise.all([walletRaw(), cat ? null : catalog()]);
+    const c = cat.wallet || {};
+    return { ...funds(w), test_mode: !!c.test_mode, settings: { enabled: c.enabled !== false, min: Number(c.min), max: Number(c.max),
+      threshold: Number(c.low_balance), recommended: Number(c.recommended), presets: (c.presets || []).map(Number) } };
+  }
+  // A top-up the customer left before choosing a result is still waiting for payment: it shows as Pending.
+  const topupStatus = st => st === 'created' ? 'pending' : st;
+  const title = r => ({ topup: 'Added to wallet', order_debit: 'Order ' + (r.order || ''), refund: 'Refund for ' + (r.order || 'your order'),
+    referral: 'Referral reward', welcome: 'Welcome credit', adjustment: 'Adjustment' })[r.type] || 'Wallet';
+  async function walletHistory(q) {
+    const w = await walletRaw(), recent = q.get('view') === 'recent', limit = Math.min(50, Math.max(1, Number(q.get('limit')) || 5));
+    const ledger = (w.recent || []).map(r => ({ amount: Number(r.amount), created_at: Date.parse(r.at), status: r.type === 'topup' ? 'succeeded' : undefined,
+      title: title(r), ...(r.type === 'adjustment' && String(r.note || '').trim() ? { note: r.note } : {}) }));
+    const attempts = (w.attempts || []).map(t => ({ amount: Number(t.amount), created_at: Date.parse(t.at), status: topupStatus(t.status), topup_id: num(t.id), title: 'Added to wallet' }))
+      .filter(t => recent ? t.status === 'pending' : true);
+    const all = [...ledger, ...attempts].sort((a, b) => b.created_at - a.created_at);
+    const from = Number(q.get('before')) || 0, entries = all.slice(from, from + limit);
+    return { entries, has_transactions: all.length > 0 || (w.attempts || []).length > 0, next: from + limit < all.length ? String(from + limit) : null };
+  }
+  async function topupStart(b) {
+    if (!cat) await catalog();
+    const r = await rpc('app_topup_start', { p_amount: Number(b.amount), p_idempotency_key: b.idempotency_key });
+    // the same key sent again (a double tap, a retry) answers with the attempt it already made
+    return { id: num(r.topup_id), amount: Number(r.amount), status: topupStatus(r.status), provider: r.provider || (cat.wallet?.test_mode ? 'test' : 'razorpay') };
+  }
+  async function topupResult(id, b) {
+    const t = uuid(id) || fail('Payment not found.', 404);
+    const result = { Success: 'succeeded', Pending: 'pending', Failed: 'failed' }[b.outcome] || fail('Unknown result.');
+    const r = await rpc('app_topup_test_result', { p_topup_id: t, p_result: result });
+    return { id: Number(id), amount: Number(r.amount), status: r.status, provider: 'test' };
   }
 
   // ---- the same routes as server.js ----
@@ -185,14 +230,18 @@
     if (is('GET', '/trust')) return trust();
     if (is('POST', '/otp')) return otp(b);
     if (is('POST', '/login')) return login(b);
-    if (is('GET', '/me')) return meOut(await customer());
+    if (is('GET', '/me')) return me();
     if (is('PUT', '/me')) return saveProfile(b);
     if (is('PUT', '/me/notifications')) return saveProfile({ sub_reminders: b.sub_reminders, offers: b.offers });
     if (is('GET', '/orders')) return orders();
     if (is('POST', '/orders')) return placeOrder(b);
     if (method === 'POST' && (m = /^\/orders\/(\d+)\/cancel$/.exec(p))) return cancelOrder(m[1]);
-    if (is('GET', '/subs')) return []; // weekly plans: round B
-    return fail(COMING_SOON, 501); // wallet, weekly plans, day requests, reviews, referrals: rounds B and C
+    if (is('GET', '/wallet/summary')) return walletSummary();
+    if (is('GET', '/wallet/history')) return walletHistory(q);
+    if (is('POST', '/wallet/topups')) return topupStart(b);
+    if (method === 'POST' && (m = /^\/wallet\/topups\/(\d+)\/test-confirm$/.exec(p))) return topupResult(m[1], b);
+    if (is('GET', '/subs')) return []; // weekly plans: round C
+    return fail(COMING_SOON, 501); // weekly plans, day requests, reviews, referrals: round C
   }
   window.NaveraData = { source: 'supabase', api, hasSession, signOut };
 })();
