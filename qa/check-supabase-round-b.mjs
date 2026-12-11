@@ -1,6 +1,6 @@
 // Supabase round B in the browser, at 360 px, against the Supabase DEV project (navera-dev): the wallet. Run with Node 22.13+
 // and desktop Chrome: node qa/check-supabase-round-b.mjs. Needs internet. CHROME_PATH can override the executable.
-// The app is served by server.js as usual; public/config.js is answered with DATA_SOURCE 'supabase' for this run only.
+// The app is served by server.js with DATA_SOURCE=supabase, so it runs in Supabase mode whatever public/config.js says.
 // Test number 9000000002, code 123456. Money is added only by the database (test payments): each run adds Rs 500 + the
 // inline top-up to this customer's DEV wallet, and leaves a failed top-up or two. Its orders are cancelled.
 // On a wallet that starts at Rs 0 (the first run), the Rs 165 wallet order shows Rs 165 held and Rs 335 available;
@@ -15,18 +15,16 @@ import { fileURLToPath } from 'node:url';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-supa-'));
 const out = fileURLToPath(new URL('./supabase-round-b/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'local.db'), NODE_ENV: 'test', ADMIN_KEY: 'local-browser-fixture', MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
+Object.assign(process.env, { DB: path.join(work, 'local.db'), NODE_ENV: 'test', DATA_SOURCE: 'supabase', ADMIN_KEY: 'local-browser-fixture', MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });
 const origin = 'http://127.0.0.1:' + server.address().port;
 const SUPA_HOST = 'https://rnwsmaktsklyyceyjtga.supabase.co';
 const config = fs.readFileSync(fileURLToPath(new URL('../public/config.js', import.meta.url)), 'utf8');
-assert.match(config, /DATA_SOURCE: 'local'/, 'the shipped default is local');
 assert.ok(config.includes(SUPA_HOST), 'config points at the DEV project');
 assert.match(config, /SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_[A-Za-z0-9_-]+'/, 'only the publishable key');
 for (const f of fs.readdirSync(fileURLToPath(new URL('../public/', import.meta.url)), { recursive: true }).filter(f => /\.(js|html|json)$/.test(f) && !/^vendor[\\/]/.test(f))) // no secret key in our own files (vendor/ is the supabase-js library)
   assert.ok(!/sb_secret_|eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJ[^"']*service_role/.test(fs.readFileSync(fileURLToPath(new URL('../public/' + f.replaceAll('\\', '/'), import.meta.url)), 'utf8')), 'secret key in public/' + f);
-const supaConfig = config.replace("DATA_SOURCE: 'local'", "DATA_SOURCE: 'supabase'");
 
 const profile = path.join(work, 'profile');
 const chrome = spawn(process.env.CHROME_PATH || path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
@@ -61,9 +59,7 @@ try {
           const w = walletFake(JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString() : body));
           cdp('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: m.params.responseHeaders, body: Buffer.from(JSON.stringify(w)).toString('base64') });
         });
-      } else if (r.url.includes('/config.js')) // config.js for this run: Supabase mode
-        cdp('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(supaConfig).toString('base64') });
-      else if (r.method === 'POST' && linkPlan.length) { // app_link_account answered by this script (the test numbers already have accounts)
+      } else if (r.method === 'POST' && linkPlan.length) { // app_link_account answered by this script (the test numbers already have accounts)
         linkBodies.push(JSON.parse(r.postData || '{}'));
         const [code, body] = linkPlan.shift();
         cdp('Fetch.fulfillRequest', { requestId, responseCode: code, body: Buffer.from(JSON.stringify(body)).toString('base64'),
@@ -115,7 +111,7 @@ try {
   const tabTo = async t => { await tap(`nav.bottom-nav [data-t="${t}"]`); await until(`S.tab==="${t}" && !topScreen() && !NAV.busy`); await settle(); };
 
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Log.enable');
-  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/config.js*' }, { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' },
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' },
     { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_wallet', requestStage: 'Response' }] });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
   await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('.pcard'));

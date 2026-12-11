@@ -1,6 +1,6 @@
 // Supabase round C in the browser, at 360 px, against the Supabase DEV project (navera-dev): the weekly plan, the
 // Deliveries tab, day requests and ratings. Run with Node 22.13+ and desktop Chrome: node qa/check-supabase-round-c.mjs.
-// Needs internet. CHROME_PATH can override the executable. public/config.js is answered with DATA_SOURCE 'supabase'.
+// Needs internet. CHROME_PATH can override the executable. server.js runs with DATA_SOURCE=supabase for this check.
 // Test number 9000000001, code 123456: start a plan (2 x 200 g, Saturday, pay on delivery), skip and undo a date, pause
 // 2 deliveries, resume, switch payment to the wallet with the inline Add money, add ghee to the next delivery, send a day
 // request, cancel the plan. Each run adds test money to the wallet (one delivery) and one day request, and leaves the
@@ -17,18 +17,16 @@ import { fileURLToPath } from 'node:url';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-supa-'));
 const out = fileURLToPath(new URL('./supabase-round-c/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'local.db'), NODE_ENV: 'test', ADMIN_KEY: 'local-browser-fixture', MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
+Object.assign(process.env, { DB: path.join(work, 'local.db'), NODE_ENV: 'test', DATA_SOURCE: 'supabase', ADMIN_KEY: 'local-browser-fixture', MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });
 const origin = 'http://127.0.0.1:' + server.address().port;
 const SUPA_HOST = 'https://rnwsmaktsklyyceyjtga.supabase.co';
 const config = fs.readFileSync(fileURLToPath(new URL('../public/config.js', import.meta.url)), 'utf8');
-assert.match(config, /DATA_SOURCE: 'local'/, 'the shipped default is local');
 assert.ok(config.includes(SUPA_HOST), 'config points at the DEV project');
 assert.match(config, /SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_[A-Za-z0-9_-]+'/, 'only the publishable key');
 for (const f of fs.readdirSync(fileURLToPath(new URL('../public/', import.meta.url)), { recursive: true }).filter(f => /\.(js|html|json)$/.test(f) && !/^vendor[\\/]/.test(f))) // no secret key in our own files (vendor/ is the supabase-js library)
   assert.ok(!/sb_secret_|eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJ[^"']*service_role/.test(fs.readFileSync(fileURLToPath(new URL('../public/' + f.replaceAll('\\', '/'), import.meta.url)), 'utf8')), 'secret key in public/' + f);
-const supaConfig = config.replace("DATA_SOURCE: 'local'", "DATA_SOURCE: 'supabase'");
 
 const profile = path.join(work, 'profile');
 const chrome = spawn(process.env.CHROME_PATH || path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
@@ -63,9 +61,7 @@ try {
           const p = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString() : body);
           cdp('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: m.params.responseHeaders, body: Buffer.from(JSON.stringify(p && planFake(p))).toString('base64') });
         });
-      } else if (r.url.includes('/config.js')) // config.js for this run: Supabase mode
-        cdp('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(supaConfig).toString('base64') });
-      else if (r.method === 'POST' && linkPlan.length) { // app_link_account answered by this script (the test numbers already have accounts)
+      } else if (r.method === 'POST' && linkPlan.length) { // app_link_account answered by this script (the test numbers already have accounts)
         linkBodies.push(JSON.parse(r.postData || '{}'));
         const [code, body] = linkPlan.shift();
         cdp('Fetch.fulfillRequest', { requestId, responseCode: code, body: Buffer.from(JSON.stringify(body)).toString('base64'),
@@ -117,7 +113,7 @@ try {
   const tabTo = async t => { await tap(`nav.bottom-nav [data-t="${t}"]`); await until(`S.tab==="${t}" && !topScreen() && !NAV.busy`); await settle(); };
 
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Log.enable');
-  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/config.js*' }, { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' },
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' },
     { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_plan', requestStage: 'Response' }] });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
   await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('.pcard'));

@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-dayreq-'));
 const out = fileURLToPath(new URL('./delivery-day-requests/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'dayreq.db'), NODE_ENV: 'test', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
+Object.assign(process.env, { DB: path.join(work, 'dayreq.db'), NODE_ENV: 'test', DATA_SOURCE: 'local', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
   MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start, clock } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });

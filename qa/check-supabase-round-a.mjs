@@ -1,6 +1,6 @@
 // Supabase round A in the browser, at 360 px, against the Supabase DEV project (navera-dev). Run with Node 22.13+ and desktop
 // Chrome: node qa/check-supabase-round-a.mjs. Needs internet. CHROME_PATH can override the executable.
-// The app is served by server.js as usual; public/config.js is answered with DATA_SOURCE 'supabase' for this run only.
+// The app is served by server.js with DATA_SOURCE=supabase, so it runs in Supabase mode whatever public/config.js says.
 // Test numbers set up in Supabase (no SMS is sent): 9000000001 and 9000000002, code 123456.
 // 9000000001: sign in (new-customer form the first time), place a one-time order, see it with the tracker, cancel it, sign out.
 // 9000000002: must not see or cancel 9000000001's order. Orders made here stay in DEV, cancelled.
@@ -14,18 +14,16 @@ import { fileURLToPath } from 'node:url';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-supa-'));
 const out = fileURLToPath(new URL('./supabase-round-a/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'local.db'), NODE_ENV: 'test', ADMIN_KEY: 'local-browser-fixture', MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
+Object.assign(process.env, { DB: path.join(work, 'local.db'), NODE_ENV: 'test', DATA_SOURCE: 'supabase', ADMIN_KEY: 'local-browser-fixture', MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });
 const origin = 'http://127.0.0.1:' + server.address().port;
 const SUPA_HOST = 'https://rnwsmaktsklyyceyjtga.supabase.co';
 const config = fs.readFileSync(fileURLToPath(new URL('../public/config.js', import.meta.url)), 'utf8');
-assert.match(config, /DATA_SOURCE: 'local'/, 'the shipped default is local');
 assert.ok(config.includes(SUPA_HOST), 'config points at the DEV project');
 assert.match(config, /SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_[A-Za-z0-9_-]+'/, 'only the publishable key');
 for (const f of fs.readdirSync(fileURLToPath(new URL('../public/', import.meta.url)), { recursive: true }).filter(f => /\.(js|html|json)$/.test(f) && !/^vendor[\\/]/.test(f))) // no secret key in our own files (vendor/ is the supabase-js library)
   assert.ok(!/sb_secret_|eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJ[^"']*service_role/.test(fs.readFileSync(fileURLToPath(new URL('../public/' + f.replaceAll('\\', '/'), import.meta.url)), 'utf8')), 'secret key in public/' + f);
-const supaConfig = config.replace("DATA_SOURCE: 'local'", "DATA_SOURCE: 'supabase'");
 
 const profile = path.join(work, 'profile');
 const chrome = spawn(process.env.CHROME_PATH || path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
@@ -53,9 +51,7 @@ try {
     if (m.id) { const [ok, no] = calls.get(m.id); calls.delete(m.id); m.error ? no(Error(m.error.message)) : ok(m.result); }
     else if (m.method === 'Fetch.requestPaused') {
       const r = m.params.request, requestId = m.params.requestId;
-      if (r.url.includes('/config.js')) // config.js for this run: Supabase mode
-        cdp('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(supaConfig).toString('base64') });
-      else if (r.method === 'POST' && linkPlan.length) { // app_link_account answered by this script (the test numbers already have accounts)
+      if (r.method === 'POST' && linkPlan.length) { // app_link_account answered by this script (the test numbers already have accounts)
         linkBodies.push(JSON.parse(r.postData || '{}'));
         const [code, body] = linkPlan.shift();
         cdp('Fetch.fulfillRequest', { requestId, responseCode: code, body: Buffer.from(JSON.stringify(body)).toString('base64'),
@@ -107,7 +103,7 @@ try {
   const tabTo = async t => { await tap(`nav.bottom-nav [data-t="${t}"]`); await until(`S.tab==="${t}" && !topScreen() && !NAV.busy`); await settle(); };
 
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Log.enable');
-  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/config.js*' }, { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' }] });
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' }] });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
   await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('.pcard'));
   await evaluate('document.fonts.ready.then(()=>1)'); await sleep(300);
@@ -278,9 +274,15 @@ try {
   const placed = [];
   try {
     const one = () => evaluate(`api('/orders','POST',{date:${JSON.stringify(firstDate)},items:[{variant_id:${paneer},qty:1}],pay:'cod',client_ref:crypto.randomUUID()}).then(r=>r.id,e=>'ERR '+e.message)`);
-    // orders this customer already has from the last 24 hours (not cancelled, not weekly) count too, delivered ones included
-    const already = await evaluate('refresh().then(()=>S.orders.filter(o=>o.status!=="cancelled" && !o.sub_id && o.created_at>=Date.now()-864e5).length)');
-    for (let i = already; i < 5; i++) { const r = await one(); if (typeof r === 'number') placed.push(r); else assert.fail('order ' + (i + 1) + ': ' + r); }
+    // orders this customer already made in the last 24 hours count too (some may be past the app's 30-order list), so
+    // orders are placed until the database refuses one: at most 5 can go through, and the refusal is in its words
+    for (let i = 0; ; i++) {
+      const r = await one();
+      if (typeof r === 'number') { placed.push(r); assert.ok(placed.length <= 5, 'no more than 5 orders a day'); continue; }
+      assert.equal(r, 'ERR You have placed a few orders today. Please WhatsApp us and we will sort the rest out with you.');
+      break;
+    }
+    assert.ok(placed.length >= 1, 'this run could place at least one order before the limit');
     await evaluate('S.cart={' + paneer + ':1};saveCart();refresh().then(render)'); await settle();
     // (review 4) checkout starts on Pay on delivery, even when the last order was paid from the wallet
     await evaluate(`S.orders.push({id:999999,pay_method:'wallet',sub_id:null,status:'cancelled',date:'2026-01-01',total:0,detail:[],lines:[],created_at:Date.now()});S.co.pay='wallet';S.co.picked=false`);
@@ -294,7 +296,7 @@ try {
     await sleep(150); fs.writeFileSync(path.join(out, 'c2-10b-daily-limit.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64')); console.log('Captured c2-10b-daily-limit');
     await api_cancel(placed.pop()); // one cancelled: a new one is allowed again
     const sixth = await one(); assert.equal(typeof sixth, 'number', 'after a cancel: ' + sixth); placed.push(sixth);
-    console.log('Daily limit: 5 orders, the 6th refused with the database message; a cancelled one frees a place');
+    console.log('Daily limit: refused once 5 orders are made in 24 hours, in the database\'s words; a cancelled one frees a place');
   } finally { for (const id of placed) await api_cancel(id).catch(() => {}); }
   await evaluate('S.cart={};saveCart();nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy');
   await evaluate('refresh().then(render)'); await settle();

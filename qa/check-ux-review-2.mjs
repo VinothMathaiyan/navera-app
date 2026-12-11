@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-ux2-'));
 const out = fileURLToPath(new URL('./ux-review-2/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'ux2.db'), NODE_ENV: 'test', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
+Object.assign(process.env, { DB: path.join(work, 'ux2.db'), NODE_ENV: 'test', DATA_SOURCE: 'local', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
   MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });

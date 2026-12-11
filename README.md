@@ -89,9 +89,13 @@ Account tab > **Edit profile**, **Help & support**, **Refer & Earn**, plus a gre
 - The contact number lives in one place: `WA_NUM` / `WA_SHOW` at the top of the script in `public/index.html`.
 
 ## Data source: local server or Supabase (rounds A, B and C)
-One setting in `public/config.js`: `DATA_SOURCE: 'local'` (default) or `'supabase'`.
-- **local**: the app uses `/api` on `server.js` with SQLite, exactly as before.
-- **supabase**: the app talks to the Supabase **DEV** project (`navera-dev`, `rnwsmaktsklyyceyjtga`) directly, using the publishable key in `config.js`. Never put a service_role key or any other secret in the app or the repo.
+**The default is Supabase (DEV):** `public/config.js` has `DATA_SOURCE: 'supabase'`, so the app talks to the Supabase **DEV** project (`navera-dev`, `rnwsmaktsklyyceyjtga`) directly, using the publishable key in `config.js`. Never put a service_role key or any other secret in the app or the repo.
+
+**To run in local mode** (the app uses `/api` on `server.js` with SQLite, exactly as before), without editing `config.js`:
+- add `DATA_SOURCE=local` to `.env` and run `npm start`, or
+- start it once with the setting: `DATA_SOURCE=local npm start` (Windows PowerShell: `$env:DATA_SOURCE='local'; npm start`).
+
+`server.js` then answers `/config.js` with `DATA_SOURCE: 'local'`; the file itself is not changed. `DATA_SOURCE=supabase` does the same the other way. Without the setting, `config.js` is served as saved. The start-up line says which source is on: `Data source: Supabase DEV (public/config.js)` or `Data source: local (this server and SQLite) (DATA_SOURCE setting)`. To change the default itself, edit `DATA_SOURCE` in `config.js`.
 
 All Supabase calls are in `public/data-supabase.js`. It answers the same requests as `/api` with the same shapes, so the screens do not change.
 - **Library:** `@supabase/supabase-js` **2.120.0**, browser build saved at `public/vendor/supabase-js-2.120.0.js` (MIT licence next to it). There is no CDN at runtime, so the Android app works offline-first. To update it, replace the file and the `<script>` tag in `index.html`, and change the version here.
@@ -103,7 +107,7 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
   - `node qa/check-supabase-round-a.mjs`: sign-in, profile, one-time orders. Screenshots in `qa/supabase-round-a/`. The orders it makes stay in DEV, cancelled.
   - `node qa/check-supabase-round-c.mjs`: the weekly plan, day requests and ratings, with 9000000001. Screenshots in `qa/supabase-round-c/`. Each run adds one delivery's test money to that wallet the first time and a day request (the database takes 5 a day; after that the check expects its message); the plan and the ghee orders end cancelled. The plan-moved notice and "Being prepared" are shown from a changed `app_plan` answer, since no apartment in DEV stops a weekday; Change day from the notice is real.
   - `node qa/check-supabase-round-b.mjs`: the wallet, with 9000000002. Screenshots in `qa/supabase-round-b/`. Each run adds test money to that customer's DEV wallet (Rs 500 and the inline top-up) and leaves failed top-ups; its wallet order is cancelled. The first run on an empty wallet checks Rs 165 held and Rs 335 available exactly; later runs check the same amounts relative to the starting balance.
-- Both checks need `DATA_SOURCE: 'local'` saved in `config.js`: they switch the app to Supabase for their own run.
+- Every check in `qa/` chooses its own mode and never changes `config.js`: it starts `server.js` with `DATA_SOURCE=local` (all the other checks) or `DATA_SOURCE=supabase` (the three Supabase checks), so they pass whatever `config.js` says.
 
 ## Switching on the real services
 Copy `.env.example` to `.env` and fill in only what you have. The start-up line tells you what is live:
