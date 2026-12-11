@@ -722,8 +722,8 @@ const cartTotal = () => cartItems().reduce((s, i) => s + variant(i.variant_id).p
 const isGheeV = id => variant(id)?.kind === 'ghee';
 function cartSplit() {
   const items = cartItems(), weekly = items.filter(i => !isGheeV(i.variant_id)), once = items.filter(i => isGheeV(i.variant_id));
-  const sum = list => list.reduce((s, i) => s + variant(i.variant_id).price * i.qty, 0);
-  return { weekly, once, weeklyTotal: sum(weekly), onceTotal: sum(once) };
+  const sum = (list, k = 'price') => list.reduce((s, i) => { const v = variant(i.variant_id); return s + (v[k] ?? v.price) * i.qty; }, 0);
+  return { weekly, once, weeklyTotal: sum(weekly), weeklyPrice: sum(weekly, 'weekly_price'), onceTotal: sum(once) };
 }
 const cartCount = () => cartItems().reduce((s, i) => s + i.qty, 0);
 const commName = () => (S.cat.communities.find(c => c.id === ME().community_id)?.name || '').replace(/Villupuram/gi, 'Viluppuram');
@@ -817,7 +817,7 @@ function shopView() {
   // a customer with a plan sees it in the Delivery schedule; everyone else is offered one
   const sub = guest || !S.subs.length ? `<section class="card subpromo"><div class="pb rowcard">
       <div><b>${PLAN_NAME}</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause anytime.</div></div>
-      ${SUPA ? `<span class="badge o">${SOON}</span>` : '<button class="btn sm" data-a="startweekly">Start</button>'}</div></section>` : '';
+      <button class="btn sm" data-a="startweekly">Start</button></div></section>` : '';
   return loc + walletNotice() + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2 id="products" tabindex="-1">Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
     + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
 }
@@ -898,7 +898,8 @@ window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picke
 
 // one simple checkout page: items, delivery, payment and the price summary together
 // The weekly-plan price: the discount is rounded once on the whole total, exactly as the server's subDiscount does.
-const weeklyPayable = total => total - Math.round(total * (S.cat.sub_discount_pct || 0) / 100);
+// Supabase mode: each pack has its own weekly price, so the caller passes the weekly-price total as well.
+const weeklyPayable = (total, weekly) => SUPA && weekly != null ? weekly : total - Math.round(total * (S.cat.sub_discount_pct || 0) / 100);
 // Every week needs paneer in the cart; ghee alone is a one-time order.
 const weeklyOn = () => S.co.mode === 'repeat' && cartSplit().weekly.length > 0;
 // The customer's weekly plan, if they have one: a second "Every week" checkout adds to it. Its first delivery the items can join.
@@ -910,20 +911,20 @@ const planFrom = s => s?.next_open || null; // the server's own answer (it looks
 // also makes the plan's grown delivery count, so both must fit.
 function coWalletFits(available) {
   const plan = weeklyOn() ? myPlan() : null, split = cartSplit();
-  if (plan?.pay_method === 'wallet' && split.once.length) return available >= weeklyPayable(plan.full_price + split.weeklyTotal) + split.onceTotal;
+  if (plan?.pay_method === 'wallet' && split.once.length) return available >= weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice) + split.onceTotal;
   return available >= checkoutPayable();
 }
 function checkoutPayable() {
   if (!weeklyOn()) return cartTotal();
-  const { weeklyTotal, onceTotal } = cartSplit();
-  return myPlan() ? onceTotal : weeklyPayable(weeklyTotal) + onceTotal;
+  const { weeklyTotal, weeklyPrice, onceTotal } = cartSplit();
+  return myPlan() ? onceTotal : weeklyPayable(weeklyTotal, weeklyPrice) + onceTotal;
 }
 function checkoutPage() {
   const me = ME(), guest = !S.me, items = cartItems(), total = cartTotal(), co = S.co, available = me.available ?? 0, pct = S.cat.sub_discount_pct;
   const split = cartSplit(), canWeekly = split.weekly.length > 0, repeat = weeklyOn(), freqType = repeat ? '1' : 'once';
   const plan = repeat ? myPlan() : null, from = planFrom(plan), mixed = repeat && split.once.length > 0;
   const addTo = !repeat && !guest ? addToDay() : null;
-  const pay = checkoutPayable(), weeklyPay = weeklyPayable(split.weeklyTotal);
+  const pay = checkoutPayable(), weeklyPay = weeklyPayable(split.weeklyTotal, split.weeklyPrice);
   const slot = S.slots.find(s => s.date === co.date);
   const shortfall = Math.max(0, pay - available), noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
   if ((co.pay === 'wallet' && shortfall) || (SUPA && co.pay === 'upi')) co.pay = 'cod';
@@ -938,7 +939,7 @@ function checkoutPage() {
   const chips = list => `<div class="row">${list.map(s => `<button class="chip ${co.date === s.date ? 'on' : ''}" data-a="date" data-d="${s.date}">${D(s.date)}</button>`).join('') || '<span class="muted">No open days</span>'}</div>`;
   const weekday = plan ? new Date(plan.start_date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' }) : '';
   // a wallet plan that would grow past what the wallet covers for one delivery: add money or switch the plan first
-  const planNeed = plan?.pay_method === 'wallet' ? weeklyPayable(plan.full_price + split.weeklyTotal) + (mixed && co.pay === 'wallet' ? split.onceTotal : 0) : 0;
+  const planNeed = plan?.pay_method === 'wallet' ? weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice) + (mixed && co.pay === 'wallet' ? split.onceTotal : 0) : 0;
   const planShort = plan && planNeed > plan.per_delivery && available < planNeed ? planNeed - Math.max(0, available) : 0;
   let dateCard;
   // signed out with an apartment chosen on Home: its real delivery dates and cutoffs; placing the order still needs sign-in
@@ -954,20 +955,20 @@ function checkoutPage() {
   else if (addTo) dateCard = `<button type="button" class="radio ${co.date === addTo.date ? 'on' : ''}" data-a="date" data-d="${addTo.date}" aria-pressed="${co.date === addTo.date}"><span class="dot"></span><span>Add to your ${DS(addTo.date)} delivery<small>Comes together with what is already on the way.</small></span></button>
       <div class="sec">Or choose another day</div>${chips(S.slots.filter(s => s.date !== addTo.date))}`;
   else dateCard = chips(S.slots) + (repeat && mixed ? '<p class="muted" style="margin-top:8px">The ghee comes once, with this first delivery.</p>' : '');
-  if (!guest && !plan && me.community_id && !SUPA) dateCard += dayReqLink();
+  if (!guest && !plan && me.community_id) dateCard += dayReqLink();
   const cutoffNote = !guest && !plan && slot ? `<p class="muted" style="margin-top:8px">Order by ${T(slot.cutoff)}. Freshly prepared for your order.</p>` : '';
   let summary;
   if (!repeat) summary = `<div class="sumline"><span>Product total</span><span>${inr(total)}</span></div>
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
       <div class="sumline tot"><span>Total payable</span><span>${inr(pay)}</span></div>`;
   else if (plan) {
-    const now = plan.per_delivery, after = weeklyPayable(plan.full_price + split.weeklyTotal);
+    const now = plan.per_delivery, after = weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice);
     summary = `<div class="sumline"><span>Weekly plan, per delivery</span><span>${inr(now)} → ${inr(after)}</span></div>
       ${mixed ? `<div class="sumline"><span>This delivery only</span><span>${inr(split.onceTotal)}</span></div>` : ''}
       <div class="sumline tot"><span>${from ? `${DS(from)} delivery` : 'Next delivery'}</span><span>${inr(after + split.onceTotal)}</span></div>`;
   } else summary = `${mixed ? '<div class="sumk">Every week</div>' : ''}
       <div class="sumline"><span>Paneer</span><span>${inr(split.weeklyTotal)}</span></div>
-      ${split.weeklyTotal - weeklyPay ? `<div class="sumline" style="color:var(--nv-green-700)"><span>Weekly saving (${pct}%)</span><span>−${inr(split.weeklyTotal - weeklyPay)}</span></div>` : ''}
+      ${split.weeklyTotal - weeklyPay ? `<div class="sumline" style="color:var(--nv-green-700)"><span>Weekly saving${pct ? ` (${pct}%)` : ''}</span><span>−${inr(split.weeklyTotal - weeklyPay)}</span></div>` : ''}
       <div class="sumline"><span>Per weekly delivery</span><span>${inr(weeklyPay)}</span></div>
       ${mixed ? `<div class="sumk">This delivery only</div><div class="sumline"><span>Ghee</span><span>${inr(split.onceTotal)}</span></div>` : ''}
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
@@ -986,8 +987,8 @@ function checkoutPage() {
       <div class="citem-k">This delivery only: ${esc(names(split.once))}</div>${split.once.map(itemRow).join('')}` : items.map(itemRow).join('')}</div>
 
     <div class="ccard"><h3>How often?</h3>
-      <div class="seg" style="grid-template-columns:1fr 1fr">${[['once', 'Just once'], ['1', 'Every week']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" aria-pressed="${freqType === k}" ${k === '1' && (!canWeekly || SUPA) ? 'disabled' : ''} onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
-      <p class="muted" style="margin-top:8px">${SUPA ? `Weekly plans: ${SOON.toLowerCase()}.` : !canWeekly ? 'Ghee is ordered when you need it. Weekly plans are for paneer.'
+      <div class="seg" style="grid-template-columns:1fr 1fr">${[['once', 'Just once'], ['1', 'Every week']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" aria-pressed="${freqType === k}" ${k === '1' && !canWeekly ? 'disabled' : ''} onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
+      <p class="muted" style="margin-top:8px">${!canWeekly ? 'Ghee is ordered when you need it. Weekly plans are for paneer.'
         : plan?.day_closed ? 'Pick a new day for your weekly plan below, then these are added to it.'
         : plan ? `These are added to your weekly plan${from ? ` from ${DS(from)}` : ''}.`
         : repeat ? `${pct ? `You save ${pct}% on paneer every week. ` : ''}Skip, pause or cancel before the cutoff.${mixed ? ' Ghee is not weekly: it comes once.' : ''}`
@@ -1180,7 +1181,7 @@ function planTopup(forWhat, s, per, first = per) {
 }
 function checkoutTopup(short) {
   const split = cartSplit(), repeat = weeklyOn() && !myPlan();
-  if (repeat) return planTopup('coplan', null, weeklyPayable(split.weeklyTotal), checkoutPayable()); // a new weekly plan: same as a plan
+  if (repeat) return planTopup('coplan', null, weeklyPayable(split.weeklyTotal, split.weeklyPrice), checkoutPayable()); // a new weekly plan: same as a plan
   return { for: 'co', s: null, n: Math.ceil(short), chips: [['{n}', 500], ['{n}', 1000]] };
 }
 const openInlineTopup = t => { if (S.me) nav.open({ k: 'qtop', id: navId(), ...t }); };
@@ -1294,7 +1295,7 @@ function deliveriesView() {
   if (!days.length && !groups.length) return `<main class="dl-page"><h1>Deliveries</h1>${walletNotice()}
     <section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div><h2 style="font-size:18px">Nothing on the way yet</h2>
       <button class="btn" data-a="tab" data-t="shop">Order fresh paneer</button>
-      <p class="muted" style="margin-top:10px">${SUPA ? `Weekly plans: ${SOON.toLowerCase()}.` : `Or get it every week${pct ? ` and save ${pct}%` : ''}.`}</p></div></section>${pastLink}</main>`;
+      <p class="muted" style="margin-top:10px">Or get it every week${pct ? ` and save ${pct}%` : ''}.</p></div></section>${pastLink}</main>`;
   const others = days.slice(1).filter(d => d.orders.length);
   const closed = groups.filter(g => g[0].day_closed).map(g => `<section class="dnotice">${dayClosedBlock(g)}</section>`).join('')
     + groups.filter(g => !g[0].day_closed && g.some(s => s.moved_from != null)).map(movedNotice).join('');
@@ -1381,7 +1382,7 @@ function orderCard(o) {
     ${cancelInfo}
     ${past ? `<div class="row" style="margin-top:6px"><button class="btn ghost sm" data-a="invoice" data-o="${o.id}">Invoice</button></div>` : ''}
     ${delivered ? `<button class="btn full" style="margin-top:8px" data-a="reorder" data-o="${o.id}">Order again</button>
-    ${SUPA ? '' : `<div class="order-rate">${o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` :
+    ${`<div class="order-rate">${o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` :
       `<span>Rate</span><div class="rating-stars" role="group" aria-label="Rate order ${oNo(o)}">${stars.map(n => `<button data-a="rate" data-o="${o.id}" data-n="${n}" aria-label="Rate order ${oNo(o)} ${starName(n)}">${starIcon(19)}</button>`).join('')}</div>`}</div>`}` : ''}
   </div></section>`;
 }
@@ -1405,7 +1406,7 @@ function orderDetailSheet() {
     <div class="kv"><span>Payment</span><b>${payText(o)}</b></div></section>
     ${o.status === 'cancelled' ? '' : `<section class="ccard"><h3>Progress</h3>${steps.map((l, k) => `<div class="kv"><span class="progress-step"><span role="img" aria-label="${times[k] ? 'Complete' : 'Pending'}">${times[k] ? ICO.check(16) : '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor"/></svg>'}</span>${l}</span><span class="muted">${TS(times[k])}</span></div>`).join('')}</section>`}
     <div class="row pad">
-      ${o.status === 'delivered' ? `<button class="btn" data-a="reorder" data-o="${o.id}">Order again</button>${o.reviewed || SUPA ? '' : `<button class="btn ghost" data-a="rate" data-o="${o.id}">Rate</button>`}` : ''}
+      ${o.status === 'delivered' ? `<button class="btn" data-a="reorder" data-o="${o.id}">Order again</button>${o.reviewed ? '' : `<button class="btn ghost" data-a="rate" data-o="${o.id}">Rate</button>`}` : ''}
       <button class="btn ghost" data-a="invoice" data-o="${o.id}">Invoice</button>
       <a class="btn ghost" href="${waLink(`Hi Navera, I need help with order ${oNo(o)} (delivery ${D(o.date)}).`)}" target="_blank" rel="noopener">Help with this order</a>
       ${o.can_cancel ? `<button class="btn warn" data-a="cancelorder" data-o="${o.id}">Cancel order</button>` : ''}
@@ -1533,7 +1534,7 @@ function accountView() {
   <div class="sect-title">My account</div>
   <div class="menu" style="margin-top:8px">
     ${row(ICO['map-pin'](20), 'Saved addresses', S.me.community_id ? `${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}` : 'Add your delivery address', go_('addresses'))}
-    ${row(ICO.repeat(20), PLAN_NAME, SUPA ? SOON : S.subs.length ? 'Pause, change or cancel your weekly plan' : 'Get paneer every week', SUPA ? 'data-a="soon"' : 'data-a="openplan"')}
+    ${row(ICO.repeat(20), PLAN_NAME, S.subs.length ? 'Pause, change or cancel your weekly plan' : 'Get paneer every week', 'data-a="openplan"')}
     ${row(ICO.gift(20), 'Refer &amp; earn', SUPA ? SOON : `Get ${inr(bonus)} for every friend`, SUPA ? 'data-a="soon" data-s="refer"' : go_('refer'))}
     ${row(ICO.bell(20), 'Notification preferences', 'Order updates and reminders', go_('notifications'))}
   </div>
@@ -1955,8 +1956,8 @@ const act = {
       }
 
       // Every week: paneer becomes the plan; ghee in the same cart comes once, with the first delivery
-      const r = sub ? await api('/subs', 'POST', { date: b.date, items: split.weekly, extra: split.once, pay: S.co.pay, every: 1 }) : await api('/orders', 'POST', b);
-      finish(r.id, sub ? 'plan' : 'once'); await refresh();
+      const r = sub ? await api('/subs', 'POST', { date: b.date, items: split.weekly, extra: split.once, pay: S.co.pay, every: 1, client_ref: b.client_ref }) : await api('/orders', 'POST', b);
+      finish(r.id, sub ? 'plan' : 'once', r.first_delivery || b.date); await refresh();
     } catch (e) {
       toast(e.message);
       if (S.co.pay === 'wallet') { S.busy = false; await updateCheckoutFunds(); }
@@ -2109,7 +2110,8 @@ const act = {
     const items = s.items.map(i => ({ variant_id: i.variant_id, qty: i.variant_id == d.v ? i.qty + +d.d : i.qty })).filter(i => i.qty > 0);
     try { if (!items.length) return toast('Use Cancel plan to stop deliveries'); await api(`/subs/${d.s}`, 'PATCH', { action: 'items', items }); await refresh(); render(); refocus(button); toast(s.change_from ? `Updated. Applies from ${DS(s.change_from)}.` : 'Updated'); }
     catch (e) { // a wallet plan the wallet would no longer cover: offer to add the difference (or switch below to pay on delivery)
-      const need = e.status === 402 ? weeklyPayable(s.full_price + (s.items.find(i => i.variant_id == d.v)?.price || 0)) - (S.me.available ?? 0) : 0;
+      const it = s.items.find(i => i.variant_id == d.v);
+      const need = e.status === 402 ? weeklyPayable(s.full_price + (it?.price || 0), s.per_delivery + (it?.weekly ?? it?.price ?? 0)) - (S.me.available ?? 0) : 0;
       toast(e.message, need > 0 ? { label: 'Add money', run: () => act.walletTopup({ n: need }) } : null);
     }
   },

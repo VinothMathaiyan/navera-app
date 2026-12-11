@@ -3,7 +3,8 @@
 // /api, and gets back the same shapes server.js returns, so the screens are the same whichever source is on.
 // Round A: sign in, profile, catalog and delivery dates, one-time orders (place, list, cancel).
 // Round B: the wallet (balance, transactions, Add money with test payments, paying orders from the wallet).
-// Weekly plans and day requests are round C: their requests answer "Coming soon".
+// Round C: the weekly plan (start, change items, day and payment, skip, pause, resume, cancel), day requests and ratings.
+// Not in the database yet: Refer & Earn (it says "Coming soon").
 (() => {
   const cfg = window.NAVERA_CONFIG || {};
   if (cfg.DATA_SOURCE !== 'supabase') return;
@@ -34,6 +35,8 @@
   }
   async function rpc(fn, args = {}) {
     const r = await sb.rpc(fn, args);
+    // the wallet does not cover an order or a plan: 402, as server.js answers, so the screens can offer Add money
+    if (r.error && /^Your wallet does not cover/.test(r.error.message || '')) fail(r.error.message, 402);
     if (r.error) raise(r.error, r.status);
     return r.data;
   }
@@ -42,6 +45,8 @@
   const istIso = local => new Date(local + ':00+05:30').toISOString();
   const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
   let cat = null;
+  let myArea = null; // the signed-in customer's apartment, for the plan's "day stopped" check
+  const packs = {}; // product uuid -> its price, weekly price, label and name, from the catalog
   const cutoffOf = date => istIso(addDays(date, -1) + 'T' + (cat?.cutoff_time || '18:00'));
 
   // ---- catalog: one row per pack in Supabase; the app groups packs under their product (paneer, ghee) ----
@@ -51,6 +56,7 @@
     cat = await rpc('app_catalog', {});
     const groups = {};
     for (const p of cat.products) {
+      packs[p.id] = { price: Number(p.price), weekly: Number(p.weekly_price), label: packLabel(p.size, p.unit), name: productName(p.name), kind: p.kind };
       const g = groups[p.kind] ||= { id: num('kind:' + p.kind), name: productName(p.name), kind: p.kind, descr: p.description || '', variants: [] };
       // prices come only from the database; weekly_price is what a weekly plan will charge (round B)
       g.variants.push({ id: num(p.id), label: packLabel(p.size, p.unit), price: Number(p.price), weekly_price: Number(p.weekly_price) });
@@ -120,6 +126,7 @@
     const r = await sb.from('customers').select('id,name,phone,delivery_area_id,flat,email,date_of_birth,family_size,notify_plan_reminders,notify_offers,referral_code')
       .eq('id', link.customer_id).single();
     if (r.error) raise(r.error, r.status);
+    myArea = r.data.delivery_area_id;
     return r.data;
   }
   const meOut = (c, w) => ({ ...funds(w), id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '', ref_code: c.referral_code || '',
@@ -147,7 +154,7 @@
   async function orders() {
     if (!cat) await catalog();
     const r = await sb.from('orders')
-      .select('id,reference,delivery_date,status,total,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
+      .select('id,reference,delivery_date,status,total,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
       .order('delivery_date', { ascending: false }).order('created_at', { ascending: false }).limit(30);
     if (r.error) raise(r.error, r.status);
     return r.data.map(o => {
@@ -159,7 +166,7 @@
         created_at: ms(o.created_at), sourced_at: ms(o.sourced_at), made_at: ms(o.prepared_at), out_at: ms(o.dispatched_at), delivered_at: ms(o.delivered_at),
         items: detail.map(l => `${l.qty} × ${l.name} ${l.label}`).join(', '), detail,
         lines: (o.order_items || []).map(i => ({ variant_id: num(i.product_id), qty: i.quantity })),
-        cutoff, wallet_refunded: false, reviewed: false,
+        cutoff, wallet_refunded: false, reviewed: [].concat(o.reviews || []).length > 0,
         can_cancel: o.status === 'confirmed' && !o.subscription_id && Date.now() < Date.parse(cutoff) };
     });
   }
@@ -170,6 +177,10 @@
     // p_client_ref: one per checkout attempt, sent again on a retry, so a retry never makes a second order
     const r = await rpc('app_place_order', { p_items: items, p_delivery_date: b.date, p_payment_choice: b.pay, p_client_ref: b.client_ref, p_address_note: b.address_note || null });
     return { id: num(r.order_id), total: Number(r.total), ref: r.reference };
+  }
+  async function rateOrder(b) {
+    const o = uuid(b.order_id) || fail('Order not found.', 404);
+    return rpc('app_rate_order', { p_order_id: o, p_rating: Number(b.rating), p_comment: String(b.text || '').trim() || null });
   }
   async function cancelOrder(id) {
     const o = uuid(id) || fail('Order not found.', 404);
@@ -220,6 +231,99 @@
     return { id: Number(id), amount: Number(r.amount), status: r.status, provider: 'test' };
   }
 
+  // ---- weekly plan: app_plan gives the plan and its next 4 dates; the app's screens read server.js's plan shape ----
+  const dow = d => new Date(d + 'T00:00:00Z').getUTCDay();
+  const todayIst = () => new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10);
+  let planRow = null; // the last app_plan answer, for the calls that send the whole plan back (items, day, payment)
+  async function plan() {
+    if (!cat) await catalog();
+    planRow = await rpc('app_plan');
+    return planRow ? [planOut(planRow)] : [];
+  }
+  function planOut(p) {
+    const items = (p.items || []).map(i => { const k = packs[i.product_id] || {};
+      return { variant_id: num(i.product_id), qty: i.quantity, label: k.label || '', name: k.name || productName(i.name), price: k.price ?? Number(i.price), weekly: Number(i.price) }; });
+    // dates from today: 'preparing' is past its cutoff with the weekly order on its way ("Being prepared"); 'ordered' has
+    // its order, which the Deliveries list shows instead of the plan date
+    const upcoming = (p.dates || []).map(d => { const cutoff = cutoffOf(d.date);
+      return { date: d.date, skipped: d.state === 'skipped', paused: d.state === 'paused', locked: d.state === 'preparing' || d.state === 'ordered' || Date.now() >= Date.parse(cutoff), cutoff }; });
+    const goes = upcoming.filter(u => !u.skipped && !u.paused), open = goes.filter(u => !u.locked);
+    const full = items.reduce((t, i) => t + i.price * i.qty, 0), per = Number(p.per_delivery);
+    // paused_until is the first plan date that delivers again; no date: paused until the customer resumes
+    const paused = p.status === 'paused' && (!p.paused_until || p.paused_until > todayIst());
+    const days = cat?.areas?.find(a => a.id === myArea)?.delivery_days;
+    return { id: num(p.id), start_date: p.dates?.[0]?.date || p.started_on || null, every: 1, status: 'active', pay_method: p.payment_choice,
+      items, upcoming, full_price: full, saving: Math.max(0, full - per), per_delivery: per,
+      paused, paused_open: paused && !p.paused_until, back_on: paused ? p.paused_until || null : null,
+      next_delivery: goes[0]?.date || null, next_payment_date: goes[0]?.date || null,
+      change_from: upcoming.find(u => !u.locked)?.date || null,
+      next_open: (p.dates || []).find(d => d.state === 'upcoming' && !upcoming.find(u => u.date === d.date).locked)?.date || null,
+      // the apartment has no delivery on the plan's weekday (the database moves plans when it can, so this is rare)
+      day_closed: !!days && !days.includes(p.weekday),
+      // moved by the database: the apartment stopped the weekday, or the customer changed apartment (shown until moved_until)
+      moved_from: p.moved_from_weekday ?? null, moved_reason: p.moved_reason === 'changed_apartment' ? 'apartment' : 'stopped' };
+  }
+  const planItems = list => (list || []).map(i => ({ product_id: uuid(i.variant_id) || fail('That pack is not available.'), quantity: Number(i.qty) }));
+  async function myPlanRow(id) {
+    const p = await rpc('app_plan');
+    if (!p || num(p.id) !== Number(id)) fail('You have no weekly plan.', 404);
+    return (planRow = p);
+  }
+  // ghee in an Every week cart (p_extra_items) is a one-time order on the plan's first delivery, paid the plan's way and
+  // saved in the same call: if the order is refused, the plan is not saved either
+  const extraArgs = (extra, ref) => extra?.length ? { p_extra_items: planItems(extra), p_extra_client_ref: ref || crypto.randomUUID() } : {};
+  const savePlan = (p, { items, weekday, pay, extra, ref } = {}) => rpc('app_plan_save', {
+    p_items: items || p.items.map(i => ({ product_id: i.product_id, quantity: i.quantity })),
+    p_weekday: weekday ?? p.weekday, p_payment_choice: pay || p.payment_choice, ...extraArgs(extra, ref) });
+  async function startPlan(b) {
+    if (!cat) await catalog();
+    if (await rpc('app_plan')) fail('You already have a weekly plan. Add these to it instead.', 409);
+    // the plan starts on the date chosen at checkout; the ghee comes with that first delivery
+    const r = await rpc('app_plan_save', { p_items: planItems(b.items), p_weekday: dow(b.date), p_payment_choice: b.pay === 'wallet' ? 'wallet' : 'cod',
+      p_start_date: b.date, ...extraArgs(b.extra, b.client_ref && b.client_ref + '-extra') });
+    return { id: num(r.plan_id), order_id: r.extra_order ? num(r.extra_order.order_id) : null, first_delivery: r.first_delivery };
+  }
+  async function patchPlan(id, b) {
+    const p = await myPlanRow(id);
+    if (b.action === 'pause') await rpc('app_plan_pause', { p_deliveries: b.until === 'resume' ? null : Number(b.deliveries) });
+    else if (b.action === 'resume') await rpc('app_plan_resume');
+    else if (b.action === 'cancel') await rpc('app_plan_cancel');
+    else if (b.action === 'items') await savePlan(p, { items: planItems(b.items) });
+    else if (b.action === 'day') await savePlan(p, { weekday: Number(b.day) });
+    else if (b.action === 'add') { // an Every week checkout with a plan: paneer joins the plan, ghee comes once on its next date
+      const date = planOut(p).next_open || fail('Your plan has no delivery coming up. Resume it first.', 409);
+      if (b.date && b.date !== date) fail('Your plan changed. Please check the date and try again.', 409);
+      const merged = p.items.map(i => ({ product_id: i.product_id, quantity: i.quantity }));
+      for (const a of planItems(b.items)) { const m = merged.find(i => i.product_id === a.product_id); if (m) m.quantity += a.quantity; else merged.push(a); }
+      // app_plan_save puts the ghee on the plan's first open date; when that date is skipped or paused, the ghee is a
+      // separate order on the next delivery (app_plan_save's p_start_date would move the plan's start instead)
+      const first = planOut(p).upcoming.find(u => !u.locked)?.date, ref = b.client_ref && b.client_ref + '-extra';
+      let order = null;
+      // one call when the ghee goes on the plan's first open date with the plan's own payment method
+      if (first === date && (b.pay === 'wallet' ? 'wallet' : 'cod') === p.payment_choice) order = (await savePlan(p, { items: merged, extra: b.extra, ref })).extra_order;
+      else {
+        if (b.items?.length) await savePlan(p, { items: merged });
+        if (b.extra?.length) order = await rpc('app_place_order', { p_items: planItems(b.extra), p_delivery_date: date,
+          p_payment_choice: b.pay === 'wallet' ? 'wallet' : 'cod', p_client_ref: ref || crypto.randomUUID(), p_address_note: null });
+      }
+      return { ...(await plan())[0], added_from: date, order_id: order ? num(order.order_id) : null };
+    }
+    else fail('Unknown action');
+    return (await plan())[0] || { id: Number(id), status: 'cancelled' };
+  }
+  async function putPlan(id, b) {
+    const p = await myPlanRow(id);
+    if (b.action) return patchPlan(id, b);
+    await savePlan(p, { items: b.items ? planItems(b.items) : undefined, pay: b.pay === undefined ? undefined : b.pay === 'wallet' ? 'wallet' : 'cod' });
+    return (await plan())[0];
+  }
+  async function skipPlan(id, b) {
+    await myPlanRow(id);
+    await rpc('app_plan_skip', { p_date: b.date, p_undo: !!b.undo });
+    return (await plan())[0];
+  }
+  const dayRequest = b => rpc('app_day_request', { p_weekday: Number(b.day), p_note: String(b.note || '').trim() || null });
+
   // ---- the same routes as server.js ----
   async function api(path, method = 'GET', body = {}) {
     const [p, qs] = path.split('?'), q = new URLSearchParams(qs || ''), b = body || {};
@@ -240,8 +344,13 @@
     if (is('GET', '/wallet/history')) return walletHistory(q);
     if (is('POST', '/wallet/topups')) return topupStart(b);
     if (method === 'POST' && (m = /^\/wallet\/topups\/(\d+)\/test-confirm$/.exec(p))) return topupResult(m[1], b);
-    if (is('GET', '/subs')) return []; // weekly plans: round C
-    return fail(COMING_SOON, 501); // weekly plans, day requests, reviews, referrals: round C
+    if (is('GET', '/subs')) return plan();
+    if (is('POST', '/subs')) return startPlan(b);
+    if ((method === 'PATCH' || method === 'PUT') && (m = /^\/subs\/(\d+)$/.exec(p))) return method === 'PATCH' ? patchPlan(m[1], b) : putPlan(m[1], b);
+    if (method === 'POST' && (m = /^\/subs\/(\d+)\/skip$/.exec(p))) return skipPlan(m[1], b);
+    if (is('POST', '/day-requests')) return dayRequest(b);
+    if (is('POST', '/reviews')) return rateOrder(b);
+    return fail(COMING_SOON, 501); // Refer & Earn and anything else not in the database yet
   }
   window.NaveraData = { source: 'supabase', api, hasSession, signOut };
 })();
