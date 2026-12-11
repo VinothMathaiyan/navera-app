@@ -438,9 +438,16 @@ body:has(.order-dialog){overflow:hidden}
 <div id="app"></div>
 <div id="toast" role="status" aria-atomic="true"></div>
 <div id="cart-status" class="sr-only" role="status" aria-atomic="true"></div>
+<script src="/config.js"></script>
+<script src="/vendor/supabase-js-2.120.0.js"></script>
+<script src="/data-supabase.js"></script>
 <script src="/wallet.js"></script>
 <script>
 const WA_NUM = '916385911104', WA_SHOW = '+91 63859 11104';
+// Data source (public/config.js): 'local' = /api on server.js, 'supabase' = public/data-supabase.js. In Supabase mode the
+// wallet, weekly plans, day requests, reviews and referrals are not connected yet (rounds B and C) and say "Coming soon".
+const SUPA = window.NaveraData?.source === 'supabase';
+const SOON = 'Coming soon';
 const waLink = t => `https://wa.me/${WA_NUM}${t ? '?text=' + encodeURIComponent(t) : ''}`;
 
 // Lucide-style 1.75px stroke line icons
@@ -503,10 +510,21 @@ function loadCart() { try { return JSON.parse(sessionStorage.nv_cart || '{}'); }
 function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } catch { /* private mode */ } }
 const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
 const ME = () => S.me || GUEST_ME;
-const S = { offline: false, loading: true, guestSlots: [], manage: null, manageBreak: null, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
+const S = { offline: false, loading: true, guestSlots: [], manage: null, manageBreak: null, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: SUPA ? '' : localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
   sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, invoice: null, confirmOrder: null };
 
 async function api(p, m = 'GET', b) {
+  if (SUPA) {
+    let j;
+    try { j = await NaveraData.api(p, m, b); }
+    catch (e) {
+      if (e.offline) { S.offline = true; throw Object.assign(new Error(OFFLINE), { offline: true }); }
+      S.offline = false;
+      if (e.status === 401 && S.token) logout();
+      throw e;
+    }
+    S.offline = false; return j;
+  }
   let r;
   try { r = await fetch('/api' + p, { method: m, headers: { 'content-type': 'application/json', ...(S.token ? { authorization: 'Bearer ' + S.token } : {}) }, body: b ? JSON.stringify(b) : undefined }); }
   catch { S.offline = true; throw Object.assign(new Error(OFFLINE), { offline: true }); } // no connection: the screen shows the shared offline message
@@ -631,7 +649,7 @@ function applyNav(tab, L, d, how) {
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
   const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
   // the wallet: the Add money screen (topup) or the Wallet pages; leaving them clears the top-up and its "return to" screen
-  const tp = has('topup') || has('qtop'), mode = tp ? (tp.k === 'qtop' ? 'inline' : 'topup') : isWalletPage(sub) && S.me ? sub
+  const tp = !SUPA && (has('topup') || has('qtop')), mode = SUPA ? null : tp ? (tp.k === 'qtop' ? 'inline' : 'topup') : isWalletPage(sub) && S.me ? sub
     : NAV.tab === 'wallet' && S.me && !topScreen() ? 'wallet' : null; // the Wallet tab shows the Wallet page itself
   if (!mode) S.wallet = null;
   else if (!wallet || wallet.mode !== mode || (tp && wallet.id !== tp.id)) openWalletPage(tp);
@@ -658,6 +676,7 @@ function applyNav(tab, L, d, how) {
 }
 function logout() {
   S.co.picked = S.co.dateTouched = false; S.co.mode = 'once'; setTimeout(() => loadGuestSlots().then(render), 0);
+  if (SUPA) NaveraData.signOut();
   S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1;
   S.dayReqSent = false; S.changeDay = null; S.cal = null; // the next person on this phone starts fresh
   if (NAV.busy) { NAV.pending = { tab: 'shop', then: null }; return; }
@@ -669,6 +688,7 @@ async function load() {
   S.loading = true; render(); // grey placeholders until the data arrives
   await navStart;
   try {
+    if (SUPA && !S.me) S.token = await NaveraData.hasSession() ? 'supabase' : '';
     const first = !S.cat;
     [S.cat, S.trust] = await Promise.all([api('/catalog'), api('/trust')]);
     if (first) S.co.pay = 'cod'; // openCheckout picks the real default once the customer's orders are known
@@ -728,8 +748,10 @@ function loginView() {
     <input id="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="6 digits">
     <div id="signup-name" hidden><label for="name">Your name</label>
       <input id="name" autocomplete="name" maxlength="60" placeholder="Name for your delivery">
-      <label for="ref">Referral code (optional)</label>
-      <input id="ref" placeholder="Referral code (optional)" maxlength="6" value="${esc(S.refPrefill.toUpperCase().slice(0, 6))}" style="text-transform:uppercase"></div>
+      ${SUPA ? `<label for="scomm">Apartment / community</label><select id="scomm"><option value="">Choose your apartment</option>${S.cat.communities.map(c => `<option value="${c.id}" ${c.id === guestComm() ? 'selected' : ''}>${esc(cleanName(c.name))}</option>`).join('')}</select>
+      <label for="sflat">Flat number</label><input id="sflat" autocomplete="address-line2" maxlength="30" placeholder="e.g. B-204">` // Supabase: the account is made with its address
+      : `<label for="ref">Referral code (optional)</label>
+      <input id="ref" placeholder="Referral code (optional)" maxlength="6" value="${esc(S.refPrefill.toUpperCase().slice(0, 6))}" style="text-transform:uppercase">`}</div>
     <button type="button" class="btn ghost" id="resend" data-a="resend">Resend code</button>
     <button class="btn full" style="margin-top:8px" data-a="login">Continue</button>
     <p style="text-align:center;margin-top:14px"><a href="#" data-a="back" class="muted">Change number</a></p>`}
@@ -791,11 +813,11 @@ function shopView() {
   const again = last ? `<section class="card"><div class="pb rowcard">
       <div style="min-width:0"><b>Order again</b><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(last.items)}</div>
         <div class="pill-note">Delivered ${last.delivered_at ? TS(last.delivered_at).replace(/,.*$/, '') : D(last.date)}</div></div>
-      <button class="btn sm" data-a="againcart" data-o="${last.id}" aria-label="Add order #${last.id} to cart again">Add to cart</button></div></section>` : '';
+      <button class="btn sm" data-a="againcart" data-o="${last.id}" aria-label="Add order ${oNo(last)} to cart again">Add to cart</button></div></section>` : '';
   // a customer with a plan sees it in the Delivery schedule; everyone else is offered one
   const sub = guest || !S.subs.length ? `<section class="card subpromo"><div class="pb rowcard">
       <div><b>${PLAN_NAME}</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause anytime.</div></div>
-      <button class="btn sm" data-a="startweekly">Start</button></div></section>` : '';
+      ${SUPA ? `<span class="badge o">${SOON}</span>` : '<button class="btn sm" data-a="startweekly">Start</button>'}</div></section>` : '';
   return loc + walletNotice() + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2 id="products" tabindex="-1">Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
     + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
 }
@@ -932,7 +954,7 @@ function checkoutPage() {
   else if (addTo) dateCard = `<button type="button" class="radio ${co.date === addTo.date ? 'on' : ''}" data-a="date" data-d="${addTo.date}" aria-pressed="${co.date === addTo.date}"><span class="dot"></span><span>Add to your ${DS(addTo.date)} delivery<small>Comes together with what is already on the way.</small></span></button>
       <div class="sec">Or choose another day</div>${chips(S.slots.filter(s => s.date !== addTo.date))}`;
   else dateCard = chips(S.slots) + (repeat && mixed ? '<p class="muted" style="margin-top:8px">The ghee comes once, with this first delivery.</p>' : '');
-  if (!guest && !plan && me.community_id) dateCard += dayReqLink();
+  if (!guest && !plan && me.community_id && !SUPA) dateCard += dayReqLink();
   const cutoffNote = !guest && !plan && slot ? `<p class="muted" style="margin-top:8px">Order by ${T(slot.cutoff)}. Freshly prepared for your order.</p>` : '';
   let summary;
   if (!repeat) summary = `<div class="sumline"><span>Product total</span><span>${inr(total)}</span></div>
@@ -956,7 +978,7 @@ function checkoutPage() {
     : `${plan ? '<p class="muted" style="margin-bottom:4px">For the items that come once.</p>' : ''}
       ${onlineOk ? opt('upi', 'UPI / Online payment', COPY.upiNote) : ''}
       ${opt('cod', 'Pay on delivery', '')}
-      ${guest ? '' : shortfall ? opt('wallet', 'Pay from wallet', `${inr(Math.max(0, available))} · Tap to add money`) : opt('wallet', `Pay from wallet (${inr(available)} available)`, 'Deducted after delivery.')}
+      ${guest || SUPA ? '' : shortfall ? opt('wallet', 'Pay from wallet', `${inr(Math.max(0, available))} · Tap to add money`) : opt('wallet', `Pay from wallet (${inr(available)} available)`, 'Deducted after delivery.')}
       ${planShortNote}`;
   return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1>${topBtns(false)}</div>
   <div class="cwrap">
@@ -964,8 +986,8 @@ function checkoutPage() {
       <div class="citem-k">This delivery only: ${esc(names(split.once))}</div>${split.once.map(itemRow).join('')}` : items.map(itemRow).join('')}</div>
 
     <div class="ccard"><h3>How often?</h3>
-      <div class="seg" style="grid-template-columns:1fr 1fr">${[['once', 'Just once'], ['1', 'Every week']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" aria-pressed="${freqType === k}" ${k === '1' && !canWeekly ? 'disabled' : ''} onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
-      <p class="muted" style="margin-top:8px">${!canWeekly ? 'Ghee is ordered when you need it. Weekly plans are for paneer.'
+      <div class="seg" style="grid-template-columns:1fr 1fr">${[['once', 'Just once'], ['1', 'Every week']].map(([k, l]) => `<button type="button" class="${freqType === k ? 'on' : ''}" aria-pressed="${freqType === k}" ${k === '1' && (!canWeekly || SUPA) ? 'disabled' : ''} onclick="pickFreq('${k}')">${l}</button>`).join('')}</div>
+      <p class="muted" style="margin-top:8px">${SUPA ? `Weekly plans: ${SOON.toLowerCase()}.` : !canWeekly ? 'Ghee is ordered when you need it. Weekly plans are for paneer.'
         : plan?.day_closed ? 'Pick a new day for your weekly plan below, then these are added to it.'
         : plan ? `These are added to your weekly plan${from ? ` from ${DS(from)}` : ''}.`
         : repeat ? `${pct ? `You save ${pct}% on paneer every week. ` : ''}Skip, pause or cancel before the cutoff.${mixed ? ' Ghee is not weekly: it comes once.' : ''}`
@@ -1208,7 +1230,7 @@ function dayCard(day, next) {
     total += o.total;
     parts.push(`<div class="part" data-part="order" data-o="${o.id}">${both ? `<div class="part-k">${o.sub_id ? 'Every week' : 'This delivery only'}</div>` : ''}
       <div class="part-items">${esc(orderText(o))}</div>
-      <div class="part-meta">${inr(o.total)} · ${walletShort(o) ? 'Not charged' : payText(o)} · <button class="linkbtn" style="min-height:0" data-a="detail" data-o="${o.id}" aria-label="Details for order #${o.id}">Order #${o.id}</button></div>
+      <div class="part-meta">${inr(o.total)} · ${walletShort(o) ? 'Not charged' : payText(o)} · <button class="linkbtn" style="min-height:0" data-a="detail" data-o="${o.id}" aria-label="Details for order ${oNo(o)}">Order ${oNo(o)}</button></div>
       ${walletShort(o) ? `<p class="short-note">${shortText(o)}</p>` : ''}
       ${o.can_cancel ? `<div class="part-act"><span class="pill-note">You can cancel until ${T(o.cutoff)}</span><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel</button></div>` : tracker(o)}</div>`);
   }
@@ -1250,7 +1272,7 @@ function planCard(g, shown) {
 }
 // One wallet notice at most: a weekly delivery the wallet could not pay, then a wallet plan running low, then the general nudge.
 function walletNotice() {
-  if (!S.me) return '';
+  if (!S.me || SUPA) return '';
   const box = (msg, buttons) => `<section class="dnotice" role="status"><p>${msg}</p><div class="row">${buttons}</div></section>`;
   const short = S.orders.find(walletShort);
   if (short) return shortCanTopUp(short)
@@ -1272,7 +1294,7 @@ function deliveriesView() {
   if (!days.length && !groups.length) return `<main class="dl-page"><h1>Deliveries</h1>${walletNotice()}
     <section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div><h2 style="font-size:18px">Nothing on the way yet</h2>
       <button class="btn" data-a="tab" data-t="shop">Order fresh paneer</button>
-      <p class="muted" style="margin-top:10px">Or get it every week${pct ? ` and save ${pct}%` : ''}.</p></div></section>${pastLink}</main>`;
+      <p class="muted" style="margin-top:10px">${SUPA ? `Weekly plans: ${SOON.toLowerCase()}.` : `Or get it every week${pct ? ` and save ${pct}%` : ''}.`}</p></div></section>${pastLink}</main>`;
   const others = days.slice(1).filter(d => d.orders.length);
   const closed = groups.filter(g => g[0].day_closed).map(g => `<section class="dnotice">${dayClosedBlock(g)}</section>`).join('')
     + groups.filter(g => !g[0].day_closed && g.some(s => s.moved_from != null)).map(movedNotice).join('');
@@ -1333,6 +1355,7 @@ function tracker(o) {
   return `<ol class="track" aria-label="Order progress">${steps.map((label, k) => `<li class="${k <= i ? 'done' : ''}" ${k === i ? 'aria-current="step"' : ''}><i aria-hidden="true"></i>${label}<br><span style="font-weight:400">${k <= i ? TS(times[k]) : ''}</span></li>`).join('')}</ol>`;
 }
 
+const oNo = o => o?.ref || '#' + o?.id; // the order's reference in Supabase mode, its number otherwise
 const isPastOrder = o => o.status === 'delivered' || o.status === 'cancelled';
 function statusBadge(o) {
   if (o.status === 'cancelled') return '<span class="badge r">Cancelled</span>';
@@ -1350,7 +1373,7 @@ function orderCard(o) {
   const cancelInfo = o.can_cancel ? `<div class="pill-note" style="margin:2px 0 8px">You can cancel until ${T(o.cutoff)}.</div><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel order</button>`
     : (['placed', 'sourced', 'made', 'out'].includes(o.status) ? `<div class="pill-note" style="margin:2px 0">${o.sub_id ? 'Weekly deliveries can be skipped in Deliveries until the cutoff.' : 'Cancellation is closed because preparation has started. Message us if something is wrong.'}</div>` : '');
   return `<section class="card order-card"><div class="pb">
-    <div class="order-heading"><h3><button class="order-link" data-a="detail" data-o="${o.id}" aria-label="View details for order #${o.id}">Order #${o.id}</button></h3>${statusBadge(o)}</div>
+    <div class="order-heading"><h3><button class="order-link" data-a="detail" data-o="${o.id}" aria-label="View details for order ${oNo(o)}">Order ${oNo(o)}</button></h3>${statusBadge(o)}</div>
     <div class="muted">${delivered ? 'Delivered ' + (TS(o.delivered_at) || D(o.date)) : 'Delivery ' + D(o.date)}</div>
     <p class="order-items" title="${esc(items)}">${esc(items)}</p>
     ${past ? '' : tracker(o)}
@@ -1358,8 +1381,8 @@ function orderCard(o) {
     ${cancelInfo}
     ${past ? `<div class="row" style="margin-top:6px"><button class="btn ghost sm" data-a="invoice" data-o="${o.id}">Invoice</button></div>` : ''}
     ${delivered ? `<button class="btn full" style="margin-top:8px" data-a="reorder" data-o="${o.id}">Order again</button>
-    <div class="order-rate">${o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` :
-      `<span>Rate</span><div class="rating-stars" role="group" aria-label="Rate order #${o.id}">${stars.map(n => `<button data-a="rate" data-o="${o.id}" data-n="${n}" aria-label="Rate order #${o.id} ${starName(n)}">${starIcon(19)}</button>`).join('')}</div>`}</div>` : ''}
+    ${SUPA ? '' : `<div class="order-rate">${o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` :
+      `<span>Rate</span><div class="rating-stars" role="group" aria-label="Rate order ${oNo(o)}">${stars.map(n => `<button data-a="rate" data-o="${o.id}" data-n="${n}" aria-label="Rate order ${oNo(o)} ${starName(n)}">${starIcon(19)}</button>`).join('')}</div>`}</div>`}` : ''}
   </div></section>`;
 }
 function pastView() {
@@ -1371,7 +1394,7 @@ function orderDetailSheet() {
   const o = S.orders.find(x => x.id === S.detail); if (!o) return '';
   const ghee = isGheeOnly(o), steps = ghee ? STEPS_GHEE : STEPS_PANEER;
   const times = ghee ? [o.created_at, o.made_at, o.out_at, o.delivered_at] : [o.created_at, o.sourced_at, o.made_at, o.out_at, o.delivered_at];
-  return `<main class="order-detail"><div class="page-header"><button data-a="closedetail" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Order #${o.id}</h1>${topBtns(true)}</div>
+  return `<main class="order-detail"><div class="page-header"><button data-a="closedetail" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Order ${oNo(o)}</h1>${topBtns(true)}</div>
     <section class="ccard">${statusBadge(o)}<div class="kv"><span>Delivery date</span><b>${DL(o.date)}</b></div></section>
     <section class="ccard"><h3>Items</h3>
     ${(o.detail || []).map(l => `<div class="kv"><span>${l.qty} × ${esc(l.name)} ${esc(l.label)}</span><span>${inr(l.price * l.qty)}</span></div>`).join('') || esc(o.items)}
@@ -1382,9 +1405,9 @@ function orderDetailSheet() {
     <div class="kv"><span>Payment</span><b>${payText(o)}</b></div></section>
     ${o.status === 'cancelled' ? '' : `<section class="ccard"><h3>Progress</h3>${steps.map((l, k) => `<div class="kv"><span class="progress-step"><span role="img" aria-label="${times[k] ? 'Complete' : 'Pending'}">${times[k] ? ICO.check(16) : '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor"/></svg>'}</span>${l}</span><span class="muted">${TS(times[k])}</span></div>`).join('')}</section>`}
     <div class="row pad">
-      ${o.status === 'delivered' ? `<button class="btn" data-a="reorder" data-o="${o.id}">Order again</button>${o.reviewed ? '' : `<button class="btn ghost" data-a="rate" data-o="${o.id}">Rate</button>`}` : ''}
+      ${o.status === 'delivered' ? `<button class="btn" data-a="reorder" data-o="${o.id}">Order again</button>${o.reviewed || SUPA ? '' : `<button class="btn ghost" data-a="rate" data-o="${o.id}">Rate</button>`}` : ''}
       <button class="btn ghost" data-a="invoice" data-o="${o.id}">Invoice</button>
-      <a class="btn ghost" href="${waLink(`Hi Navera, I need help with order #${o.id} (delivery ${D(o.date)}).`)}" target="_blank" rel="noopener">Help with this order</a>
+      <a class="btn ghost" href="${waLink(`Hi Navera, I need help with order ${oNo(o)} (delivery ${D(o.date)}).`)}" target="_blank" rel="noopener">Help with this order</a>
       ${o.can_cancel ? `<button class="btn warn" data-a="cancelorder" data-o="${o.id}">Cancel order</button>` : ''}
     </div></main>`;
 }
@@ -1393,7 +1416,7 @@ function invoiceSheet() {
   const sum = o.total + (o.discount || 0), fssai = (S.trust.certs[0] || '').replace(/^FSSAI\s*/i, '');
   return `<dialog class="sheet invoice order-dialog" aria-label="Invoice"><h2>Navera Fresh</h2>
     <div class="muted">${fssai ? 'FSSAI Lic. No. ' + esc(fssai) : ''}</div>
-    <div class="kv" style="margin-top:10px"><span><b>Invoice for order #${o.id}</b></span><span>${TS(o.created_at)}</span></div>
+    <div class="kv" style="margin-top:10px"><span><b>Invoice for order ${oNo(o)}</b></span><span>${TS(o.created_at)}</span></div>
     <div class="kv"><span class="muted">Customer</span><span>${esc(S.me.name)} · +91 ${esc(S.me.phone)}</span></div>
     <div class="kv"><span class="muted">Deliver to</span><span>${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}</span></div>
     <div class="kv"><span class="muted">Delivery date</span><span>${DL(o.date)}</span></div>
@@ -1510,8 +1533,8 @@ function accountView() {
   <div class="sect-title">My account</div>
   <div class="menu" style="margin-top:8px">
     ${row(ICO['map-pin'](20), 'Saved addresses', S.me.community_id ? `${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}` : 'Add your delivery address', go_('addresses'))}
-    ${row(ICO.repeat(20), PLAN_NAME, S.subs.length ? 'Pause, change or cancel your weekly plan' : 'Get paneer every week', 'data-a="openplan"')}
-    ${row(ICO.gift(20), 'Refer &amp; earn', `Get ${inr(bonus)} for every friend`, go_('refer'))}
+    ${row(ICO.repeat(20), PLAN_NAME, SUPA ? SOON : S.subs.length ? 'Pause, change or cancel your weekly plan' : 'Get paneer every week', SUPA ? 'data-a="soon"' : 'data-a="openplan"')}
+    ${row(ICO.gift(20), 'Refer &amp; earn', SUPA ? SOON : `Get ${inr(bonus)} for every friend`, SUPA ? 'data-a="soon" data-s="refer"' : go_('refer'))}
     ${row(ICO.bell(20), 'Notification preferences', 'Order updates and reminders', go_('notifications'))}
   </div>
   <div class="sect-title">Help and information</div>
@@ -1576,7 +1599,7 @@ function reviewSheet() {
   const r = S.review, o = S.orders.find(o => o.id === r.order_id);
   return `<dialog class="sheet order-dialog" aria-labelledby="rate-title" aria-describedby="rate-order">
     <div class="review-heading"><h2 id="rate-title">How was your order?</h2><button class="sheet-x" data-a="closereview" aria-label="Close review"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div>
-    <p id="rate-order" class="muted">Order #${o.id} · ${D(o.date)}</p>
+    <p id="rate-order" class="muted">Order ${oNo(o)} · ${D(o.date)}</p>
     <div class="review-rating"><div class="rating-stars" role="radiogroup" aria-label="Order rating">
       ${stars.map(n => `<button role="radio" data-a="star" data-n="${n}" class="${n <= r.rating ? 'filled' : ''}" aria-checked="${r.rating === n}" aria-label="${starName(n)}" tabindex="${n === (r.rating || 1) ? 0 : -1}">${starIcon(30)}</button>`).join('')}
     </div><p class="rating-label" aria-live="polite">${ratingLabels[r.rating]}</p></div>
@@ -1593,13 +1616,13 @@ function confirmSheet() {
     const o = S.orders.find(x => x.id === id);
     return `<dialog class="sheet order-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <h2 id="confirm-title">Replace your cart or add to it?</h2>
-    <p id="confirm-text">Your cart already has items. Order #${id} has ${esc(o?.items || 'these items')}.</p>
+    <p id="confirm-text">Your cart already has items. Order ${oNo(o)} has ${esc(o?.items || 'these items')}.</p>
     <div class="row"><button class="btn" data-a="againreplace">Replace cart</button><button class="btn ghost" data-a="againadd">Add to cart</button><button class="btn ghost" data-a="keeporder">Keep my cart</button></div>
   </dialog>`;
   }
   const target = S.orders.find(x => x.id === id), paidOnline = !!(target && target.paid && target.pay_method === 'upi');
   return `<dialog class="sheet order-dialog" aria-labelledby="confirm-title">
-    <h2 id="confirm-title">${cancel ? `Cancel order #${id}?` : 'Replace your cart?'}</h2>
+    <h2 id="confirm-title">${cancel ? `Cancel order ${oNo(target || { id })}?` : 'Replace your cart?'}</h2>
     <p>${cancel ? (paidOnline ? COPY.cancelPaidUpi(target.total) : COPY.cancelOther) : 'The items from this order will replace the items in your cart.'}</p>
     <div class="row">${cancel ? '<button class="btn" data-a="keeporder">Keep order</button><button class="btn warn" data-a="confirmcancel">Cancel order</button>' : '<button class="btn" data-a="replacecart">Replace</button><button class="btn ghost" data-a="keeporder">Keep my cart</button>'}</div>
   </dialog>`;
@@ -1630,6 +1653,13 @@ function waBtn() {
 const topBtns = withCart => `<div class="hbtns">${waBtn()}${withCart ? cartBtn() : ''}</div>`;
 const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView],
   addresses: ['Saved addresses', addressesView], notifications: ['Notification preferences', notifView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
+// Supabase mode, round A: the Wallet tab says what is coming instead of loading a wallet that is not connected yet
+function soonPage() {
+  return `<header>${wordmark()}${topBtns(true)}</header><main class="dl-page"><h1>Wallet</h1>
+    <section class="card"><div class="empty"><div class="empty-icon">${ICO.wallet(24)}</div><h2 style="font-size:18px">${SOON}</h2>
+      <p class="muted" style="margin-top:4px">The Navera wallet is on its way. For now, pay on delivery.</p>
+      <button class="btn" style="margin-top:12px" data-a="tab" data-t="shop">Order fresh paneer</button></div></section></main>${bottomNav()}`;
+}
 function render() {
   const app = document.getElementById('app');
   renderScreen(app);
@@ -1651,9 +1681,9 @@ function skeletonView(tab) {
   return `<div class="skel" role="status" aria-label="Loading">${blocks.map(c => `<i class="${c}"></i>`).join('')}</div>`;
 }
 // Home · Deliveries · Wallet · Account. Signed in, the Wallet tab carries the balance above its icon.
-const walletBadge = () => S.me && S.me.balance != null ? `<span class="tab-badge" aria-hidden="true">${inr(S.me.balance)}</span>` : '';
+const walletBadge = () => S.me && !SUPA && S.me.balance != null ? `<span class="tab-badge" aria-hidden="true">${inr(S.me.balance)}</span>` : '';
 const bottomNav = () => `<nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['deliveries', 'package', 'Deliveries'], ['wallet', 'wallet', 'Wallet'], ['account', 'user', 'Account']].map(([t, ic, l]) =>
-  `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}"${t === 'wallet' && S.me ? ` aria-label="Wallet, balance ${inr(S.me.balance ?? 0)}"` : ''}>${t === 'wallet' ? `<span class="tab-ic">${walletBadge()}${ICO[ic](20)}</span>` : ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>`;
+  `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}"${t === 'wallet' && S.me && !SUPA ? ` aria-label="Wallet, balance ${inr(S.me.balance ?? 0)}"` : ''}>${t === 'wallet' ? `<span class="tab-ic">${walletBadge()}${ICO[ic](20)}</span>` : ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>`;
 function renderScreen(app) {
   const waiting = !S.cat || (S.token && !S.me && !S.loginOpen) || S.loading; // nothing to show yet: placeholders, or the offline message
   if (waiting) {
@@ -1673,6 +1703,7 @@ function renderScreen(app) {
   }
   if (screen === 'detail') { app.innerHTML = orderDetailSheet(); renderOrderOverlay(app); return; }
   if (screen === 'prod') { app.innerHTML = productDetailPage(); return; }
+  if (SUPA && (S.tab === 'wallet' && !topScreen() || screen === 'sub' && isWalletPage(S.sub) || screen === 'topup')) { app.innerHTML = soonPage(); return; }
   if (screen === 'sub' && isWalletPage(S.sub)) { renderWallet(app); return; }
   if (screen === 'sub' && S.sub === 'past') {
     app.innerHTML = `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Past deliveries</h1>${topBtns(true)}</div>${pastView()}<div style="height:88px"></div>`;
@@ -1741,7 +1772,7 @@ let checkoutFundsRequest = 0;
 async function updateCheckoutFunds(paymentBeforeTopup = null) {
   const user = S.me, request = ++checkoutFundsRequest;
   const previousPay = S.co.pay;
-  if (!user) return;
+  if (!user || SUPA) return;
   try {
     const {balance, reserved, available, is_low} = await api('/wallet/summary');
     if (request !== checkoutFundsRequest || user !== S.me || topScreen()?.k !== 'co' || S.busy) return;
@@ -1817,7 +1848,7 @@ const act = {
     button.disabled = true;
     try {
       const body = { phone: S.phone, code };
-      if (!nameField.hidden) { body.name = val('name'); body.ref = val('ref'); }
+      if (!nameField.hidden) { body.name = val('name'); if (SUPA) Object.assign(body, { community_id: +val('scomm') || null, flat: val('sflat') }); else body.ref = val('ref'); }
       const r = await api('/login', 'POST', body);
       if (!button.isConnected) return;
       if (r.needs_name) {
@@ -1827,7 +1858,7 @@ const act = {
         return;
       }
       stopSmsAutofill();
-      S.token = r.token; localStorage.nv_token = r.token;
+      S.token = r.token; if (!SUPA) localStorage.nv_token = r.token;
       const then = layerOf('login')?.then;
       S.loginMsg = ''; S.step = 1; nav.back(then ? () => nav.tab(then) : null); await load(); // the sign-in screen closes; what was under it (often checkout) shows
     } catch (e) { if (button.isConnected || !S.loginOpen) fail(e); }
@@ -1840,7 +1871,7 @@ const act = {
     // never the sign-in form, and closes checkout or a product page, so the tapped tab is what shows once loading ends
     const t = TAB(d.t);
     if (!S.me && S.token) return nav.tab(t);
-    if (!S.me && t !== 'shop') {
+    if (!S.me && t !== 'shop' && !(SUPA && t === 'wallet')) {
       S.step = 1; S.loginMsg = { deliveries: 'Sign in to see your deliveries.', wallet: 'Sign in to see your wallet.' }[t] || 'Sign in to open your account.';
       return nav.open({ k: 'login', then: t === 'wallet' ? 'wallet' : undefined }); // Wallet: once signed in, the Wallet tab opens
     }
@@ -1895,7 +1926,7 @@ const act = {
         return nav.open({ k: 'plan', date: planFrom(plan) });
       }
       // one reference per checkout: tapping twice, or retrying after a bad connection, can never create a second order
-      const b = { date: S.co.date, items, pay: S.co.pay, client_ref: S.co.ref || (S.co.ref = Date.now() + '-' + Math.random().toString(36).slice(2, 7)) };
+      const b = { date: S.co.date, items, pay: S.co.pay, client_ref: S.co.ref || (S.co.ref = crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2, 12)) };
       const finish = (id, kind, date = b.date) => {
         S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false;
         finishOrder({ kind, id, date });
@@ -1963,6 +1994,7 @@ const act = {
     toast('Choose your paneer. Every week is selected at checkout.');
   },
   // Account > Fresh Paneer, Every Week: Deliveries, with Manage open when there is a plan
+  soon() { toast(SOON); },
   openplan() { nav.tab('deliveries', () => { const g = subGroups()[0]; if (g) nav.open({ k: 'manage', s: g.map(s => s.id).join(',') }); }); },
   manage(d) { nav.open({ k: 'manage', s: d.s }); },
   closemanage() { nav.back(); },

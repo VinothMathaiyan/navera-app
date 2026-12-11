@@ -1,0 +1,259 @@
+// Supabase round A in the browser, at 360 px, against the Supabase DEV project (navera-dev). Run with Node 22.13+ and desktop
+// Chrome: node qa/check-supabase-round-a.mjs. Needs internet. CHROME_PATH can override the executable.
+// The app is served by server.js as usual; public/config.js is answered with DATA_SOURCE 'supabase' for this run only.
+// Test numbers set up in Supabase (no SMS is sent): 9000000001 and 9000000002, code 123456.
+// 9000000001: sign in (new-customer form the first time), place a one-time order, see it with the tracker, cancel it, sign out.
+// 9000000002: must not see or cancel 9000000001's order. Orders made here stay in DEV, cancelled.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-supa-'));
+const out = fileURLToPath(new URL('./supabase-round-a/', import.meta.url));
+fs.mkdirSync(out, { recursive: true });
+Object.assign(process.env, { DB: path.join(work, 'local.db'), NODE_ENV: 'test', ADMIN_KEY: 'local-browser-fixture', MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
+const { start } = await import('../server.js');
+const server = await start({ host: '127.0.0.1', port: 0 });
+const origin = 'http://127.0.0.1:' + server.address().port;
+const SUPA_HOST = 'https://rnwsmaktsklyyceyjtga.supabase.co';
+const config = fs.readFileSync(fileURLToPath(new URL('../public/config.js', import.meta.url)), 'utf8');
+assert.match(config, /DATA_SOURCE: 'local'/, 'the shipped default is local');
+assert.ok(config.includes(SUPA_HOST), 'config points at the DEV project');
+assert.match(config, /SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_[A-Za-z0-9_-]+'/, 'only the publishable key');
+for (const f of fs.readdirSync(fileURLToPath(new URL('../public/', import.meta.url)), { recursive: true }).filter(f => /\.(js|html|json)$/.test(f) && !/^vendor[\\/]/.test(f))) // no secret key in our own files (vendor/ is the supabase-js library)
+  assert.ok(!/sb_secret_|eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJ[^"']*service_role/.test(fs.readFileSync(fileURLToPath(new URL('../public/' + f.replaceAll('\\', '/'), import.meta.url)), 'utf8')), 'secret key in public/' + f);
+const supaConfig = config.replace("DATA_SOURCE: 'local'", "DATA_SOURCE: 'supabase'");
+
+const profile = path.join(work, 'profile');
+const chrome = spawn(process.env.CHROME_PATH || path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+  ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-extensions', '--no-first-run', '--no-proxy-server',
+    '--disable-background-networking', '--user-data-dir=' + profile, '--remote-debugging-port=0', 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function wait(fn, label, tries = 200) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { const value = await fn(); if (value) return value; } catch (e) { last = e; }
+    await sleep(100);
+  }
+  throw Error('Timed out waiting for ' + label + (last ? ' (' + last.message + ')' : ''));
+}
+let socket;
+const errors = [];
+try {
+  const debug = await wait(() => fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0], 'Chrome startup');
+  const target = await (await fetch('http://127.0.0.1:' + debug + '/json/new?about:blank', { method: 'PUT' })).json();
+  socket = new WebSocket(target.webSocketDebuggerUrl); await new Promise(ok => socket.onopen = ok);
+  let id = 0; const calls = new Map(), requests = new Set(), localApi = [];
+  const cdp = (method, params = {}) => new Promise((ok, no) => { calls.set(++id, [ok, no]); socket.send(JSON.stringify({ id, method, params })); });
+  socket.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.id) { const [ok, no] = calls.get(m.id); calls.delete(m.id); m.error ? no(Error(m.error.message)) : ok(m.result); }
+    else if (m.method === 'Fetch.requestPaused') // config.js for this run: Supabase mode
+      cdp('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(supaConfig).toString('base64') });
+    else if (m.method === 'Network.requestWillBeSent') {
+      const url = m.params.request.url;
+      if (url.startsWith(SUPA_HOST)) requests.add(m.params.requestId);
+      if (url.startsWith(origin + '/api/')) localApi.push(url);
+    }
+    else if (['Network.loadingFinished', 'Network.loadingFailed'].includes(m.method)) requests.delete(m.params.requestId);
+    else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+    else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console.error: ' + m.params.args.map(a => a.value ?? a.description).join(' '));
+    else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && m.params.entry.source !== 'network') errors.push('log: ' + m.params.entry.text);
+  };
+  const evaluate = async expression => {
+    const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const until = async expression => {
+    try { return await wait(() => evaluate(expression), expression); }
+    catch (e) { throw Error(e.message + ' ' + JSON.stringify({ text: await evaluate('document.body.innerText.slice(0,400)'), errors })); }
+  };
+  const q = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
+  const settle = async () => { await wait(() => requests.size === 0, 'requests to finish'); await evaluate('new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))'); };
+  async function tap(selector) {
+    const sel = q(selector); await until('!!' + sel + ' && !' + sel + '.disabled'); await settle();
+    const p = await evaluate('(()=>{const e=' + sel + ';e.scrollIntoView({block:"center"});const b=e.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;if(!e.contains(document.elementFromPoint(x,y)))throw Error("Control covered: "+e.outerHTML.slice(0,200));return{x,y}})()');
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 });
+  }
+  const type = (selector, value) => evaluate(`(()=>{const e=${q(selector)};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  async function noSideways(label) {
+    if (await evaluate('innerWidth===360 && document.documentElement.scrollWidth===360')) return;
+    const wide = await evaluate('[...document.querySelectorAll("#app *")].filter(e=>e.getBoundingClientRect().right>360.5).slice(0,6).map(e=>e.tagName+"."+e.className)');
+    assert.fail(label + ': sideways scrolling ' + JSON.stringify(wide));
+  }
+  async function shot(name, selector, block = 'center') {
+    await settle();
+    await evaluate('document.getElementById("toast").style.display="none"');
+    await evaluate(selector ? q(selector) + '.scrollIntoView({block:' + JSON.stringify(block) + '})' : 'scrollTo(0,0)');
+    await sleep(150); await noSideways(name);
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(data, 'base64')); console.log('Captured ' + name);
+  }
+  const text = sel => evaluate(`(${sel ? q(sel) : 'document.getElementById("app")'}?.innerText || '').replace(/\\s+/g,' ').trim()`);
+  const tabTo = async t => { await tap(`nav.bottom-nav [data-t="${t}"]`); await until(`S.tab==="${t}" && !topScreen() && !NAV.busy`); await settle(); };
+
+  await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Log.enable');
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/config.js*' }] });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
+  await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('.pcard'));
+  await evaluate('document.fonts.ready.then(()=>1)'); await sleep(300);
+
+  // 1. Signed out: the catalog (packs, prices, apartments, delivery dates) comes from app_catalog
+  assert.equal(await evaluate('SUPA && S.cat.source'), 'supabase');
+  assert.equal(await evaluate('typeof NaveraData.api'), 'function');
+  const packs = await evaluate('S.cat.products.flatMap(p=>p.variants.map(v=>p.name+" "+v.label+" "+v.price))');
+  assert.ok(packs.length >= 2 && packs.some(p => /^Fresh Paneer 200 g \d+$/.test(p)), 'packs from Supabase: ' + packs);
+  assert.equal(await evaluate('S.cat.sub_discount_pct'), 0, 'no app-side weekly discount');
+  assert.ok(await evaluate('S.cat.products.every(p=>p.variants.every(v=>Number.isFinite(v.weekly_price)))'), 'weekly_price comes from the database');
+  assert.ok(await evaluate('S.cat.communities.length') > 0);
+  await evaluate('localStorage.nv_comm=String(S.cat.communities[0].id); loadGuestSlots().then(render)'); await until('Array.isArray(S.guestSlots) && S.guestSlots.length>0'); await settle();
+  assert.ok(await evaluate('S.guestSlots.every(s=>/^\\d{4}-\\d{2}-\\d{2}$/.test(s.date) && Date.parse(s.cutoff) > Date.now())'), 'delivery dates with future cutoffs');
+  assert.doesNotMatch(await text(), /Save \d+%/, 'no weekly saving shown');
+  assert.match(await text('.subpromo'), /Coming soon/);
+  await shot('01-home-signed-out');
+  await tap('nav.bottom-nav [data-t="wallet"]'); await until('S.tab==="wallet"'); await settle();
+  assert.match(await text(), /Wallet Coming soon/);
+  await shot('02-wallet-coming-soon');
+  await tabTo('shop');
+  console.log('Signed out: catalog, apartments and delivery dates from Supabase; wallet and weekly plans say Coming soon');
+
+  // 2. 9000000001: add paneer, sign in from checkout, new-customer form (first time), place a one-time order
+  async function signIn(phone, name, from) {
+    await until('S.loginOpen'); await settle();
+    await type('#phone', phone); await tap('[data-a="otp"]');
+    await until('S.step===2 && !!' + q('#code')); await settle();
+    assert.match(await text('#resend'), /^Resend in (29|30)s$/, 'the 30-second resend timer');
+    assert.equal(await evaluate('S.devCode'), '', 'no code shown on screen');
+    await shot(`${from}-03-enter-code`);
+    await type('#code', '123456'); await tap('[data-a="login"]');
+    const form = 'S.loginOpen && ' + q('#signup-name') + '?.hidden===false';
+    await until('!!S.me || ' + form);
+    let created = false;
+    if (await evaluate(form)) {
+      await settle();
+      assert.ok(await evaluate('!!' + q('#scomm') + ' && !!' + q('#sflat') + ' && !' + q('#ref')), 'the new-customer form asks for the apartment and flat');
+      await shot(`${from}-04-new-customer-form`, '#signup-name');
+      await tap('[data-a="login"]'); // empty: says what is missing, does not sign in
+      await until(`document.getElementById("err").textContent==="Tell us your name"`);
+      await type('#name', name); await type('#sflat', 'QA-' + phone.slice(-2));
+      await tap('[data-a="login"]');
+      created = true;
+    }
+    await until(`S.me?.phone==="${phone}" && !S.loading && !S.loginOpen && !NAV.busy`); await settle();
+    return created;
+  }
+  const paneer = await evaluate('S.cat.products.find(p=>p.kind==="paneer").variants[0].id');
+  await tap(`[data-a="qty"][data-id="${paneer}"][data-d="1"]`); await until(`S.cart[${paneer}]===1`);
+  await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
+  assert.match(await text(), /Delivery days for/);
+  await tap('.ctabar .btn'); // Sign in to place order
+  const created1 = await signIn('9000000001', 'QA Customer One', 'c1');
+  assert.ok(await evaluate('!!S.me.community_id && !!S.me.flat'), 'the account has an apartment and flat');
+  await until('topScreen()?.k==="co"'); await settle();
+  // Supabase mode: pay on delivery only; no UPI, no wallet; Every week is not available yet
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="pay"]')].map(b=>b.dataset.p)`), ['cod']);
+  assert.equal(await evaluate(`[...document.querySelectorAll('.seg button')].find(b=>/Every week/.test(b.textContent)).disabled`), true);
+  assert.match(await text(), /Weekly plans: coming soon\./);
+  assert.doesNotMatch(await text(), /None of these days work/, 'no day requests');
+  await shot('c1-05-checkout');
+  const firstDate = await evaluate('S.co.date');
+  assert.equal(firstDate, await evaluate('S.slots[0].date'));
+  await tap('.ctabar .btn');
+  await until('topScreen()?.k==="done"'); await settle();
+  assert.match(await text(), /Order confirmed/);
+  await shot('c1-06-order-confirmed');
+  await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy'); await settle();
+  const mine = await evaluate(`S.orders.filter(o=>o.status==='placed' && o.date===${JSON.stringify(firstDate)}).map(o=>({id:o.id,ref:o.ref,total:o.total,cut:o.can_cancel,items:o.items}))`);
+  assert.ok(mine.length >= 1, 'the new order is listed');
+  const order = mine.sort((a, b) => b.id - a.id)[0];
+  assert.match(order.ref, /\S+/, 'orders show their Supabase reference');
+  assert.equal(order.cut, true, 'cancellable before the cutoff');
+  assert.match(order.items, /^1 × Fresh Paneer 200 g$/);
+  assert.match(await text(`.next-card[data-date="${firstDate}"]`), new RegExp('Order ' + order.ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  await shot('c1-07-deliveries', `.next-card[data-date="${firstDate}"]`);
+  // the tracker: Confirmed with its time, the later steps still to come
+  await tap(`.next-card[data-date="${firstDate}"] [data-a="detail"][data-o="${order.id}"]`); await until('topScreen()?.k==="detail"'); await settle();
+  const steps = await evaluate(`[...document.querySelectorAll('.order-detail .progress-step')].map(s=>s.textContent.trim()+':'+s.querySelector('[role=img]').getAttribute('aria-label'))`);
+  assert.deepEqual(steps, ['Confirmed:Complete', 'Milk sourced:Pending', 'Freshly prepared & packed:Pending', 'Out for delivery:Pending', 'Delivered:Pending']);
+  assert.match(await text('.order-detail h1'), new RegExp('^Order ' + order.ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
+  assert.doesNotMatch(await text(), /\bRate\b/, 'no ratings yet');
+  await shot('c1-08-order-tracker');
+  console.log('Placed', order.ref, 'for', firstDate, created1 ? '(new customer: form filled)' : '(existing customer: no form)');
+
+  // 3. Cancel it
+  await tap('.order-detail [data-a="cancelorder"]'); await until('!!' + q('[data-a="confirmcancel"]')); await settle();
+  assert.match(await text('#confirm-title'), new RegExp('^Cancel order ' + order.ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\?$'));
+  await tap('[data-a="confirmcancel"]');
+  await until(`S.orders.find(o=>o.id===${order.id})?.status==="cancelled"`); await settle();
+  assert.equal(await evaluate(`S.orders.find(o=>o.id===${order.id}).can_cancel`), false);
+  await evaluate('nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy'); await settle();
+  await tap('[data-a="goto"][data-s="past"]'); await until('S.sub==="past"'); await settle();
+  assert.match(await text(), new RegExp('Order ' + order.ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' Cancelled'));
+  await shot('c1-09-cancelled');
+  // cancelling again: the database's own message, shown as it is
+  const again = await evaluate(`api('/orders/${order.id}/cancel','POST',{}).then(()=>'ok',e=>e.message)`);
+  assert.equal(again, 'This order is already being prepared and cannot be cancelled.');
+  console.log('Cancelled', order.ref, '; a second cancel shows the database message as is');
+
+  // a retry of the same checkout attempt (same client_ref) gives back the same order, never a second one
+  const retry = await evaluate(`(async()=>{const b={date:${JSON.stringify(firstDate)},items:[{variant_id:${paneer},qty:1}],pay:'cod',client_ref:'qa-'+crypto.randomUUID()};
+    const a=await api('/orders','POST',b), c=await api('/orders','POST',b); await api('/orders/'+a.id+'/cancel','POST',{}); return [a.id,c.id,a.ref]})()`);
+  assert.equal(retry[0], retry[1], 'same client_ref, same order');
+  console.log('Retry with the same client_ref returned the same order', retry[2], '(cancelled)');
+
+  // 4. Sign out
+  await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
+  await tap('[data-a="logout"]'); await until('!S.me && !S.token && S.tab==="shop" && !NAV.busy'); await settle();
+  assert.equal(await evaluate('NaveraData.hasSession()'), false, 'the Supabase session is gone');
+  console.log('Signed out');
+
+  // 5. 9000000002 must not see 9000000001's order, nor cancel it
+  await tap('nav.bottom-nav [data-t="deliveries"]');
+  const created2 = await signIn('9000000002', 'QA Customer Two', 'c2');
+  await evaluate('refresh().then(render)'); await settle();
+  assert.equal(await evaluate(`S.orders.some(o=>o.ref===${JSON.stringify(order.ref)} || o.id===${order.id})`), false, 'not in the list');
+  await evaluate('nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy'); await settle();
+  assert.ok(!(await text()).includes(order.ref), 'not on the Deliveries tab');
+  if (await evaluate('!!' + q('[data-a="goto"][data-s="past"]'))) { await tap('[data-a="goto"][data-s="past"]'); await until('S.sub==="past"'); await settle(); assert.ok(!(await text()).includes(order.ref), 'not in Past deliveries'); await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); }
+  const steal = await evaluate(`api('/orders/${order.id}/cancel','POST',{}).then(()=>'ok',e=>e.message)`);
+  assert.equal(steal, 'Order not found.', 'cannot cancel another customer\'s order');
+  await shot('c2-10-other-customer-deliveries');
+  // Edit profile: app_update_profile, read back from the customer's own row
+  await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
+  await tap('.vp[data-s="profile"]'); await until('S.sub==="profile"'); await settle();
+  const email = 'qa2+' + Date.now() + '@example.com';
+  await type('#pname', 'QA Customer Two'); await type('#pemail', email); await type('#pdob', '1990-05-17'); await type('#pflat', 'QA-02B');
+  await evaluate('markDirty()'); await tap('[data-a="fam"][data-d="1"]');
+  const fam = await evaluate('S.fam');
+  await shot('c2-11-edit-profile');
+  await tap('#upd'); await until(`S.me.email===${JSON.stringify(email)}`); await settle();
+  assert.deepEqual(await evaluate('[S.me.name,S.me.dob,S.me.flat,S.me.family]'), ['QA Customer Two', '1990-05-17', 'QA-02B', fam]);
+  // a wrong email: the app's own check, before anything is sent
+  await type('#pemail', 'not-an-email'); await evaluate('markDirty()'); await tap('#upd');
+  await until(`document.getElementById("err").textContent==="Enter a valid email address"`);
+  assert.equal(await evaluate('S.me.email'), email);
+  // notification preferences go through the same call and keep the rest of the profile
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
+  await tap('[data-a="goto"][data-s="notifications"]'); await until('S.sub==="notifications"'); await settle();
+  const before = await evaluate('S.me.notif.offers');
+  await tap('[data-a="notif"][data-k="offers"]'); await until(`S.me.notif.offers===${!before}`); await settle();
+  assert.deepEqual(await evaluate('[S.me.email,S.me.flat]'), [email, 'QA-02B'], 'the rest of the profile is kept');
+  await shot('c2-12-notifications');
+  await tap('[data-a="notif"][data-k="offers"]'); await until(`S.me.notif.offers===${before}`); await settle();
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
+  console.log('Edit profile and notification preferences saved through app_update_profile');
+  await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
+  await tap('[data-a="logout"]'); await until('!S.me && !S.token && !NAV.busy');
+  console.log('9000000002 does not see or cancel', order.ref, created2 ? '(new customer: form filled)' : '(existing customer)');
+
+  assert.deepEqual(localApi, [], 'Supabase mode never calls /api');
+  assert.deepEqual(errors, []);
+  console.log('PASS supabase round A');
+} finally {
+  socket?.close(); chrome.kill(); server.closeAllConnections(); await new Promise(ok => server.close(ok));
+  try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Chrome may still hold its profile */ }
+}

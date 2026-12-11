@@ -1,0 +1,188 @@
+// Every Supabase call the customer app makes lives in this file (round A).
+// With NAVERA_CONFIG.DATA_SOURCE = 'supabase', index.html's api(path, method, body) sends each request here instead of to
+// /api, and gets back the same shapes server.js returns, so the screens are the same whichever source is on.
+// Round A: sign in, profile, catalog and delivery dates, one-time orders (place, list, cancel).
+// Wallet, weekly plans and day requests are rounds B and C: their requests answer "Coming soon".
+(() => {
+  const cfg = window.NAVERA_CONFIG || {};
+  if (cfg.DATA_SOURCE !== 'supabase') return;
+  const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, // the session stays in Supabase's own storage
+  });
+  const COMING_SOON = 'Coming soon';
+
+  // ---- ids: Supabase rows have uuids, the app works with small numbers. Each uuid keeps its number on this phone. ----
+  const IDS = 'nv_sb_ids';
+  let map; try { map = JSON.parse(localStorage[IDS] || '{}'); } catch { map = {}; }
+  map.n ||= 0; map.u ||= {};
+  const rev = Object.fromEntries(Object.entries(map.u).map(([u, n]) => [n, u]));
+  const num = u => {
+    if (u == null) return null;
+    if (!map.u[u]) { map.u[u] = ++map.n; rev[map.n] = u; try { localStorage[IDS] = JSON.stringify(map); } catch { /* private mode */ } }
+    return map.u[u];
+  };
+  const uuid = n => rev[Number(n)] || null;
+
+  // ---- errors: the database's messages are written for customers and are shown as they are ----
+  const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+  function raise(error, status) {
+    if (status === 0 || error.status === 0 || error.name === 'AuthRetryableFetchError' || /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(error.message || ''))
+      throw Object.assign(new Error('offline'), { offline: true });
+    const message = error.message || 'Something went wrong';
+    fail(message, /^Please sign in\.?$/.test(message) || /JWT/i.test(message) ? 401 : error.status || status || 400);
+  }
+  async function rpc(fn, args = {}) {
+    const r = await sb.rpc(fn, args);
+    if (r.error) raise(r.error, r.status);
+    return r.data;
+  }
+
+  // ---- dates: the catalog gives cutoffs as India time without a zone, e.g. 2026-12-11T18:00 ----
+  const istIso = local => new Date(local + ':00+05:30').toISOString();
+  const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  let cat = null;
+  const cutoffOf = date => istIso(addDays(date, -1) + 'T' + (cat?.cutoff_time || '18:00'));
+
+  // ---- catalog: one row per pack in Supabase; the app groups packs under their product (paneer, ghee) ----
+  const packLabel = (size, unit) => `${size} ${unit}`;
+  const productName = name => String(name || '').replace(/\s*\d+(\.\d+)?\s*(g|gm|kg|ml|l)\s*$/i, '').trim() || String(name || '');
+  async function catalog() {
+    cat = await rpc('app_catalog', {});
+    const groups = {};
+    for (const p of cat.products) {
+      const g = groups[p.kind] ||= { id: p.kind === 'paneer' ? 1 : 2, name: productName(p.name), kind: p.kind, descr: p.description || '', variants: [] };
+      // prices come only from the database; weekly_price is what a weekly plan will charge (round B)
+      g.variants.push({ id: num(p.id), label: packLabel(p.size, p.unit), price: Number(p.price), weekly_price: Number(p.weekly_price) });
+    }
+    const [h, m] = String(cat.cutoff_time || '18:00').split(':').map(Number);
+    return {
+      source: 'supabase', dev: false, sms_autofill: false, pay_mode: 'off', sub_discount_pct: 0, referral_bonus: 0,
+      cutoff_hour: h + (m || 0) / 60, accepting_orders: cat.accepting_orders !== false, wallet: cat.wallet,
+      products: Object.values(groups),
+      communities: cat.areas.map(a => ({ id: num(a.id), name: a.name, days: (a.delivery_days || []).join(',') })),
+    };
+  }
+  async function slots(cid) {
+    const id = uuid(cid);
+    if (!id) return [];
+    const c = await rpc('app_catalog', { p_area_id: id });
+    if (c.accepting_orders === false) return [];
+    return (c.delivery_dates || []).slice(0, 4).map(d => ({ date: d.date, cutoff: istIso(d.cutoff) }));
+  }
+  // The farm story and licence: the database has no table for these yet, so the app keeps its own copy for now.
+  const trust = () => ({ images: [], count: 0, avg: null, reviews: [], certs: ['FSSAI Lic. No. 22426358000260'],
+    story: 'At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.' });
+
+  // ---- sign in ----
+  const normPhone = v => /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/.exec(String(v ?? '').trim().replace(/[\s()-]/g, ''))?.[1] ?? null;
+  async function otp(b) {
+    const phone = normPhone(b.phone) || fail('Enter a valid 10-digit mobile number');
+    const { error } = await sb.auth.signInWithOtp({ phone: '+91' + phone });
+    if (error) raise(error);
+    return { ok: true, phone, resend_seconds: 30 };
+  }
+  async function login(b) {
+    const phone = normPhone(b.phone) || fail('Enter a valid 10-digit mobile number');
+    const { data: { session } } = await sb.auth.getSession();
+    // the code is checked once; the new-customer form that may follow uses the session it opened
+    if (!String(session?.user?.phone || '').endsWith(phone)) {
+      const { error } = await sb.auth.verifyOtp({ phone: '+91' + phone, token: String(b.code), type: 'sms' });
+      if (error) raise(error);
+    }
+    let args = {};
+    if (b.name !== undefined) {
+      if (String(b.name).trim().length < 2) fail('Tell us your name');
+      if (!uuid(b.community_id)) fail('Choose your apartment');
+      if (!String(b.flat || '').trim()) fail('Enter your flat number');
+      args = { p_name: String(b.name).trim(), p_area_id: uuid(b.community_id), p_flat: String(b.flat).trim() };
+    }
+    const r = await rpc('app_link_account', args);
+    if (r.needs_profile) return { needs_name: true };
+    return { token: 'supabase' };
+  }
+  const hasSession = async () => !!(await sb.auth.getSession()).data.session;
+  const signOut = () => sb.auth.signOut().catch(() => {});
+
+  // ---- profile ----
+  async function customer() {
+    const link = await rpc('app_link_account', {});
+    if (link.needs_profile) { await signOut(); fail('Please sign in again.', 401); } // signed in, but the new-customer form was never finished
+    const r = await sb.from('customers').select('id,name,phone,delivery_area_id,flat,email,date_of_birth,family_size,notify_plan_reminders,notify_offers,referral_code')
+      .eq('id', link.customer_id).single();
+    if (r.error) raise(r.error, r.status);
+    return r.data;
+  }
+  const meOut = c => ({ id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '', ref_code: c.referral_code || '',
+    balance: null, reserved: 0, available: 0, is_low: false, // the wallet is round B
+    email: c.email || '', gender: '', dob: c.date_of_birth || '', family: c.family_size || 1,
+    notif: { sub_reminders: c.notify_plan_reminders !== false, offers: c.notify_offers !== false } });
+  async function saveProfile(b) {
+    const c = await customer(), pick = (v, cur) => v === undefined ? cur : v;
+    if (b.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email)) fail('Enter a valid email address');
+    await rpc('app_update_profile', {
+      p_name: pick(b.name, c.name), p_area_id: b.community_id ? uuid(b.community_id) : c.delivery_area_id, p_flat: pick(b.flat, c.flat),
+      p_email: pick(b.email, c.email) || null, p_date_of_birth: pick(b.dob, c.date_of_birth) || null, p_family_size: pick(b.family, c.family_size),
+      p_notify_plan_reminders: pick(b.sub_reminders, c.notify_plan_reminders), p_notify_offers: pick(b.offers, c.notify_offers),
+    });
+    return meOut(await customer());
+  }
+
+  // ---- orders: Row Level Security returns only the signed-in customer's own rows ----
+  // Tracker: Confirmed (created_at) > Milk sourced (sourced_at) > Freshly prepared and packed (prepared_at, or status preparing)
+  // > Out for delivery (dispatched) > Delivered. The app's stage names: placed > sourced > made > out > delivered.
+  const stage = o => o.status === 'confirmed' ? (o.prepared_at ? 'made' : o.sourced_at ? 'sourced' : 'placed')
+    : { preparing: 'made', dispatched: 'out', delivered: 'delivered', cancelled: 'cancelled' }[o.status] || 'placed';
+  const ms = t => t ? Date.parse(t) : null;
+  async function orders() {
+    if (!cat) await catalog();
+    const r = await sb.from('orders')
+      .select('id,reference,delivery_date,status,total,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
+      .order('delivery_date', { ascending: false }).order('created_at', { ascending: false }).limit(30);
+    if (r.error) raise(r.error, r.status);
+    return r.data.map(o => {
+      const detail = (o.order_items || []).map(i => ({ qty: i.quantity, price: Number(i.unit_price), name: productName(i.products?.name || 'Item'),
+        label: packLabel(i.weight_grams, i.products?.unit || 'g'), kind: i.products?.kind || 'paneer' }));
+      const status = stage(o), cutoff = cutoffOf(o.delivery_date);
+      return { id: num(o.id), ref: o.reference, date: o.delivery_date, status, total: Number(o.total), discount: 0,
+        pay_method: o.payment_choice || 'cod', paid: o.payment_status === 'paid' ? 1 : 0, sub_id: num(o.subscription_id), wallet_short: o.wallet_short ? 1 : 0,
+        created_at: ms(o.created_at), sourced_at: ms(o.sourced_at), made_at: ms(o.prepared_at), out_at: ms(o.dispatched_at), delivered_at: ms(o.delivered_at),
+        items: detail.map(l => `${l.qty} × ${l.name} ${l.label}`).join(', '), detail,
+        lines: (o.order_items || []).map(i => ({ variant_id: num(i.product_id), qty: i.quantity })),
+        cutoff, wallet_refunded: false, reviewed: false,
+        can_cancel: o.status === 'confirmed' && !o.subscription_id && Date.now() < Date.parse(cutoff) };
+    });
+  }
+  async function placeOrder(b) {
+    if (b.pay !== 'cod') fail('Only pay on delivery is available for now.');
+    const items = (b.items || []).map(i => ({ product_id: uuid(i.variant_id), quantity: Number(i.qty) }));
+    if (items.some(i => !i.product_id)) fail('That pack is not available.');
+    // p_client_ref: one per checkout attempt, sent again on a retry, so a retry never makes a second order
+    const r = await rpc('app_place_order', { p_items: items, p_delivery_date: b.date, p_payment_choice: 'cod', p_client_ref: b.client_ref, p_address_note: b.address_note || null });
+    return { id: num(r.order_id), total: Number(r.total), ref: r.reference };
+  }
+  async function cancelOrder(id) {
+    const o = uuid(id) || fail('Order not found.', 404);
+    return rpc('app_cancel_order', { p_order_id: o });
+  }
+
+  // ---- the same routes as server.js ----
+  async function api(path, method = 'GET', body = {}) {
+    const [p, qs] = path.split('?'), q = new URLSearchParams(qs || ''), b = body || {};
+    const is = (m, route) => method === m && p === route;
+    let m;
+    if (is('GET', '/catalog')) return catalog();
+    if (is('GET', '/slots')) return slots(q.get('community_id'));
+    if (is('GET', '/trust')) return trust();
+    if (is('POST', '/otp')) return otp(b);
+    if (is('POST', '/login')) return login(b);
+    if (is('GET', '/me')) return meOut(await customer());
+    if (is('PUT', '/me')) return saveProfile(b);
+    if (is('PUT', '/me/notifications')) return saveProfile({ sub_reminders: b.sub_reminders, offers: b.offers });
+    if (is('GET', '/orders')) return orders();
+    if (is('POST', '/orders')) return placeOrder(b);
+    if (method === 'POST' && (m = /^\/orders\/(\d+)\/cancel$/.exec(p))) return cancelOrder(m[1]);
+    if (is('GET', '/subs')) return []; // weekly plans: round B
+    return fail(COMING_SOON, 501); // wallet, weekly plans, day requests, reviews, referrals: rounds B and C
+  }
+  window.NaveraData = { source: 'supabase', api, hasSession, signOut };
+})();
