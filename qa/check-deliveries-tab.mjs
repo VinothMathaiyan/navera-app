@@ -341,6 +341,13 @@ try {
   await evaluate('refresh().then(render)'); await settle();
   assert.equal(await text('.dnotice p'), msg, 'before the day: Add money is offered again');
   console.log('Wallet-short delivery on its day: pay-on-delivery wording, no Add money');
+  // (review) the plan switched to Pay on delivery: adding money would not move the order back, so it isn't offered
+  await api(`/subs/${ePlan.id}`, { pay: 'cod' }, 'PUT');
+  await evaluate('refresh().then(render)'); await until('S.subs[0]?.pay_method==="cod"'); await settle();
+  assert.equal(await text('.dnotice p'), podMsg);
+  assert.equal(await evaluate('!!' + q('.dnotice [data-a="walletTopup"]')), false, 'no Add money once the plan pays on delivery');
+  assert.equal(await text(`.next-card[data-date="${sat}"] .short-note`), podMsg);
+  console.log('Wallet-short delivery after switching the plan to pay on delivery: no Add money');
 
   assert.deepEqual(errors, []);
   console.log('PASS deliveries tab');

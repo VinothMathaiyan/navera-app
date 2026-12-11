@@ -168,6 +168,9 @@ try {
   assert.equal(await evaluate(`[...document.querySelectorAll('.cal-legend span')].map(s=>s.textContent).join('|')`), 'Delivered|Upcoming|Skipped/Paused');
   assert.equal(await evaluate('!!document.querySelector(".cal-card [data-a=pause],.cal-card [data-a=manage]") || /vacation/i.test(' + q('.cal-card') + '.textContent)'), false, 'no pause or vacation on Home');
   await tapTargets('.cal-card button');
+  // under the calendar: the live cutoff for the next open delivery
+  assert.equal(await text('.cal-cut'), await evaluate(`(()=>{const x=S.slots.find(x=>before(x.cutoff));return 'Order by '+T(x.cutoff)+' for '+DAY_LONG[new Date(x.date).getUTCDay()]})()`));
+  assert.match(await text('.cal-cut'), /^Order by [A-Z][a-z]{2}, \d{1,2}:\d{2} [ap]m for [A-Z][a-z]+day$/);
   await shot('03-calendar-next-delivery', '.cal-card');
   // walk the weeks: find the skipped Saturday and the one-time order, each with its mark and line
   const findWeek = async date => { for (let i = 0; i < 5 && !(await strip()).some(c => c[0] === date); i++) await tap('[data-a="calweek"][data-d="1"]'); };
@@ -190,9 +193,12 @@ try {
   const empty = (await strip()).find(c => !c[1])[0];
   await tap(`[data-a="calday"][data-d="${empty}"]`);
   assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(empty)})`)} · No delivery`);
-  // arrows stop 4 weeks ahead and 4 weeks back
+  // arrows stop 4 weeks ahead and 4 weeks back; focus stays on the arrow, and at the last week goes to its first day
+  const focused = () => evaluate(`(()=>{const e=document.activeElement;return e?.dataset.a==='calweek'?'arrow '+e.dataset.d:e?.dataset.a==='calday'?'day '+e.dataset.d:e?.tagName})()`);
+  if (!(await evaluate(q('[data-a="calweek"][data-d="1"]') + '.disabled'))) { await tap('[data-a="calweek"][data-d="1"]'); assert.equal(await focused(), 'arrow 1', 'focus stays on Next week'); }
   for (let i = 0; i < 6; i++) if (!(await evaluate(q('[data-a="calweek"][data-d="1"]') + '.disabled'))) await tap('[data-a="calweek"][data-d="1"]');
   assert.equal((await strip())[0][0], add(mon, 28), 'next week stops 4 weeks ahead');
+  assert.equal(await focused(), 'day ' + add(mon, 28), 'at the last week, focus moves to its first day');
   await shot('06-calendar-four-weeks-ahead', '.cal-card');
   for (let i = 0; i < 10; i++) if (!(await evaluate(q('[data-a="calweek"][data-d="-1"]') + '.disabled'))) await tap('[data-a="calweek"][data-d="-1"]');
   assert.equal((await strip())[0][0], add(mon, -28), 'previous week stops 4 weeks back');
@@ -261,10 +267,35 @@ try {
   assert.equal(await evaluate(`calDays()[${JSON.stringify(sat)}].status`), 'off');
   await tap('[data-a="calweek"][data-d="1"]');
   assert.equal((await strip()).find(c => c[0] === backSat)?.[1], 'upcoming', 'back on the week after');
+  // a one-time order on a paused Saturday: the day is upcoming and lists only what comes, not the paused paneer
+  const ghee = await api('/orders', { date: pausedSat, items: [{ variant_id: 3, qty: 1 }], pay: 'cod' });
+  await evaluate(`refresh().then(()=>{S.cal={sel:${JSON.stringify(pausedSat)},week:null};render()})`); await until(`S.orders.some(o=>o.id===${ghee.id})`); await settle();
+  assert.equal((await strip()).find(c => c[0] === pausedSat)?.[1], 'upcoming');
+  assert.equal(await line(), `${await evaluate(`DS(${JSON.stringify(pausedSat)})`)} · Upcoming / 1 × Ghee 250 ml · ₹350`);
+  await api(`/orders/${ghee.id}/cancel`, {});
   await api(`/subs/${plan.id}`, { action: 'resume' }, 'PATCH');
+  // a next delivery beyond the last week the arrows reach: the line describes a day of the week on show
+  await evaluate(`refresh().then(()=>{S.cal={sel:${JSON.stringify(add(mon, 45))},week:null};render()})`); await until('!!' + q('.cal-strip')); await settle();
+  const shown = await strip();
+  assert.equal(shown[0][0], add(mon, 28));
+  const selDay = shown.find(c => c[3])?.[0];
+  assert.ok(selDay, 'a day of the shown week is selected');
+  assert.ok((await line()).startsWith(await evaluate(`DS(${JSON.stringify(selDay)})`)), 'the line is about that day');
+  await evaluate('S.cal=null;render()');
   console.log('Calendar: a plan paused across a whole week is amber and reads Paused; the next week is blue');
 
-  // 6. No sideways scroll on Home with the calendar or on the Wallet tab
+  // 6. No delivery days open for the apartment: the calendar says so and how to arrange one
+  await api('/admin/communities/1', { days: '' }, 'PUT', true);
+  await evaluate('refresh().then(render)'); await until('!!' + q('.cal-cut.none')); await settle();
+  assert.equal(await text('.cal-cut'), 'No open delivery days right now. Message us on WhatsApp and we will arrange one.');
+  assert.match(await evaluate(q('.cal-cut a') + '.href'), /^https:\/\/wa\.me\//);
+  await tapTargets('.cal-cut a');
+  await shot('10-calendar-no-open-days', '.cal-cut');
+  await api('/admin/communities/1', { days: '6,0,1' }, 'PUT', true);
+  await evaluate('refresh().then(render)'); await until('!' + q('.cal-cut.none')); await settle();
+  console.log('Calendar: cutoff line, focus on the arrows, only what comes on a day, selection in the shown week, no-open-days message');
+
+  // 7. No sideways scroll on Home with the calendar or on the Wallet tab
   await tabTo('shop');
   await noSideways('Home with calendar');
   await tabTo('wallet'); await noSideways('Wallet tab');

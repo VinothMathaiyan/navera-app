@@ -259,6 +259,8 @@ body:has(.order-dialog){overflow:hidden}
 .cal-legend i{width:8px;height:8px;border-radius:50%}
 .cal-day{border-top:1px solid var(--nv-border);margin:10px 8px 0;padding-top:10px}
 .cal-day p{margin:0;font-size:14.5px}
+.cal-cut{margin:8px 8px 0;padding-top:8px;border-top:1px solid var(--nv-border);font-size:13.5px;color:var(--nv-text-muted)}
+.cal-cut a{padding:12px 0;color:var(--nv-green-700);font-weight:600} /* a 44 px tap area without spreading the lines */
 .cal-day .cl2{display:flex;gap:6px;white-space:nowrap;min-width:0;margin-top:2px;color:var(--nv-text-muted)}
 .cal-day .cl2 .ci{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .cal-day .cl2 .ct{flex:none}
@@ -824,6 +826,9 @@ function calendarCard() {
   const c = S.cal ||= { sel: next?.date || today, week: null };
   const week = c.week ?? Math.max(-CAL_BACK, Math.min(CAL_AHEAD, Math.round((Date.parse(monday(c.sel)) - Date.parse(thisWeek)) / 6048e5)));
   const start = isoAdd(thisWeek, week * 7), dates = [...Array(7)].map((_, i) => isoAdd(start, i));
+  // the line always describes a day of the week on show: a next delivery beyond the last week the arrows reach
+  // leaves that week's first delivery (or its Monday) selected
+  if (c.sel < start || c.sel > dates[6]) c.sel = dates.find(d => by[d]) || start;
   const mark = { upcoming: 'Upcoming', delivered: 'Delivered', off: 'Skipped or paused' };
   const cells = dates.map(d => { const x = by[d], n = new Date(d);
     return `<button type="button" data-a="calday" data-d="${d}" class="${d === today ? 'today' : ''}${d === c.sel ? ' sel' : ''}" aria-pressed="${d === c.sel}"
@@ -831,10 +836,10 @@ function calendarCard() {
   const sel = by[c.sel], label = DS(c.sel);
   let line = `<p class="cl1"><b>${label}</b> · No delivery</p>`, full = '';
   if (sel) {
-    const items = [...sel.orders.map(o => o.items), ...sel.plan.map(e => lineText(e.s.items)), ...sel.off.map(e => lineText(e.s.items))].filter(Boolean).join(', ');
+    // what comes that day; a skipped or paused weekly delivery is listed only when nothing else comes
+    const items = (sel.status === 'off' ? sel.off.map(e => lineText(e.s.items)) : [...sel.orders.map(o => o.items), ...sel.plan.map(e => lineText(e.s.items))]).filter(Boolean).join(', ');
     const total = sel.orders.reduce((t, o) => t + o.total, 0) + sel.plan.reduce((t, e) => t + e.s.per_delivery, 0);
     const st = sel.status === 'off' ? (sel.off.every(e => e.u.skipped) ? 'Skipped' : 'Paused') : mark[sel.status];
-    // one line: only the item names shorten, so the date, total and status always show
     // two lines: the date and status, then the items and total; only the items shorten, and only when they don't fit
     line = `<p class="cl1"><b>${label}</b> · ${st}</p><p class="cl2"><span class="ci">${esc(items)}</span>${total ? ` <span class="ct">· ${inr(total)}</span>` : ''}</p>`;
     full = `${label} · ${items}${total ? ` · ${inr(total)}` : ''} · ${st}`; // the whole line for screen readers and a long press
@@ -846,7 +851,14 @@ function calendarCard() {
       <button type="button" data-a="calweek" data-d="1" aria-label="Next week" ${week >= CAL_AHEAD ? 'disabled' : ''}>${ICO['chevron-right'](20)}</button></div></div>
     <div class="cal-strip" data-week="${start}">${cells}</div>
     <div class="cal-legend"><span><i style="background:#2E8B57"></i>Delivered</span><span><i style="background:#2F6FD6"></i>Upcoming</span><span><i style="background:#D99A1E"></i>Skipped/Paused</span></div>
-    <div class="cal-day"${full ? ` title="${esc(full)}"` : ''}>${line}<button type="button" class="linkbtn" data-a="tab" data-t="deliveries">View in Deliveries ›</button></div></section>`;
+    <div class="cal-day"${full ? ` title="${esc(full)}"` : ''}>${line}<button type="button" class="linkbtn" data-a="tab" data-t="deliveries">View in Deliveries ›</button></div>
+    ${calCutoff()}</section>`;
+}
+// Under the calendar: the cutoff for the next open delivery, or what to do when the apartment has none open
+function calCutoff() {
+  const slot = S.slots.find(x => before(x.cutoff));
+  if (slot) return `<p class="cal-cut">Order by ${T(slot.cutoff)} for ${DAY_LONG[new Date(slot.date).getUTCDay()]}</p>`;
+  return `<p class="cal-cut none">No open delivery days right now. <a href="${waLink('Hi Navera, when is the next delivery to ' + cleanName(commName()) + '?')}" target="_blank" rel="noopener">Message us on WhatsApp</a> and we will arrange one.</p>`;
 }
 
 window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
@@ -1150,7 +1162,8 @@ async function walletToppedUp(w) {
 const DONE_SHORT = 'Not charged: your wallet was short. Add money or pay on delivery.';
 // once it is being prepared it can no longer go back to the wallet, so only pay on delivery is offered
 // Add money helps only before the delivery day (the server moves it back to the wallet only then); from that day it is pay on delivery
-const shortCanTopUp = o => o.status === 'placed' && o.date > todayIST();
+// and only while the order's plan still pays from the wallet: switched to Pay on delivery, the order stays that way
+const shortCanTopUp = o => o.status === 'placed' && o.date > todayIST() && S.subs.some(s => s.id === o.sub_id && s.pay_method === 'wallet');
 const shortText = o => shortCanTopUp(o) ? DONE_SHORT : 'Not charged: your wallet was short. This delivery is pay on delivery.';
 const walletShort = o => !!o.wallet_short && !o.paid && !isPastOrder(o);
 // One delivery date. Each part has one action: Skip a weekly delivery, Cancel a one-time order, or the tracker once it is being prepared.
@@ -1825,7 +1838,8 @@ const act = {
     if (c.sel < start || c.sel > isoAdd(start, 6)) { // the selection follows the week: its first delivery, else its Monday
       const by = calDays(); c.sel = [...Array(7)].map((_, i) => isoAdd(start, i)).find(x => by[x]) || start;
     }
-    render(); document.querySelector(`[data-a="calweek"][data-d="${d.d}"]:not([disabled])`)?.focus() || document.querySelector('.cal-strip button')?.focus();
+    render(); // focus stays on the arrow; at the last week, where it is disabled, it goes to the week's first day
+    (document.querySelector(`[data-a="calweek"][data-d="${d.d}"]:not([disabled])`) || document.querySelector('.cal-strip button'))?.focus();
   },
   goto(d) { if (d.s) nav.open({ k: 'sub', s: d.s }); else nav.tab(d.t); },
   back2() { nav.back(); },

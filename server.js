@@ -263,7 +263,10 @@ function remapPlan(s, start) {
 function moveStoppedPlans(uid = null, why = 'stopped') {
   const plans = uid ? q("select * from subs where status!='cancelled' and user_id=?", uid) : q("select * from subs where status!='cancelled'");
   for (const s of plans) {
-    if (!dayClosed(s)) continue;
+    if (!dayClosed(s)) { // its day is open again (moved back, or the owner reopened it): a pending apartment move is off
+      if (s.moved_reason === 'apartment-pending') run('update subs set moved_reason=null where id=?', s.id);
+      continue;
+    }
     const u = one('select * from users where id=?', s.user_id), first = u && slots(u.community_id, 1)[0]?.date;
     if (!first) continue; // the apartment has no delivery day open at all: nothing to move to
     // a plan that could not move when the customer changed apartment keeps that reason for when it does move
@@ -656,21 +659,23 @@ const patchSub = c => {
 R('PATCH', '/api/subs/(\\d+)', 'user', patchSub);
 R('PUT', '/api/subs/(\\d+)', 'user', c => {
   if (c.b.action) return patchSub(c);
-  let s = mySub(c);
-  // the payment switch first, so new items are checked against the method the plan will use
-  if (c.b.pay !== undefined) {
-    if (c.b.pay === 'wallet' && s.pay_method !== 'wallet' && !walletCovers(c.u, subOut(s).per_delivery))
-      bad('Your wallet does not cover one delivery. Add money first, or keep Pay on delivery.', 402);
-    run('update subs set pay_method=? where id=?', c.b.pay === 'wallet' ? 'wallet' : 'cod', s.id);
-    s = one('select * from subs where id=?', s.id);
-  }
-  if (c.b.items) { const rows = weeklyRows(c.b.items, planItems(s.id)); checkWalletRaise(c.u, s, rows); setSubItems(s.id, rows); }
-  if (c.b.every !== undefined) { if (Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.'); run('update subs set every=1 where id=?', s.id); }
-  if (c.b.status !== undefined) {
-    if (!['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
-    run('update subs set status=?, paused_from=null, paused_until=null where id=?', c.b.status, s.id);
-  }
-  if (c.b.paused_until !== undefined) run('update subs set paused_from=null, paused_until=? where id=?', c.b.paused_until || null, s.id);
+  const s = mySub(c);
+  // Every check runs before anything is saved, so one request is applied whole or not at all. New items are checked
+  // against the payment method the plan will have; a switch to the wallet must cover a delivery with the new items.
+  const pay = c.b.pay === undefined ? s.pay_method : c.b.pay === 'wallet' ? 'wallet' : 'cod';
+  const rows = c.b.items ? weeklyRows(c.b.items, planItems(s.id)) : null;
+  if (pay === 'wallet' && s.pay_method !== 'wallet' && !walletCovers(c.u, rows ? perDelivery(rows) : subOut(s).per_delivery))
+    bad('Your wallet does not cover one delivery. Add money first, or keep Pay on delivery.', 402);
+  if (rows) checkWalletRaise(c.u, { ...s, pay_method: pay }, rows);
+  if (c.b.every !== undefined && Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.');
+  if (c.b.status !== undefined && !['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
+  tx(() => {
+    if (c.b.pay !== undefined) run('update subs set pay_method=? where id=?', pay, s.id);
+    if (rows) setSubItems(s.id, rows);
+    if (c.b.every !== undefined) run('update subs set every=1 where id=?', s.id);
+    if (c.b.status !== undefined) run('update subs set status=?, paused_from=null, paused_until=null where id=?', c.b.status, s.id);
+    if (c.b.paused_until !== undefined) run('update subs set paused_from=null, paused_until=? where id=?', c.b.paused_until || null, s.id);
+  });
   return subOut(one('select * from subs where id=?', s.id));
 });
 R('POST', '/api/subs/(\\d+)/skip', 'user', c => {

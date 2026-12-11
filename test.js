@@ -558,6 +558,31 @@ assert.equal((await call('GET', '/orders', null, X2.h)).j.filter(o => o.sub_id =
 await call('PUT', '/admin/communities/4', { days: '6,0,1' }, admin);
 await call('PUT', '/admin/communities/6', { days: '6,0,1' }, admin);
 
+// one request that switches a plan to the wallet and raises its items is applied whole or not at all
+clock.now = () => IST('2026-12-31T19:00:00');
+const Hb = await signup('9876500048', 'Hiba');
+const hbp = (await call('POST', '/subs', { date: '2027-01-02', items: items(1, 0), every: 1, pay: 'cod' }, Hb.h)).j;
+await call('POST', '/admin/wallet', { phone: '9876500048', amount: 250 }, admin); // covers one paneer, not two
+let hbr = await call('PUT', `/subs/${hbp.id}`, { pay: 'wallet', items: items(2, 0) }, Hb.h);
+assert.equal(hbr.s, 402);
+let hbs = (await call('GET', '/subs', null, Hb.h)).j.find(x => x.id === hbp.id);
+assert.deepEqual([hbs.pay_method, hbs.items[0].qty], ['cod', 1], 'nothing saved when the request is refused');
+hbr = await call('PUT', `/subs/${hbp.id}`, { pay: 'wallet', items: items(1, 0) }, Hb.h);
+assert.equal(hbr.s, 200); assert.equal(hbr.j.pay_method, 'wallet');
+
+// a pending apartment move is dropped once the plan's day is open again: a later day stop is not "changed apartment"
+const Ka = await signup('9876500049', 'Kala'); await call('PUT', '/me', { community_id: 9 }, Ka.h);
+const kap = (await call('POST', '/subs', { date: '2027-01-02', items: items(1, 0), every: 1, pay: 'cod' }, Ka.h)).j;
+await call('PUT', '/admin/communities/10', { days: '' }, admin);
+await call('PUT', '/me', { community_id: 10 }, Ka.h); // nowhere to move to yet
+await call('PUT', '/me', { community_id: 9 }, Ka.h); // and back: Saturday is open, the plan never moved
+await call('PUT', '/admin/communities/9', { days: '0,1' }, admin); // later the owner stops Saturdays here
+let kas = (await call('GET', '/subs', null, Ka.h)).j.find(x => x.id === kap.id);
+assert.deepEqual([kas.moved_from, kas.moved_reason], [6, 'stopped']);
+assert.deepEqual((await call('GET', '/admin/day-requests', null, admin)).j.filter(x => x.phone === '9876500049').map(x => x.reason), ['day stopped']);
+await call('PUT', '/admin/communities/9', { days: '6,0,1' }, admin);
+await call('PUT', '/admin/communities/10', { days: '6,0,1' }, admin);
+
 // a COMMIT that fails (here: a deferred foreign key) leaves the next save fully all-or-nothing
 const { db, tx } = testHooks;
 db.exec('create table tp(id integer primary key); create table tc(pid integer references tp(id) deferrable initially deferred)');
