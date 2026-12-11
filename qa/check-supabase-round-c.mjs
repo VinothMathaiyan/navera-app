@@ -4,7 +4,9 @@
 // Test number 9000000001, code 123456: start a plan (2 x 200 g, Saturday, pay on delivery), skip and undo a date, pause
 // 2 deliveries, resume, switch payment to the wallet with the inline Add money, add ghee to the next delivery, send a day
 // request, cancel the plan. Each run adds test money to the wallet (one delivery) and one day request, and leaves the
-// plan cancelled and the ghee order cancelled. A delivered order is rated when there is one not yet rated.
+// plan cancelled and the ghee orders cancelled. A delivered order is rated when there is one not yet rated; rating it
+// again is refused. The plan-moved notice and "Being prepared" are shown from a changed app_plan answer (no apartment in
+// DEV stops a weekday); Change day from that notice is real and carries a skipped date to the new day.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -43,6 +45,7 @@ async function wait(fn, label, tries = 200) {
 }
 let socket;
 const errors = [], linkPlan = [], linkBodies = [];
+let planFake = null;
 try {
   const debug = await wait(() => fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0], 'Chrome startup');
   const target = await (await fetch('http://127.0.0.1:' + debug + '/json/new?about:blank', { method: 'PUT' })).json();
@@ -54,7 +57,13 @@ try {
     if (m.id) { const [ok, no] = calls.get(m.id); calls.delete(m.id); m.error ? no(Error(m.error.message)) : ok(m.result); }
     else if (m.method === 'Fetch.requestPaused') {
       const r = m.params.request, requestId = m.params.requestId;
-      if (r.url.includes('/config.js')) // config.js for this run: Supabase mode
+      if (m.params.responseStatusCode !== undefined) { // app_plan's answer: changed only while planFake is set
+        if (!planFake || m.params.responseStatusCode !== 200) return void cdp('Fetch.continueRequest', { requestId });
+        cdp('Fetch.getResponseBody', { requestId }).then(({ body, base64Encoded }) => {
+          const p = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString() : body);
+          cdp('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: m.params.responseHeaders, body: Buffer.from(JSON.stringify(p && planFake(p))).toString('base64') });
+        });
+      } else if (r.url.includes('/config.js')) // config.js for this run: Supabase mode
         cdp('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(supaConfig).toString('base64') });
       else if (r.method === 'POST' && linkPlan.length) { // app_link_account answered by this script (the test numbers already have accounts)
         linkBodies.push(JSON.parse(r.postData || '{}'));
@@ -108,7 +117,8 @@ try {
   const tabTo = async t => { await tap(`nav.bottom-nav [data-t="${t}"]`); await until(`S.tab==="${t}" && !topScreen() && !NAV.busy`); await settle(); };
 
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Log.enable');
-  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/config.js*' }, { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' }] });
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/config.js*' }, { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_link_account*' },
+    { urlPattern: SUPA_HOST + '/rest/v1/rpc/app_plan', requestStage: 'Response' }] });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
   await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('.pcard'));
   await evaluate('document.fonts.ready.then(()=>1)'); await sleep(300);
@@ -122,7 +132,8 @@ try {
   const uniqueDates = async () => { // the Deliveries list never shows a date twice
     const d = await evaluate('JSON.stringify(upcomingDays().map(x=>x.date))'), list = JSON.parse(d);
     assert.equal(new Set(list).size, list.length, 'a date shows once: ' + d);
-    const shown = await evaluate(`(()=>{const days=upcomingDays();return JSON.stringify(upcomingWeekly(new Set(days.map(x=>x.date)), subGroups()[0]||[]).map(x=>x.date).filter(d=>days.some(x=>x.date===d && (x.plan.length||x.orders.length))))})()`);
+    const shown = await evaluate(`(()=>{const days=upcomingDays();return JSON.stringify(upcomingWeekly(new Set(days.map(x=>x.date)), subGroups()[0]||[]).filter(x=>x.es.some(e=>!e.u.skipped && !e.u.paused)).map(x=>x.date).filter(d=>days.some(x=>x.date===d && (x.plan.length||x.orders.length))))})()`);
+    // (a skipped or paused date stays listed with Undo or Resume, as in local mode)
     assert.equal(shown, '[]', 'a plan date shown as a delivery card is not listed again under Upcoming weekly dates');
   };
 
@@ -135,6 +146,10 @@ try {
   await until('S.me?.phone==="9000000001" && !S.loading && !S.loginOpen && !NAV.busy'); await settle();
   const left = await planNow();
   if (left) { await evaluate(`api('/subs/${left.id}','PATCH',{action:'cancel'})`); console.log('A plan left by an earlier run was cancelled first'); }
+  // and ghee orders an interrupted run left open (this test account orders ghee only in this check)
+  const leftGhee = await evaluate('refresh().then(()=>S.orders.filter(o=>o.can_cancel && o.detail.every(l=>l.kind==="ghee")).map(o=>o.id))');
+  for (const id of leftGhee) await api_cancel(id);
+  if (leftGhee.length) console.log('Ghee orders left by an earlier run were cancelled first:', leftGhee.length);
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await evaluate('refresh().then(render)'); await settle();
   assert.match(await text(), /Fresh Paneer, Every Week Get paneer every week/, 'Account offers a weekly plan');
 
@@ -150,6 +165,8 @@ try {
   } else console.log('Rate: every delivered order is already rated (rated on an earlier run)');
   const rated = await evaluate('S.orders.find(o=>o.status==="delivered" && o.reviewed)?.id ?? null');
   if (rated != null) {
+    assert.equal(await evaluate(`api('/reviews','POST',{order_id:${rated},rating:4,text:''}).then(()=>'saved',e=>e.message)`), 'You have already rated this order. Thank you.');
+    console.log('A second rating is refused with the database message');
     await evaluate(`nav.open({k:'detail',o:${rated}})`); await until('!!S.detail'); await settle();
     assert.doesNotMatch(await text(), /Rate/, 'a rated order offers no Rate button'); await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
   }
@@ -157,7 +174,8 @@ try {
   // 1. Start a plan from checkout: 2 x 200 g, Every week, Saturday, pay on delivery
   const p200 = await evaluate('S.cat.products.flatMap(p=>p.variants).find(v=>v.price===165).id');
   const per = 2 * await evaluate(`variant(${p200}).weekly_price`);
-  await evaluate(`S.cart={${p200}:2};saveCart();nav.tab("shop")`); await until('S.tab==="shop" && !NAV.busy'); await settle();
+  const ghee = await evaluate('S.cat.products.find(p=>p.kind==="ghee").variants[0].id');
+  await evaluate(`S.cart={${p200}:2,${ghee}:1};saveCart();nav.tab("shop")`); await until('S.tab==="shop" && !NAV.busy'); await settle();
   assert.match(await text('.subpromo'), /Fresh Paneer, Every Week .*Start/);
   await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
   // "None of these days work?" on checkout: the day request goes to app_day_request
@@ -165,16 +183,25 @@ try {
   await tap('[data-a="drday"][data-day="4"]'); await type('#dr-note', 'QA: Thursdays would suit us');
   await evaluate('S.dayReq.note=document.getElementById("dr-note").value');
   await shot('02-day-request', 'dialog');
-  await tap('[data-a="senddayreq"]'); await until('S.dayReqSent && !S.dayReq && !NAV.busy'); await settle();
-  assert.match(await text(), /Thanks\. For now we deliver on the days above\./);
-  console.log('Day request sent (Thursday, with a note)');
+  await tap('[data-a="senddayreq"]');
+  // the database takes 5 requests a day per customer; after that its own message shows in the sheet
+  const LIMIT = 'Thanks, we have your requests. Our team will reach out.';
+  await until(`(S.dayReqSent && !S.dayReq && !NAV.busy) || document.getElementById('dr-err')?.textContent===${JSON.stringify(LIMIT)}`); await settle();
+  if (await evaluate('!!S.dayReq')) {
+    await shot('02b-day-request-limit', 'dialog');
+    await evaluate('nav.back()'); await until('!S.dayReq && topScreen()?.k==="co" && !NAV.busy'); await settle();
+    console.log('Day request: refused with the database\'s message (5 already today)');
+  } else {
+    assert.match(await text(), /Thanks\. For now we deliver on the days above\./);
+    console.log('Day request sent (Thursday, with a note)');
+  }
   await tap('.seg button:nth-child(2)'); await until('S.co.mode==="repeat"'); await settle();
   assert.equal(await evaluate('S.co.pay'), 'cod', 'Pay on delivery');
   assert.doesNotMatch(await text(), /Weekly saving|save \d+%|You save/i, 'no saving: the weekly price equals the normal price today');
   const sat = await evaluate(`S.slots.find(s=>new Date(s.date).getUTCDay()===6)?.date`);
   assert.ok(sat, 'a Saturday is open');
-  const satChips = await evaluate(`[...document.querySelectorAll('[data-a="date"]')].map(b=>b.dataset.d)`);
-  assert.equal(new Set(satChips.map(d => new Date(d).getUTCDay())).size, satChips.length, 'one date per weekday for a new plan');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="date"]')].map(b=>b.dataset.d)`), await evaluate('S.slots.map(s=>s.date)'), 'every open date is offered');
+  assert.match(await text(), /The ghee comes once, with this first delivery\./);
   await tap(`[data-a="date"][data-d="${sat}"]`); await until(`S.co.date===${JSON.stringify(sat)}`); await settle();
   await shot('03-checkout-every-week', '.seg');
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
@@ -183,12 +210,17 @@ try {
   let plan = await planNow();
   assert.equal(new Date(plan.start_date).getUTCDay(), 6, 'Saturdays');
   assert.deepEqual([plan.pay_method, plan.items.map(i => i.qty + ' x ' + i.label), plan.per_delivery], ['cod', ['2 x 200 g'], per]);
-  assert.equal(plan.upcoming.length, 4, 'the next 4 plan dates');
-  console.log('Plan started: Saturdays, 2 x 200 g,', inr(per), 'pay on delivery; first', sat);
+  assert.equal(plan.upcoming.length, 5, 'the next 5 plan dates');
+  assert.equal(plan.upcoming[0].date, sat, 'the plan starts on the date chosen');
+  await evaluate('refresh()');
+  const firstGhee = await evaluate(`S.orders.find(o=>o.status!=="cancelled" && o.date===${JSON.stringify(sat)} && o.detail.every(l=>l.kind==="ghee"))`);
+  assert.ok(firstGhee, 'the ghee is a one-time order on the first delivery, saved with the plan');
+  console.log('Plan started: Saturdays, 2 x 200 g,', inr(per), 'pay on delivery; first', sat, '; ghee', firstGhee.ref, 'with it (one call)');
 
   // Deliveries: the plan card and its upcoming dates; Home's calendar shows them
   await toDeliveries();
   assert.match(await text('.plan-card'), new RegExp(`Your weekly plan Manage Saturdays 2 × Fresh Paneer 200 g · ${inr(per)} · Pay on delivery`));
+  assert.deepEqual(await evaluate(`(()=>{const d=upcomingDays().find(x=>x.date===${JSON.stringify(sat)});return [d.plan.length,d.orders.length]})()`), [1, 1], 'the first delivery: plan and ghee in one card');
   await uniqueDates();
   await shot('05-deliveries-plan');
   await evaluate('nav.tab("shop")'); await until('S.tab==="shop" && !NAV.busy'); await settle();
@@ -216,7 +248,7 @@ try {
   await shot('08-manage-break', 'dialog');
   await tap('[data-a="pause"][data-w="d2"]'); await toast('Deliveries paused'); await settle();
   plan = await planNow();
-  assert.deepEqual(plan.upcoming.map(u => u.paused), [true, true, false, false], 'the next 2 dates are paused');
+  assert.deepEqual(plan.upcoming.map(u => u.paused), [true, true, false, false, false], 'the next 2 dates are paused');
   assert.equal(plan.back_on, dates[2]);
   assert.match(await text('.plan-card'), new RegExp(`Paused · Back on ${await DSx(dates[2])}`));
   await uniqueDates();
@@ -254,7 +286,6 @@ try {
   console.log('Payment switched to Wallet', avail < per ? '(inline Add money first)' : '(the wallet already covered it)');
 
   // 6. Ghee on the next delivery: a one-time order joining the plan's date, shown as one delivery
-  const ghee = await evaluate('S.cat.products.find(p=>p.kind==="ghee").variants[0].id');
   await evaluate(`S.cart={${ghee}:1};saveCart();S.co.mode="once";S.co.dateTouched=false;nav.tab("shop")`); await until('S.tab==="shop" && !NAV.busy'); await settle();
   await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
   const next = plan.next_open;
@@ -263,25 +294,55 @@ try {
   await evaluate('S.co.pay="cod";S.co.picked=true;render()'); await settle();
   await shot('11-ghee-add-to-delivery', `[data-a="date"][data-d="${next}"]`);
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
-  const gheeOrder = await evaluate(`S.orders.find(o=>o.status!=="cancelled" && o.date===${JSON.stringify(next)} && o.detail.every(l=>l.kind==="ghee"))`);
+  const gheeOrder = await evaluate(`S.orders.filter(o=>o.status!=="cancelled" && o.date===${JSON.stringify(next)} && o.detail.every(l=>l.kind==="ghee")).sort((a,b)=>b.created_at-a.created_at)[0]`);
   assert.ok(gheeOrder, 'the ghee order is on the plan\'s date');
   await toDeliveries();
   const day = await evaluate(`(()=>{const d=upcomingDays().find(x=>x.date===${JSON.stringify(next)});return d&&[d.plan.length,d.orders.length]})()`);
-  assert.deepEqual(day, [1, 1], 'one delivery: the weekly paneer and the ghee');
+  assert.deepEqual(day, [1, next === sat ? 2 : 1], 'one delivery: the weekly paneer and the ghee');
   await uniqueDates();
   await shot('12-deliveries-plan-and-ghee');
   console.log('Ghee', gheeOrder.ref, 'added to the', next, 'delivery: one card with the weekly paneer');
 
-  // 7. Cancel the plan (Manage > Need a break > Cancel plan), then the ghee order
+  // 7. Being prepared: a date past its cutoff whose weekly order is still being made (app_plan state 'preparing')
+  planFake = p => ({ ...p, dates: p.dates.map((d, i) => i === 0 ? { ...d, state: 'preparing' } : d) });
+  await evaluate('refresh().then(render)'); await settle();
+  assert.match(await text(), /Being prepared/);
+  await shot('13-being-prepared');
+  console.log('A preparing date shows Being prepared');
+
+  // 8. The plan moved by the database (the apartment stopped Wednesdays): the notice, then Change day (real)
+  const movedUntil = await evaluate('isoAdd(todayIST(), 10)');
+  planFake = p => ({ ...p, moved_from_weekday: 3, moved_until: movedUntil, moved_reason: 'day_stopped' });
+  await evaluate('refresh().then(render)'); await settle();
+  assert.match(await text('.dnotice.moved'), /Wednesday deliveries have stopped for your apartment\. Your next delivery is .* Change day/);
+  planFake = p => ({ ...p, moved_from_weekday: 3, moved_until: movedUntil, moved_reason: 'changed_apartment' });
+  await evaluate('refresh().then(render)'); await settle();
+  assert.match(await text('.dnotice.moved'), /Wednesday isn't a delivery day for Casagrand Irene\./);
+  await tap('.dnotice.moved [data-a="changeday"]'); await until('!!document.querySelector(".dnotice.moved .chip")'); await settle();
+  await shot('14-moved-change-day', '.dnotice.moved');
+  plan = await planNow();
+  const skipD = plan.upcoming.find(u => !u.locked && !u.skipped && !u.paused && u.date !== next)?.date || plan.upcoming.at(-1).date;
+  await evaluate(`api('/subs/${plan.id}/skip','POST',{date:${JSON.stringify(skipD)}})`);
+  planFake = null; // what the database answers from here
+  await tap('.dnotice.moved [data-a="planday"][data-day="0"]'); await toast('Your weekly plan now comes on Sundays'); await settle();
+  plan = await planNow();
+  assert.equal(new Date(plan.start_date).getUTCDay(), 0, 'Sundays');
+  const moved = await evaluate(`isoAdd(${JSON.stringify(skipD)}, 1)`);
+  assert.equal(plan.upcoming.find(u => u.date === moved)?.skipped, true, 'the skipped Saturday moved to its Sunday');
+  assert.equal(await evaluate('!!document.querySelector(".dnotice.moved")'), false, 'the notice is gone');
+  assert.match(await text('.plan-card'), /Sundays/);
+  console.log('Moved notice (both reasons); Change day to Sundays; the skip on', skipD, 'is now on', moved);
+
+  // 9. Cancel the plan (Manage > Need a break > Cancel plan), then the ghee orders
   await tap('.plan-card [data-a="manage"]'); await until('topLayer()?.k==="manage"'); await settle();
   await tap('[data-a="managebreak"]'); await until('S.manageBreak===true'); await settle();
   await tap('[data-a="cancelsub"]'); await toast('Weekly plan cancelled'); await until('!topScreen() && !NAV.busy'); await settle();
   assert.equal(await planNow(), null, 'no plan');
   assert.equal(await evaluate('!!document.querySelector(".plan-card")'), false);
-  await api_cancel(gheeOrder.id);
+  await api_cancel(gheeOrder.id); if (firstGhee.id !== gheeOrder.id) await api_cancel(firstGhee.id);
   await evaluate('refresh().then(render)'); await settle();
-  await shot('13-plan-cancelled');
-  console.log('Plan cancelled; ghee order', gheeOrder.ref, 'cancelled');
+  await shot('15-plan-cancelled');
+  console.log('Plan cancelled; ghee orders', firstGhee.ref, gheeOrder.ref, 'cancelled');
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
   await tap('[data-a="logout"]'); await until('!S.me && !S.token && !NAV.busy');
 

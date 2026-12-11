@@ -954,7 +954,7 @@ function checkoutPage() {
     : `<p class="muted">Your weekly plan is paused. Resume it in Deliveries to add to it.</p>`;
   else if (addTo) dateCard = `<button type="button" class="radio ${co.date === addTo.date ? 'on' : ''}" data-a="date" data-d="${addTo.date}" aria-pressed="${co.date === addTo.date}"><span class="dot"></span><span>Add to your ${DS(addTo.date)} delivery<small>Comes together with what is already on the way.</small></span></button>
       <div class="sec">Or choose another day</div>${chips(S.slots.filter(s => s.date !== addTo.date))}`;
-  else dateCard = chips(SUPA && repeat ? S.slots.filter((x, i, all) => all.findIndex(y => new Date(y.date).getUTCDay() === new Date(x.date).getUTCDay()) === i) : S.slots) + (repeat && mixed ? '<p class="muted" style="margin-top:8px">The ghee comes once, with this first delivery.</p>' : '');
+  else dateCard = chips(S.slots) + (repeat && mixed ? '<p class="muted" style="margin-top:8px">The ghee comes once, with this first delivery.</p>' : '');
   if (!guest && !plan && me.community_id) dateCard += dayReqLink();
   const cutoffNote = !guest && !plan && slot ? `<p class="muted" style="margin-top:8px">Order by ${T(slot.cutoff)}. Freshly prepared for your order.</p>` : '';
   let summary;

@@ -4,8 +4,7 @@
 // Round A: sign in, profile, catalog and delivery dates, one-time orders (place, list, cancel).
 // Round B: the wallet (balance, transactions, Add money with test payments, paying orders from the wallet).
 // Round C: the weekly plan (start, change items, day and payment, skip, pause, resume, cancel), day requests and ratings.
-// Not in the database yet: the plan moving by itself when the apartment stops its weekday (the app hides that notice),
-// and Refer & Earn (it says "Coming soon").
+// Not in the database yet: Refer & Earn (it says "Coming soon").
 (() => {
   const cfg = window.NAVERA_CONFIG || {};
   if (cfg.DATA_SOURCE !== 'supabase') return;
@@ -46,6 +45,7 @@
   const istIso = local => new Date(local + ':00+05:30').toISOString();
   const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
   let cat = null;
+  let myArea = null; // the signed-in customer's apartment, for the plan's "day stopped" check
   const packs = {}; // product uuid -> its price, weekly price, label and name, from the catalog
   const cutoffOf = date => istIso(addDays(date, -1) + 'T' + (cat?.cutoff_time || '18:00'));
 
@@ -126,6 +126,7 @@
     const r = await sb.from('customers').select('id,name,phone,delivery_area_id,flat,email,date_of_birth,family_size,notify_plan_reminders,notify_offers,referral_code')
       .eq('id', link.customer_id).single();
     if (r.error) raise(r.error, r.status);
+    myArea = r.data.delivery_area_id;
     return r.data;
   }
   const meOut = (c, w) => ({ ...funds(w), id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '', ref_code: c.referral_code || '',
@@ -242,20 +243,25 @@
   function planOut(p) {
     const items = (p.items || []).map(i => { const k = packs[i.product_id] || {};
       return { variant_id: num(i.product_id), qty: i.quantity, label: k.label || '', name: k.name || productName(i.name), price: k.price ?? Number(i.price), weekly: Number(i.price) }; });
+    // dates from today: 'preparing' is past its cutoff with the weekly order on its way ("Being prepared"); 'ordered' has
+    // its order, which the Deliveries list shows instead of the plan date
     const upcoming = (p.dates || []).map(d => { const cutoff = cutoffOf(d.date);
-      return { date: d.date, skipped: d.state === 'skipped', paused: d.state === 'paused', locked: Date.now() >= Date.parse(cutoff), cutoff }; });
+      return { date: d.date, skipped: d.state === 'skipped', paused: d.state === 'paused', locked: d.state === 'preparing' || d.state === 'ordered' || Date.now() >= Date.parse(cutoff), cutoff }; });
     const goes = upcoming.filter(u => !u.skipped && !u.paused), open = goes.filter(u => !u.locked);
     const full = items.reduce((t, i) => t + i.price * i.qty, 0), per = Number(p.per_delivery);
     // paused_until is the first plan date that delivers again; no date: paused until the customer resumes
     const paused = p.status === 'paused' && (!p.paused_until || p.paused_until > todayIst());
-    return { id: num(p.id), start_date: p.dates?.[0]?.date || null, every: 1, status: 'active', pay_method: p.payment_choice,
+    const days = cat?.areas?.find(a => a.id === myArea)?.delivery_days;
+    return { id: num(p.id), start_date: p.dates?.[0]?.date || p.started_on || null, every: 1, status: 'active', pay_method: p.payment_choice,
       items, upcoming, full_price: full, saving: Math.max(0, full - per), per_delivery: per,
       paused, paused_open: paused && !p.paused_until, back_on: paused ? p.paused_until || null : null,
       next_delivery: goes[0]?.date || null, next_payment_date: goes[0]?.date || null,
       change_from: upcoming.find(u => !u.locked)?.date || null,
       next_open: (p.dates || []).find(d => d.state === 'upcoming' && !upcoming.find(u => u.date === d.date).locked)?.date || null,
-      // not in the database yet: a plan moved because the apartment stopped its weekday; never shown in Supabase mode
-      day_closed: false, moved_from: null, moved_reason: null };
+      // the apartment has no delivery on the plan's weekday (the database moves plans when it can, so this is rare)
+      day_closed: !!days && !days.includes(p.weekday),
+      // moved by the database: the apartment stopped the weekday, or the customer changed apartment (shown until moved_until)
+      moved_from: p.moved_from_weekday ?? null, moved_reason: p.moved_reason === 'changed_apartment' ? 'apartment' : 'stopped' };
   }
   const planItems = list => (list || []).map(i => ({ product_id: uuid(i.variant_id) || fail('That pack is not available.'), quantity: Number(i.qty) }));
   async function myPlanRow(id) {
@@ -263,19 +269,19 @@
     if (!p || num(p.id) !== Number(id)) fail('You have no weekly plan.', 404);
     return (planRow = p);
   }
-  const savePlan = (p, { items, weekday, pay } = {}) => rpc('app_plan_save', {
+  // ghee in an Every week cart (p_extra_items) is a one-time order on the plan's first delivery, paid the plan's way and
+  // saved in the same call: if the order is refused, the plan is not saved either
+  const extraArgs = (extra, ref) => extra?.length ? { p_extra_items: planItems(extra), p_extra_client_ref: ref || crypto.randomUUID() } : {};
+  const savePlan = (p, { items, weekday, pay, extra, ref } = {}) => rpc('app_plan_save', {
     p_items: items || p.items.map(i => ({ product_id: i.product_id, quantity: i.quantity })),
-    p_weekday: weekday ?? p.weekday, p_payment_choice: pay || p.payment_choice });
-  // ghee in an Every week cart: a one-time order on the plan's delivery date
-  const extraOrder = (date, extra, pay, ref) => rpc('app_place_order', { p_items: planItems(extra), p_delivery_date: date,
-    p_payment_choice: pay === 'wallet' ? 'wallet' : 'cod', p_client_ref: ref || crypto.randomUUID(), p_address_note: null });
+    p_weekday: weekday ?? p.weekday, p_payment_choice: pay || p.payment_choice, ...extraArgs(extra, ref) });
   async function startPlan(b) {
     if (!cat) await catalog();
     if (await rpc('app_plan')) fail('You already have a weekly plan. Add these to it instead.', 409);
-    const r = await rpc('app_plan_save', { p_items: planItems(b.items), p_weekday: dow(b.date), p_payment_choice: b.pay === 'wallet' ? 'wallet' : 'cod' });
-    // the plan starts on its weekday's first open date; the ghee comes with that first delivery
-    const order = b.extra?.length ? await extraOrder(r.first_delivery, b.extra, b.pay, b.client_ref && b.client_ref + '-extra') : null;
-    return { id: num(r.plan_id), order_id: order ? num(order.order_id) : null, first_delivery: r.first_delivery };
+    // the plan starts on the date chosen at checkout; the ghee comes with that first delivery
+    const r = await rpc('app_plan_save', { p_items: planItems(b.items), p_weekday: dow(b.date), p_payment_choice: b.pay === 'wallet' ? 'wallet' : 'cod',
+      p_start_date: b.date, ...extraArgs(b.extra, b.client_ref && b.client_ref + '-extra') });
+    return { id: num(r.plan_id), order_id: r.extra_order ? num(r.extra_order.order_id) : null, first_delivery: r.first_delivery };
   }
   async function patchPlan(id, b) {
     const p = await myPlanRow(id);
@@ -289,8 +295,17 @@
       if (b.date && b.date !== date) fail('Your plan changed. Please check the date and try again.', 409);
       const merged = p.items.map(i => ({ product_id: i.product_id, quantity: i.quantity }));
       for (const a of planItems(b.items)) { const m = merged.find(i => i.product_id === a.product_id); if (m) m.quantity += a.quantity; else merged.push(a); }
-      if (b.items?.length) await savePlan(p, { items: merged });
-      const order = b.extra?.length ? await extraOrder(date, b.extra, b.pay, b.client_ref && b.client_ref + '-extra') : null;
+      // app_plan_save puts the ghee on the plan's first open date; when that date is skipped or paused, the ghee is a
+      // separate order on the next delivery (app_plan_save's p_start_date would move the plan's start instead)
+      const first = planOut(p).upcoming.find(u => !u.locked)?.date, ref = b.client_ref && b.client_ref + '-extra';
+      let order = null;
+      // one call when the ghee goes on the plan's first open date with the plan's own payment method
+      if (first === date && (b.pay === 'wallet' ? 'wallet' : 'cod') === p.payment_choice) order = (await savePlan(p, { items: merged, extra: b.extra, ref })).extra_order;
+      else {
+        if (b.items?.length) await savePlan(p, { items: merged });
+        if (b.extra?.length) order = await rpc('app_place_order', { p_items: planItems(b.extra), p_delivery_date: date,
+          p_payment_choice: b.pay === 'wallet' ? 'wallet' : 'cod', p_client_ref: ref || crypto.randomUUID(), p_address_note: null });
+      }
       return { ...(await plan())[0], added_from: date, order_id: order ? num(order.order_id) : null };
     }
     else fail('Unknown action');
