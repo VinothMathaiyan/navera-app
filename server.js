@@ -908,6 +908,10 @@ const json = (res, st, o) => { res.writeHead(st, { 'content-type': 'application/
 const TYPES = { '.html': 'text/html', '.json': 'application/json', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
 function serve(p, res) {
+  if (p === '/config.js' && ['local', 'supabase'].includes(ENV.NAVERA_DATA_SOURCE)) { // QA only: the browser checks choose the app's data source for their run
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+    return res.end(fs.readFileSync(path.join(ROOT, 'public', 'config.js'), 'utf8').replace(/DATA_SOURCE: '\w+'/, `DATA_SOURCE: '${ENV.NAVERA_DATA_SOURCE}'`));
+  }
   const f = path.normalize(path.join(ROOT, 'public', p === '/' ? 'index.html' : p === '/admin' ? 'admin.html' : p));
   if (!f.startsWith(path.join(ROOT, 'public')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) bad('Not found', 404);
   res.writeHead(200, { 'content-type': (TYPES[path.extname(f)] || 'text/plain') + '; charset=utf-8' });
