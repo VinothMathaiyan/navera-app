@@ -2,7 +2,7 @@
 
 Ordering, weekly plans (*Fresh Paneer, Every Week*, with a saving), a local prototype wallet, SMS login, WhatsApp updates,
 batch calculator, order tracking, farm/trust page, reviews, referrals and an owner dashboard,
-for paneer and ghee. No packages to install. Needs **Node 22.13 or newer**.
+for paneer and ghee. The web app and server need no packages; only the Android app does (`npm install`). Needs **Node 22.13 or newer**.
 
 ## Isolated customer preview
 
@@ -103,7 +103,28 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
   - `node qa/check-supabase-round-a.mjs`: sign-in, profile, one-time orders. Screenshots in `qa/supabase-round-a/`. The orders it makes stay in DEV, cancelled.
   - `node qa/check-supabase-round-c.mjs`: the weekly plan, day requests and ratings, with 9000000001. Screenshots in `qa/supabase-round-c/`. Each run adds one delivery's test money to that wallet the first time and a day request (the database takes 5 a day; after that the check expects its message); the plan and the ghee orders end cancelled. The plan-moved notice and "Being prepared" are shown from a changed `app_plan` answer, since no apartment in DEV stops a weekday; Change day from the notice is real.
   - `node qa/check-supabase-round-b.mjs`: the wallet, with 9000000002. Screenshots in `qa/supabase-round-b/`. Each run adds test money to that customer's DEV wallet (Rs 500 and the inline top-up) and leaves failed top-ups; its wallet order is cancelled. The first run on an empty wallet checks Rs 165 held and Rs 335 available exactly; later runs check the same amounts relative to the starting balance.
-- Both checks need `DATA_SOURCE: 'local'` saved in `config.js`: they switch the app to Supabase for their own run.
+- These checks switch the app to Supabase for their own run, and the local-mode checks in `qa/` switch it to local (`NAVERA_DATA_SOURCE`, read by `server.js` only when set), whichever is saved in `config.js`.
+
+## Build the Android app
+The customer app (`public/`) is also an Android app, **Navera Fresh** (`in.naverafresh.app`), made with Capacitor. It runs on Supabase DEV (`DATA_SOURCE: 'supabase'` in `public/config.js`) and needs no `server.js`.
+
+**Once, on your computer**
+1. Install **Node 22.13 or newer** and **Android Studio** (accept its suggested setup; it downloads the Android SDK).
+2. In this folder, run `npm install`.
+
+**Once, on your phone**
+1. Settings > About phone: tap **Build number** 7 times until it says you are a developer.
+2. Settings > System > Developer options: turn on **USB debugging**.
+3. Connect the phone with a USB cable. When the phone asks *Allow USB debugging?*, tap **Allow**.
+
+**Every time you want the latest app on the phone**
+1. Run `npm run android:sync` (copies `public/` into the Android project).
+2. Run `npm run android:open` (opens the project in Android Studio). The first time, wait until the bottom bar stops showing Gradle work.
+3. At the top of Android Studio, pick your phone in the device list, then press the green **Run** button (triangle, or Shift+F10). The app installs and opens on the phone.
+
+How it behaves: the Android Back button closes an open sheet, then goes back one screen, then from another tab goes to Home, and from Home closes the app. The status bar is brand green with light icons. WhatsApp and phone links open in WhatsApp and the phone app. Icon and splash are the Navera logo on cream (made from `public/logo.png`).
+Check: `node qa/check-android-app.mjs` (desktop Chrome, internet) serves `public/` without the server, checks Back, links, the status bar and that nothing calls `/api`. Screenshots in `qa/android-app/`.
+`android/` is committed without build outputs or `local.properties`; Android Studio makes those on your computer.
 
 ## Switching on the real services
 Copy `.env.example` to `.env` and fill in only what you have. The start-up line tells you what is live:
@@ -142,3 +163,4 @@ Back up `navera.db` daily.
 ## Files
 `server.js` backend and API, `public/index.html` customer app (installable from the phone browser menu), `public/config.js` the data source setting, `public/data-supabase.js` the Supabase calls,
 `public/admin.html` owner dashboard, `test.js` automatic checks, `.env.example` the keys you will need.
+`capacitor.config.json` and `android/` the Android app, `public/native.js` its Back button, status bar and outside links.

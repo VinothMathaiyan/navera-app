@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navera Fresh brand colours (same as public/index.html) -->
+    <color name="navera_cream">#F8F6F0</color>
+    <color name="navera_green">#2F5D3A</color>
+</resources>

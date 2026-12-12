@@ -23,12 +23,12 @@ const server = await start({ host: '127.0.0.1', port: 0 });
 const origin = 'http://127.0.0.1:' + server.address().port;
 const SUPA_HOST = 'https://rnwsmaktsklyyceyjtga.supabase.co';
 const config = fs.readFileSync(fileURLToPath(new URL('../public/config.js', import.meta.url)), 'utf8');
-assert.match(config, /DATA_SOURCE: 'local'/, 'the shipped default is local');
+assert.match(config, /DATA_SOURCE: '(local|supabase)'/, 'one data source is saved');
 assert.ok(config.includes(SUPA_HOST), 'config points at the DEV project');
 assert.match(config, /SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_[A-Za-z0-9_-]+'/, 'only the publishable key');
 for (const f of fs.readdirSync(fileURLToPath(new URL('../public/', import.meta.url)), { recursive: true }).filter(f => /\.(js|html|json)$/.test(f) && !/^vendor[\\/]/.test(f))) // no secret key in our own files (vendor/ is the supabase-js library)
   assert.ok(!/sb_secret_|eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJ[^"']*service_role/.test(fs.readFileSync(fileURLToPath(new URL('../public/' + f.replaceAll('\\', '/'), import.meta.url)), 'utf8')), 'secret key in public/' + f);
-const supaConfig = config.replace("DATA_SOURCE: 'local'", "DATA_SOURCE: 'supabase'");
+const supaConfig = config.replace(/DATA_SOURCE: '\w+'/, "DATA_SOURCE: 'supabase'");
 
 const profile = path.join(work, 'profile');
 const chrome = spawn(process.env.CHROME_PATH || path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),

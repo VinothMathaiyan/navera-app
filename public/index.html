@@ -431,6 +431,8 @@ body:has(.order-dialog){overflow:hidden}
   .sheet{position:absolute;left:0;top:0;width:100%;max-width:none;max-height:none;overflow:visible;padding:0;border-radius:0}
   .noprint{display:none!important}
 }
+/* Android app (html.native, set by public/native.js): the strip under the status bar is brand green */
+html.native body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--nv-green-700);z-index:8;pointer-events:none}
 </style>
 <link rel="stylesheet" href="/wallet.css">
 </head>
@@ -605,6 +607,20 @@ window.addEventListener('popstate', ({ state }) => {
   applyNav(st.tab, st.L || [], st.d ?? (st.L || []).length, 'back');
   after?.();
 });
+// Android Back button (public/native.js, Android app only): close the open sheet the way its own close does, else go back
+// one screen, else return to Home. Returns false on Home with nothing open, and the app then closes.
+function appBack() {
+  if (NAV.busy) return true; // a Back or tab switch is already on its way
+  const sheet = [...document.querySelectorAll('dialog[open]')].pop();
+  if (sheet) { // the same as Escape: each sheet's cancel handler closes it, or keeps it open while a payment is running
+    const e = new Event('cancel', { cancelable: true });
+    sheet.dispatchEvent(e);
+    if (e.defaultPrevented) return true;
+  }
+  if (NAV.d > 0) { nav.back(); return true; }
+  if (NAV.tab !== 'shop') { nav.tab('shop'); return true; }
+  return false;
+}
 // On app start, leftover screens from before a reload are not reopened: go back to that tab's root entry and start on Home.
 const navStart = new Promise(ok => {
   const st = history.state, d = st?.nv ? st.d ?? st.L?.length ?? 0 : 0;
@@ -2254,5 +2270,6 @@ addEventListener('online', () => { // back online: drop the message; a screen th
 });
 load().catch(e => { document.getElementById('app').innerHTML = `<p class="pad" style="padding-top:40px">${esc(e.message)}</p>`; });
 </script>
+<script src="/native.js"></script>
 </body>
 </html>
