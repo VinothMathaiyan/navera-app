@@ -178,6 +178,14 @@ body:has(.order-dialog){overflow:hidden}
 .menu{margin:16px;background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);box-shadow:var(--shadow);overflow:hidden}
 .mrow{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;border:0;background:var(--nv-card);border-bottom:1px solid var(--nv-border);padding:12px 16px;font:inherit;text-align:left;cursor:pointer;color:var(--nv-text)}
 .mrow:last-child{border-bottom:0}
+a.mrow{text-decoration:none}
+.delacct-link{font-size:13px;font-weight:500;height:40px;opacity:.75}
+.delacct ul{margin:10px 0 0;padding-left:20px}
+.delacct li{margin:8px 0;line-height:1.45}
+.delacct .ok-box{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:14px;font-weight:600;cursor:pointer}
+.delacct .ok-box input{width:20px;height:20px;margin:0;accent-color:var(--nv-danger)}
+.btn.danger{background:var(--nv-danger);color:#fff}
+.btn.danger:active{background:#8a2f23}
 .mrow:active{background:var(--nv-bg)}
 .icon-circle{width:40px;height:40px;border-radius:50%;background:var(--nv-green-100);color:var(--nv-green-700);display:flex;align-items:center;justify-content:center;flex:none}
 .mrow .mtxt{flex:1;min-width:0}
@@ -439,6 +447,7 @@ const WA_NUM = '916385911104', WA_SHOW = '+91 63859 11104';
 // wallet, weekly plans, day requests, reviews and referrals are not connected yet (rounds B and C) and say "Coming soon".
 const SUPA = window.NaveraData?.source === 'supabase';
 const SOON = 'Coming soon';
+const PRIVACY_URL = 'https://naverafresh.in/privacy';
 const waLink = t => `https://wa.me/${WA_NUM}${t ? '?text=' + encodeURIComponent(t) : ''}`;
 
 // Lucide-style 1.75px stroke line icons
@@ -634,6 +643,7 @@ function validLayers(L) {
       review: order(l.o)?.status === 'delivered' && !order(l.o).reviewed,
       confirm: !!order(l.o) && (l.kind !== 'cancel' || order(l.o).can_cancel),
       dayreq: !!S.me?.community_id,
+      delacct: !!S.me,
     }[l.k];
     if (ok) out.push(l);
   }
@@ -650,6 +660,8 @@ function applyNav(tab, L, d, how) {
   if (has('manage')?.s !== S.manage) S.manageBreak = null; // a newly opened Manage starts collapsed
   S.manage = has('manage')?.s || null;
   S.dayReq = has('dayreq') ? (S.dayReq || { day: null, note: '' }) : null;
+  if (!has('delacct')) S.delAcct = null;
+  else if (!S.delAcct) { S.delAcct = { local: !SUPA, loading: SUPA, check: null, err: '', ticked: false, busy: false }; if (SUPA) loadDelCheck(); }
   S.detail = has('detail')?.o ?? null;
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
   const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
@@ -672,20 +684,20 @@ function applyNav(tab, L, d, how) {
     const top = topLayer();
     if (SCREENS.has(top?.k)) scrollTo(0, 0);
     document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', login: '#phone',
-      manage: 'dialog.manage [data-a="subqty"],dialog.manage .sheet-x', dayreq: 'dialog.dayreq [data-a="drday"]', qtop: 'dialog.qtop .sheet-x' }[top?.k] || null)?.focus();
+      manage: 'dialog.manage [data-a="subqty"],dialog.manage .sheet-x', dayreq: 'dialog.dayreq [data-a="drday"]', qtop: 'dialog.qtop .sheet-x', delacct: 'dialog.delacct .sheet-x' }[top?.k] || null)?.focus();
   } else if (how === 'back') {
     const closed = before[NAV.L.length]; // the lowest layer that closed knows where its screen was scrolled and what opened it
     if (closed && SCREENS.has(closed.k)) scrollTo(0, closed.y || 0);
     if (closed?.f) document.querySelector(closed.f)?.focus({ preventScroll: true });
   } else scrollTo(0, 0);
 }
-function logout() {
+function logout(then = null) {
   S.co.picked = S.co.dateTouched = false; S.co.mode = 'once'; setTimeout(() => loadGuestSlots().then(render), 0);
   if (SUPA) NaveraData.signOut();
   S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1;
   S.dayReqSent = false; S.changeDay = null; S.cal = null; // the next person on this phone starts fresh
-  if (NAV.busy) { NAV.pending = { tab: 'shop', then: null }; return; }
-  nav.tab('shop');
+  if (NAV.busy) { NAV.pending = { tab: 'shop', then }; return; }
+  nav.tab('shop', then);
 }
 
 // ---------- data ----------
@@ -1187,6 +1199,52 @@ function renderDayReq(app) {
   dialog.addEventListener('click', event => { if (event.target === dialog && event.clientY < dialog.getBoundingClientRect().top) act.closedayreq(); });
   dialog.showModal();
 }
+// ---- Delete account (Account, under Sign out) ----
+// Supabase mode asks the database first (app_delete_account_check). While anything blocks it, the sheet lists only the
+// reasons that apply and has no delete button. Local mode (server.js) has no account deletion and says so.
+const DEL_REFUND_MSG = "Hi, I'd like a refund of my Navera wallet balance before deleting my account.";
+async function loadDelCheck() {
+  const st = S.delAcct; if (!st) return;
+  st.loading = true; st.err = '';
+  try { st.check = await api('/account/delete-check'); }
+  catch (e) { st.err = e.message; }
+  st.loading = false;
+  if (S.delAcct === st) { render(); document.querySelector('dialog.delacct .sheet-x')?.focus(); }
+}
+function delAcctSheet() {
+  const st = S.delAcct, c = st.check, x = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  let body;
+  if (st.local) body = `<div class="row"><button class="btn danger full" disabled>Account deletion works when connected to Supabase.</button></div>
+    <div class="row"><button class="btn ghost full" data-a="closedelacct">Keep my account</button></div>`;
+  else if (st.loading) body = '<p class="muted" role="status">Checking your account…</p>';
+  else if (!c) body = `<p class="err" role="alert">${esc(st.err)}</p><div class="row"><button class="btn ghost" data-a="delacctretry">Try again</button></div>`;
+  else if (!c.can_delete) {
+    const why = [];
+    if (c.open_orders > 0) why.push('You have an order that is not delivered yet. Please wait until it is delivered, or cancel it.');
+    if (c.amount_due > 0) why.push(`${inr(c.amount_due)} is still due for delivered orders. Please pay it first.`);
+    if (c.wallet_balance > 0) why.push(`You still have ${inr(c.wallet_balance)} in your wallet. Message us on WhatsApp and we'll refund it. Then you can delete your account.`);
+    if (!why.length) why.push('Your account cannot be deleted right now. Please message us on WhatsApp.');
+    body = `<ul class="delacct-why">${why.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+      ${c.wallet_balance > 0 ? `<div class="row"><a class="btn full lnk" href="${waLink(DEL_REFUND_MSG)}" target="_blank" rel="noopener">Message us on WhatsApp</a></div>` : ''}
+      <div class="row"><button class="btn ghost full" data-a="closedelacct">Close</button></div>`;
+  } else body = `<p>This removes your name, flat, email, birthday, weekly plan, ratings and sign-in. We keep your past order numbers and amounts for our accounts, without your name. This can't be undone.</p>
+    <label class="ok-box"><input type="checkbox" id="delacct-ok" ${st.ticked ? 'checked' : ''}> I understand</label>
+    <div class="err" role="alert" id="delacct-err">${esc(st.err)}</div>
+    <div class="row"><button class="btn danger full" data-a="delacctgo" ${st.ticked && !st.busy ? '' : 'disabled'}>${st.busy ? 'Deleting…' : 'Delete my account'}</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn ghost full" data-a="closedelacct">Keep my account</button></div>`;
+  return `<dialog class="sheet order-dialog delacct" aria-labelledby="delacct-title">
+    <div class="review-heading"><h2 id="delacct-title">Delete your account?</h2><button class="sheet-x" data-a="closedelacct" aria-label="Close">${x}</button></div>
+    ${body}
+  </dialog>`;
+}
+function renderDelAcct(app) {
+  if (!S.delAcct || S.tab !== 'account' || topScreen()) return;
+  app.insertAdjacentHTML('beforeend', delAcctSheet());
+  const dialog = app.lastElementChild;
+  dialog.addEventListener('cancel', event => { event.preventDefault(); act.closedelacct(); }); // Escape and Android Back
+  dialog.addEventListener('click', event => { if (event.target === dialog && event.clientY < dialog.getBoundingClientRect().top) act.closedelacct(); });
+  dialog.showModal();
+}
 // ---- Add money inline: tapping Wallet when it does not cover the delivery ----
 // Chip amounts are what to add so the wallet covers that many deliveries; the sheet keeps them within the top-up limits.
 function planTopup(forWhat, s, per, first = per) {
@@ -1537,8 +1595,10 @@ function accountView() {
     ${row(ICO.sprout(20), 'Our farm &amp; promise', 'Where your paneer comes from', go_('farm'))}
     ${row(ICO['shield-check'](20), 'FSSAI &amp; food safety', 'Our licence and how we keep food safe', go_('fssai'))}
     ${row(ICO['file-text'](20), 'Terms &amp; policies', 'Ordering, cancellation and refunds', go_('terms'))}
+    <a class="mrow" href="${PRIVACY_URL}" target="_blank" rel="noopener"><span class="icon-circle">${ICO['shield-check'](20)}</span><span class="mtxt"><span class="mtitle">Privacy policy</span><span class="mhelp">How we use and protect your details</span></span><span class="chev">${ICO['chevron-right'](20)}</span></a>
   </div>
-  <div style="text-align:center;margin-top:24px"><button class="btn-text-danger" data-a="logout">Sign out</button></div>`;
+  <div style="text-align:center;margin-top:24px"><button class="btn-text-danger" data-a="logout">Sign out</button></div>
+  <div style="text-align:center;margin-top:4px"><button class="btn-text-danger delacct-link" data-a="delacct">Delete account</button></div>`;
 }
 
 const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
@@ -1656,6 +1716,7 @@ function render() {
   const app = document.getElementById('app');
   renderScreen(app);
   renderDayReq(app);
+  renderDelAcct(app);
   renderWalletInline(app);
   showOfflineBar();
 }
@@ -2002,6 +2063,24 @@ const act = {
   walletTopup(d) { if (S.me && Number(d.n) > 0) nav.open({ k: 'topup', n: Math.ceil(Number(d.n)), id: navId() }); },
   changeday(d) { S.changeDay = d.s; render(); document.querySelector('.dnotice.moved .chip')?.focus(); },
   dayreq() { if (S.me?.community_id) nav.open({ k: 'dayreq' }); },
+  delacct() { if (S.me) nav.open({ k: 'delacct' }); },
+  closedelacct() { if (!S.delAcct?.busy) nav.back(); }, // a delete on its way finishes first
+  delacctretry() { loadDelCheck(); render(); },
+  async delacctgo(d, button) {
+    const st = S.delAcct;
+    if (!SUPA || !st?.check?.can_delete || !st.ticked || st.busy) return;
+    st.busy = true; st.err = ''; button.disabled = true; button.textContent = 'Deleting…';
+    document.getElementById('delacct-err').textContent = '';
+    try { await api('/account/delete', 'POST'); }
+    catch (e) {
+      st.busy = false; st.err = e.message;
+      if (S.delAcct === st) { button.disabled = false; button.textContent = 'Delete my account'; document.getElementById('delacct-err').textContent = e.message; }
+      return;
+    }
+    // deleted: close the sheet, sign out on this phone, then the welcome screen says so
+    st.busy = false;
+    nav.back(() => logout(() => { S.step = 1; S.phone = ''; S.loginMsg = 'Your account has been deleted.'; nav.open({ k: 'login' }); }));
+  },
   closedayreq() { nav.back(); },
   drday(d) {
     S.dayReq.day = Number(d.day);
@@ -2167,7 +2246,7 @@ const act = {
     } catch (e) { if (S.review === r) { fail(e); button.setAttribute('aria-disabled','false'); } }
     finally { r.sending = false; }
   },
-  logout,
+  logout: () => logout(),
 };
 const againLines = id => (S.orders.find(x => x.id === id)?.lines || []).filter(l => variant(l.variant_id));
 function fillAgain(id, replace, fromSheet) {
@@ -2185,6 +2264,11 @@ function refocus(button) {
   document.querySelector(sel)?.focus({ preventScroll: true });
 }
 function markDirty() { S.dirty = true; const b = document.getElementById('upd'); if (b) b.disabled = false; }
+document.addEventListener('change', e => { // Delete account: the button works only once "I understand" is ticked
+  if (e.target.id !== 'delacct-ok' || !S.delAcct) return;
+  S.delAcct.ticked = e.target.checked;
+  const b = document.querySelector('[data-a="delacctgo"]'); if (b) b.disabled = !S.delAcct.ticked || S.delAcct.busy;
+});
 document.addEventListener('input', e => {
   if (e.target.id !== 'dr-note' || !S.dayReq) return;
   S.dayReq.note = e.target.value.slice(0, 200);
