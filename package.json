@@ -3,6 +3,20 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.13" },
-  "scripts": { "start": "node --env-file-if-exists=.env server.js", "test": "node --no-warnings test.js && node --no-warnings test-wallet.js" }
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --no-warnings test.js && node --no-warnings test-wallet.js",
+    "android:sync": "npx cap sync android",
+    "android:open": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/status-bar": "^9.0.2"
+  }
 }

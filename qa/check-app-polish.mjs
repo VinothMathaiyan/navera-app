@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-polish-'));
 const out = fileURLToPath(new URL('./app-polish/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'polish.db'), NODE_ENV: 'test', ADMIN_KEY: 'local-browser-fixture',
+Object.assign(process.env, { NAVERA_DATA_SOURCE: 'local', DB: path.join(work, 'polish.db'), NODE_ENV: 'test', ADMIN_KEY: 'local-browser-fixture',
   MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });
@@ -172,10 +172,10 @@ try {
   await shot('07c-product-page-ghee', '.calm-badges');
   await tap('[data-a="closeproduct"]');
 
-  // 8. Past deliveries: the delivered order with Rate, Invoice and Order again.
+  // 8. Past deliveries: the delivered order with Rate and Order again, and no Invoice.
   await tap('[data-a="tab"][data-t="deliveries"]'); await tap('[data-a="goto"][data-s="past"]');
   await until('S.sub==="past" && !!' + q('.orders-page [data-a="reorder"]'));
-  assert.ok(/Rate/.test(await text()) && !!(await evaluate(q('.orders-page [data-a="invoice"]'))));
+  assert.ok(/Rate/.test(await text()) && !/Invoice/.test(await text()));
   await shot('08-orders-empty');
   await evaluate('history.back()'); await until('S.sub===null');
 

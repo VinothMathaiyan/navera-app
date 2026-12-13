@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-dl-'));
 const out = fileURLToPath(new URL('./deliveries-tab/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'dl.db'), NODE_ENV: 'test', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
+Object.assign(process.env, { NAVERA_DATA_SOURCE: 'local', DB: path.join(work, 'dl.db'), NODE_ENV: 'test', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
   MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start, clock } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });
@@ -223,6 +223,9 @@ try {
   // 7. "Every week" again with a plan: never a second plan; confirm, then the items join it.
   await addToCart(2); await checkout(); await evaluate("pickFreq('1')"); await settle();
   assert.equal(await evaluate(q('.ctabar .btn') + '.textContent'), 'Add to weekly plan');
+  // the plan line says what the plan becomes and what is in it (no "now → after" arrow)
+  const planAfter = await text('.plan-after');
+  assert.match(planAfter, new RegExp(`^Your weekly plan becomes ₹${565 - Math.round(565 * 0.05)} per delivery \\(1 × Fresh Paneer 200 g, 1 × .+\\)$`), planAfter);
   await tap('.ctabar .btn'); await until('!!' + q('dialog[open] [data-a="addplan"]'));
   assert.equal(await text('#plan-confirm-title'), `Add these to your weekly plan from ${await DSx(sat)}?`);
   await shot('07a-add-to-weekly-plan', null);

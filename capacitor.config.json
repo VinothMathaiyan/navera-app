@@ -1,0 +1,15 @@
+{
+  "appId": "in.naverafresh.app",
+  "appName": "Navera Fresh",
+  "webDir": "public",
+  "backgroundColor": "#F8F6F0",
+  "plugins": {
+    "SystemBars": {
+      "initialViewportFitValueHint": "cover"
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#2F5D3A"
+    }
+  }
+}

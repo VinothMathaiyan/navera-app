@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-nav-'));
 const out = fileURLToPath(new URL('./nav-and-review-fixes/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'nav.db'), NODE_ENV: 'test', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
+Object.assign(process.env, { NAVERA_DATA_SOURCE: 'local', DB: path.join(work, 'nav.db'), NODE_ENV: 'test', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
   MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start, clock } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });
@@ -111,7 +111,7 @@ try {
   // What is on screen, from the app's own state. Back must always change it (never a dead press) and must return to
   // exactly what was there when the screen or sheet was opened. The page must stay on the app (never leave it).
   const sig = () => evaluate(`JSON.stringify({d:history.state?.d, top:topScreen()?.k||'root', tab:S.tab, sub:S.sub, prod:S.prodInfo||null, manage:S.manage||null, later:S.later,
-    detail:S.detail, invoice:S.invoice, review:S.review?.order_id||null, confirm:S.confirmOrder?.kind||null, plan:!!S.confirmPlan, flow:!!S.wallet?.flow,
+    detail:S.detail, review:S.review?.order_id||null, confirm:S.confirmOrder?.kind||null, plan:!!S.confirmPlan, flow:!!S.wallet?.flow,
     topup:!!S.wallet?.topup, login:S.loginOpen, dialog:!!document.querySelector('dialog[open]'), h:(document.querySelector('h1,h2')?.textContent||'').trim()})`);
   const onApp = async () => assert.equal(await evaluate('location.origin + (typeof S)'), origin + 'object', 'still in the app');
   let presses = 0;
@@ -164,7 +164,8 @@ try {
   await tabTo('deliveries');
   await sweep('Manage sheet', () => tap('.plan-card [data-a="manage"]'));
   await sweep('Manage sheet, close button', () => tap('.plan-card [data-a="manage"]'), 1, ['[data-a="closemanage"]']);
-  await sweep('order detail > invoice', async () => { await tap(`[data-a="detail"][data-o="${coming.id}"]`); await tap('[data-a="invoice"]'); await until('S.invoice===' + coming.id); }, 2, ['[data-a="closeinvoice"]', '[data-a="closedetail"]']);
+  await sweep('order detail', async () => { await tap(`[data-a="detail"][data-o="${coming.id}"]`); await until('S.detail===' + coming.id);
+    assert.ok(!(await evaluate('!!document.querySelector(\'[data-a="invoice"]\')')), 'no Invoice button on order details'); }, 1, ['[data-a="closedetail"]']);
   await sweep('cancel order confirm', () => tap(`[data-a="cancelorder"][data-o="${coming.id}"]`), 1, ['[data-a="keeporder"]']);
   await sweep('Past deliveries > detail', async () => { await tap('[data-a="goto"][data-s="past"]'); await tap(`[data-a="detail"][data-o="${old.id}"]`); }, 2);
   await sweep('Past deliveries > rate', async () => { await tap('[data-a="goto"][data-s="past"]'); await tap(`[data-a="rate"][data-o="${old.id}"][data-n="4"]`); await until('!!S.review'); }, 2, ['[data-a="closereview"]', '[data-a="back2"]']);
@@ -230,6 +231,10 @@ try {
   const need2 = await evaluate('weeklyPayable(S.subs[0].full_price + 400)'), have2 = await evaluate('S.me.available');
   assert.match(await text('.short-note'), new RegExp(`Your wallet has ₹${have2} available\\. With these items your plan needs ₹${need2} a delivery\\.`));
   assert.ok(await evaluate(q('.ctabar .btn') + '.disabled'), 'Add to weekly plan is off');
+  // the plan line: what the plan becomes per delivery and what is in it, no "now → after"
+  const planAfter = await text('.plan-after');
+  assert.match(planAfter, new RegExp(`^Your weekly plan becomes ₹${need2} per delivery \\(1 × Fresh Paneer 200 g, 1 × .+\\)$`), planAfter);
+  assert.ok(!(await text()).includes('→'), 'no arrow in the checkout summary');
   await shot('02a-plan-wallet-short', '.short-note');
   await sweep('2. Add the difference', async () => { await tap('.ccard [data-a="walletTopup"]'); await until('!!S.wallet?.topup && !S.wallet.loading'); });
   assert.equal(await evaluate('topScreen()?.k'), 'co');

@@ -322,6 +322,7 @@ body:has(.order-dialog){overflow:hidden}
 .ctabar{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:480px;background:var(--nv-card);border-top:1px solid var(--nv-border);padding:12px 16px calc(12px + env(safe-area-inset-bottom));z-index:5}
 .ctabar .note{text-align:center;font-size:12.5px;color:var(--nv-text-muted);margin-top:6px}
 .sumline{display:flex;justify-content:space-between;padding:5px 0;font-size:14.5px}
+.plan-after{font-size:14.5px;padding:5px 0;line-height:1.45}
 .sumline.tot{border-top:1px solid var(--nv-border);margin-top:6px;padding-top:10px;font-weight:700;font-size:16px}
 .done-ico{width:72px;height:72px;border-radius:50%;background:var(--nv-green-100);color:var(--nv-green-700);display:flex;align-items:center;justify-content:center;margin:36px auto 14px}
 /* subscriptions / orders */
@@ -331,7 +332,7 @@ body:has(.order-dialog){overflow:hidden}
 .cal .line:first-child{border-top:0}
 .tabsrow{display:flex;gap:6px;overflow:auto;padding:0 16px;margin:10px 0 12px;scrollbar-width:none}
 .orders-page h1{font-size:24px;margin:16px 16px 0}
-.orders-page .chip,.orders-page .btn,.order-detail .btn,.invoice .btn{min-height:44px}
+.orders-page .chip,.orders-page .btn,.order-detail .btn{min-height:44px}
 /* step labels wrap between words only; the tracker borrows 6px of the card padding on each side so "Confirmed" fits a 360px column */
 .orders-page .track{margin-left:-6px;margin-right:-6px}
 .orders-page .track>li{min-width:0;font-size:11.5px;line-height:1.3;overflow-wrap:normal;word-break:normal;hyphens:manual}
@@ -378,7 +379,6 @@ body:has(.order-dialog){overflow:hidden}
 .offline-bar{padding:12px 16px 0}
 .wallet-error.offline-panel p{margin:0 0 12px;color:var(--nv-text);font-weight:500}
 .offline-panel .btn{min-width:140px}
-.invoice h2{font-family:'Lora',serif}
 /* Deliveries tab */
 .dl-page h1{font-size:24px;margin:16px 16px 12px}
 .next-card h2{font-size:20px;margin:2px 0 4px}
@@ -420,17 +420,8 @@ body:has(.order-dialog){overflow:hidden}
 .sumk{font-size:13px;font-weight:700;color:var(--nv-text-muted);margin-top:8px}
 #toast.act{align-items:center;gap:12px}
 #toast button{background:none;border:0;color:#fff;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;min-height:36px;padding:0 4px}
-.invoice table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}
-.invoice td,.invoice th{padding:6px 0;border-bottom:1px solid var(--nv-border);text-align:left}
-.invoice td:last-child,.invoice th:last-child{text-align:right}
-@media print{
-  body{background:#fff}
-  body *{visibility:hidden}
-  .invoice,.invoice *{visibility:visible}
-  .sheet::backdrop{background:none}
-  .sheet{position:absolute;left:0;top:0;width:100%;max-width:none;max-height:none;overflow:visible;padding:0;border-radius:0}
-  .noprint{display:none!important}
-}
+/* Android app (html.native, set by public/native.js): the strip under the status bar is brand green */
+html.native body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--nv-green-700);z-index:8;pointer-events:none}
 </style>
 <link rel="stylesheet" href="/wallet.css">
 </head>
@@ -511,7 +502,7 @@ function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } c
 const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
 const ME = () => S.me || GUEST_ME;
 const S = { offline: false, loading: true, guestSlots: [], manage: null, manageBreak: null, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: SUPA ? '' : localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
-  sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, invoice: null, confirmOrder: null };
+  sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, confirmOrder: null };
 
 async function api(p, m = 'GET', b) {
   if (SUPA) {
@@ -605,6 +596,20 @@ window.addEventListener('popstate', ({ state }) => {
   applyNav(st.tab, st.L || [], st.d ?? (st.L || []).length, 'back');
   after?.();
 });
+// Android Back button (public/native.js, Android app only): close the open sheet the way its own close does, else go back
+// one screen, else return to Home. Returns false on Home with nothing open, and the app then closes.
+function appBack() {
+  if (NAV.busy) return true; // a Back or tab switch is already on its way
+  const sheet = [...document.querySelectorAll('dialog[open]')].pop();
+  if (sheet) { // the same as Escape: each sheet's cancel handler closes it, or keeps it open while a payment is running
+    const e = new Event('cancel', { cancelable: true });
+    sheet.dispatchEvent(e);
+    if (e.defaultPrevented) return true;
+  }
+  if (NAV.d > 0) { nav.back(); return true; }
+  if (NAV.tab !== 'shop') { nav.tab('shop'); return true; }
+  return false;
+}
 // On app start, leftover screens from before a reload are not reopened: go back to that tab's root entry and start on Home.
 const navStart = new Promise(ok => {
   const st = history.state, d = st?.nv ? st.d ?? st.L?.length ?? 0 : 0;
@@ -625,7 +630,7 @@ function validLayers(L) {
       prod: !!S.cat?.products.some(p => p.kind === l.kind),
       sub: (!!SUBPAGES[l.s] || l.s === 'past' || isWalletPage(l.s)) && (!!S.me || OPEN_SUBS.has(l.s)),
       manage: !!S.me && S.subs.some(s => String(l.s).split(',').map(Number).includes(s.id)),
-      detail: !!order(l.o), invoice: !!order(l.o),
+      detail: !!order(l.o),
       review: order(l.o)?.status === 'delivered' && !order(l.o).reviewed,
       confirm: !!order(l.o) && (l.kind !== 'cancel' || order(l.o).can_cancel),
       dayreq: !!S.me?.community_id,
@@ -645,7 +650,7 @@ function applyNav(tab, L, d, how) {
   if (has('manage')?.s !== S.manage) S.manageBreak = null; // a newly opened Manage starts collapsed
   S.manage = has('manage')?.s || null;
   S.dayReq = has('dayreq') ? (S.dayReq || { day: null, note: '' }) : null;
-  S.detail = has('detail')?.o ?? null; S.invoice = has('invoice')?.o ?? null;
+  S.detail = has('detail')?.o ?? null;
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
   const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
   // the wallet: the Add money screen (topup) or the Wallet pages; leaving them clears the top-up and its "return to" screen
@@ -962,8 +967,8 @@ function checkoutPage() {
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
       <div class="sumline tot"><span>Total payable</span><span>${inr(pay)}</span></div>`;
   else if (plan) {
-    const now = plan.per_delivery, after = weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice);
-    summary = `<div class="sumline"><span>Weekly plan, per delivery</span><span>${inr(now)} → ${inr(after)}</span></div>
+    const after = weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice);
+    summary = `<p class="plan-after">Your weekly plan becomes <b>${inr(after)}</b> per delivery (${esc(planAfterText(plan, split.weekly))})</p>
       ${mixed ? `<div class="sumline"><span>This delivery only</span><span>${inr(split.onceTotal)}</span></div>` : ''}
       <div class="sumline tot"><span>${from ? `${DS(from)} delivery` : 'Next delivery'}</span><span>${inr(after + split.onceTotal)}</span></div>`;
   } else summary = `${mixed ? '<div class="sumk">Every week</div>' : ''}
@@ -1107,6 +1112,15 @@ function subGroups() {
 }
 const DS = d => D(d).replace(',', ''); // "Sat 12 Dec"
 const lineText = items => items.map(i => `${i.qty} × ${i.name} ${i.label}`).join(', ');
+// the plan's items once the weekly items in the cart join it: quantities of the same item add up
+function planAfterText(plan, add) {
+  const out = plan.items.map(i => ({ variant_id: i.variant_id, qty: i.qty, name: i.name, label: i.label }));
+  for (const c of add) {
+    const have = out.find(i => i.variant_id == c.variant_id), v = variant(c.variant_id);
+    if (have) have.qty += c.qty; else out.push({ variant_id: c.variant_id, qty: c.qty, name: v.pname, label: v.label });
+  }
+  return lineText(out);
+}
 const orderText = o => (o.detail || []).map(l => `${l.qty} × ${l.name} ${l.label}`).join(', ') || o.items;
 const before = iso => Date.now() < Date.parse(iso);
 const hasOrderFor = (s, date) => S.orders.some(o => o.sub_id === s.id && o.date === date);
@@ -1380,7 +1394,6 @@ function orderCard(o) {
     ${past ? '' : tracker(o)}
     <div class="line"><span class="muted">${past ? payText(o) : 'Total'}${o.sub_id ? ' · Repeat' : ''}${o.discount ? ` · saved ${inr(o.discount)}` : ''}</span><b>${inr(o.total)}</b></div>
     ${cancelInfo}
-    ${past ? `<div class="row" style="margin-top:6px"><button class="btn ghost sm" data-a="invoice" data-o="${o.id}">Invoice</button></div>` : ''}
     ${delivered ? `<button class="btn full" style="margin-top:8px" data-a="reorder" data-o="${o.id}">Order again</button>
     ${`<div class="order-rate">${o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` :
       `<span>Rate</span><div class="rating-stars" role="group" aria-label="Rate order ${oNo(o)}">${stars.map(n => `<button data-a="rate" data-o="${o.id}" data-n="${n}" aria-label="Rate order ${oNo(o)} ${starName(n)}">${starIcon(19)}</button>`).join('')}</div>`}</div>`}` : ''}
@@ -1407,30 +1420,10 @@ function orderDetailSheet() {
     ${o.status === 'cancelled' ? '' : `<section class="ccard"><h3>Progress</h3>${steps.map((l, k) => `<div class="kv"><span class="progress-step"><span role="img" aria-label="${times[k] ? 'Complete' : 'Pending'}">${times[k] ? ICO.check(16) : '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor"/></svg>'}</span>${l}</span><span class="muted">${TS(times[k])}</span></div>`).join('')}</section>`}
     <div class="row pad">
       ${o.status === 'delivered' ? `<button class="btn" data-a="reorder" data-o="${o.id}">Order again</button>${o.reviewed ? '' : `<button class="btn ghost" data-a="rate" data-o="${o.id}">Rate</button>`}` : ''}
-      <button class="btn ghost" data-a="invoice" data-o="${o.id}">Invoice</button>
       <a class="btn ghost" href="${waLink(`Hi Navera, I need help with order ${oNo(o)} (delivery ${D(o.date)}).`)}" target="_blank" rel="noopener">Help with this order</a>
       ${o.can_cancel ? `<button class="btn warn" data-a="cancelorder" data-o="${o.id}">Cancel order</button>` : ''}
     </div></main>`;
 }
-function invoiceSheet() {
-  const o = S.orders.find(x => x.id === S.invoice); if (!o) return '';
-  const sum = o.total + (o.discount || 0), fssai = (S.trust.certs[0] || '').replace(/^FSSAI\s*/i, '');
-  return `<dialog class="sheet invoice order-dialog" aria-label="Invoice"><h2>Navera Fresh</h2>
-    <div class="muted">${fssai ? 'FSSAI Lic. No. ' + esc(fssai) : ''}</div>
-    <div class="kv" style="margin-top:10px"><span><b>Invoice for order ${oNo(o)}</b></span><span>${TS(o.created_at)}</span></div>
-    <div class="kv"><span class="muted">Customer</span><span>${esc(S.me.name)} · +91 ${esc(S.me.phone)}</span></div>
-    <div class="kv"><span class="muted">Deliver to</span><span>${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}</span></div>
-    <div class="kv"><span class="muted">Delivery date</span><span>${DL(o.date)}</span></div>
-    <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody>
-      ${(o.detail || []).map(l => `<tr><td>${esc(l.name)} ${esc(l.label)}<br><span class="muted">${inr(l.price)} each</span></td><td>${l.qty}</td><td>${inr(l.price * l.qty)}</td></tr>`).join('')}</tbody></table>
-    <div class="kv"><span>Subtotal</span><span>${inr(sum)}</span></div>
-    ${o.discount ? `<div class="kv"><span>Weekly saving</span><span>−${inr(o.discount)}</span></div>` : ''}
-    <div class="kv"><span>Delivery fee</span><span>Free</span></div>
-    <div class="kv" style="font-weight:700;border-top:1px solid var(--nv-border)"><span>Total</span><span>${inr(o.total)}</span></div>
-    <div class="kv"><span class="muted">Payment</span><span>${payText(o)}</span></div>
-    <div class="row noprint" style="margin-top:14px"><button class="btn sm" onclick="window.print()">Print / Save as PDF</button><button class="btn ghost sm" data-a="closeinvoice">Close</button></div></dialog>`;
-}
-
 // ---------- Our farm & promise ----------
 // Photos: drop image files in public/farm and they show here. Until then a placeholder keeps the space.
 function farmView() {
@@ -1629,18 +1622,17 @@ function confirmSheet() {
   </dialog>`;
 }
 function renderOrderOverlay(app) {
-  const content = S.review ? reviewSheet() : S.confirmOrder ? confirmSheet() : S.invoice ? invoiceSheet() : '';
+  const content = S.review ? reviewSheet() : S.confirmOrder ? confirmSheet() : '';
   if (!content) return;
   app.insertAdjacentHTML('beforeend', content);
   const dialog = app.lastElementChild;
-  const close = S.review ? act.closereview : S.invoice ? act.closeinvoice : act.keeporder;
+  const close = S.review ? act.closereview : act.keeporder;
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
     const box = dialog.getBoundingClientRect();
     if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) return;
     if (S.review) act.reviewbackdrop();
-    else if (S.invoice) act.closeinvoice();
   });
   dialog.showModal();
 }
@@ -2121,7 +2113,6 @@ const act = {
     try { for (const id of ids(d)) await api(`/subs/${id}`, 'PUT', { pay: d.p }); await refresh(); render(); refocus(button); } catch (e) { toast(e.message); } },
   // ---- orders ----
   detail(d) { nav.open({ k: 'detail', o: +d.o }); }, closedetail() { nav.back(); },
-  invoice(d) { nav.open({ k: 'invoice', o: +d.o }); }, closeinvoice() { nav.back(); },
   openorder(d) { // a wallet history row: the order opens over the wallet, and Back returns to it
     if (!S.orders.some(x => x.id == d.o)) return toast('That order is no longer in your recent list');
     act.detail(d);
@@ -2226,7 +2217,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
 });
-const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.invoice && !S.confirmOrder && !S.dayReq && !S.wallet;
+const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.confirmOrder && !S.dayReq && !S.wallet;
 setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); else syncBalance(); }, 30000);
 // The Wallet badge follows the balance on every tab: a delivery debit or a refund made on the server shows within 30 s,
 // and at once when the app comes back to the front. Nothing is redrawn while a screen or sheet is open or the amount is being typed.
@@ -2254,5 +2245,6 @@ addEventListener('online', () => { // back online: drop the message; a screen th
 });
 load().catch(e => { document.getElementById('app').innerHTML = `<p class="pad" style="padding-top:40px">${esc(e.message)}</p>`; });
 </script>
+<script src="/native.js"></script>
 </body>
 </html>

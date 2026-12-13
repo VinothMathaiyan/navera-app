@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-qtop-'));
 const out = fileURLToPath(new URL('./wallet-inline-topup/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { DB: path.join(work, 'qtop.db'), NODE_ENV: 'test', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
+Object.assign(process.env, { NAVERA_DATA_SOURCE: 'local', DB: path.join(work, 'qtop.db'), NODE_ENV: 'test', WALLET_TEST_MODE: 'true', ADMIN_KEY: 'local-browser-fixture',
   MSG91_AUTH_KEY: '', RAZORPAY_KEY_ID: '', WHATSAPP_TOKEN: '' });
 const { start, clock } = await import('../server.js');
 const server = await start({ host: '127.0.0.1', port: 0 });
@@ -111,7 +111,7 @@ try {
   // What is on screen, from the app's own state. Back must always change it (never a dead press) and must return to
   // exactly what was there when the screen or sheet was opened. The page must stay on the app (never leave it).
   const sig = () => evaluate(`JSON.stringify({d:history.state?.d, top:topScreen()?.k||'root', tab:S.tab, sub:S.sub, prod:S.prodInfo||null, manage:S.manage||null, later:S.later,
-    detail:S.detail, invoice:S.invoice, review:S.review?.order_id||null, confirm:S.confirmOrder?.kind||null, plan:!!S.confirmPlan, flow:!!S.wallet?.flow,
+    detail:S.detail, review:S.review?.order_id||null, confirm:S.confirmOrder?.kind||null, plan:!!S.confirmPlan, flow:!!S.wallet?.flow,
     topup:!!S.wallet?.topup, login:S.loginOpen, dayreq:!!S.dayReq, qtop:!!S.wallet?.inline, dialog:!!document.querySelector('dialog[open]'), h:(document.querySelector('h1,h2')?.textContent||'').trim()})`);
   const onApp = async () => assert.equal(await evaluate('location.origin + (typeof S)'), origin + 'object', 'still in the app');
   let presses = 0;
