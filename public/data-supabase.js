@@ -4,6 +4,7 @@
 // Round A: sign in, profile, catalog and delivery dates, one-time orders (place, list, cancel).
 // Round B: the wallet (balance, transactions, Add money with test payments, paying orders from the wallet).
 // Round C: the weekly plan (start, change items, day and payment, skip, pause, resume, cancel), day requests and ratings.
+// Delete account: app_delete_account_check and app_delete_account (local mode has no account deletion).
 // Not in the database yet: Refer & Earn (it says "Coming soon").
 (() => {
   const cfg = window.NAVERA_CONFIG || {};
@@ -324,6 +325,13 @@
   }
   const dayRequest = b => rpc('app_day_request', { p_weekday: Number(b.day), p_note: String(b.note || '').trim() || null });
 
+  // ---- delete account: the database decides what blocks it and words the reason; its message is shown as it is ----
+  async function deleteAccountCheck() {
+    const r = await rpc('app_delete_account_check');
+    return { open_orders: Number(r?.open_orders) || 0, amount_due: Number(r?.amount_due) || 0, wallet_balance: Number(r?.wallet_balance) || 0, can_delete: r?.can_delete === true };
+  }
+  const deleteAccount = () => rpc('app_delete_account');
+
   // ---- the same routes as server.js ----
   async function api(path, method = 'GET', body = {}) {
     const [p, qs] = path.split('?'), q = new URLSearchParams(qs || ''), b = body || {};
@@ -350,7 +358,9 @@
     if (method === 'POST' && (m = /^\/subs\/(\d+)\/skip$/.exec(p))) return skipPlan(m[1], b);
     if (is('POST', '/day-requests')) return dayRequest(b);
     if (is('POST', '/reviews')) return rateOrder(b);
+    if (is('GET', '/account/delete-check')) return deleteAccountCheck();
+    if (is('POST', '/account/delete')) return deleteAccount();
     return fail(COMING_SOON, 501); // Refer & Earn and anything else not in the database yet
   }
-  window.NaveraData = { source: 'supabase', api, hasSession, signOut };
+  window.NaveraData = { source: 'supabase', api, hasSession, signOut, deleteAccountCheck, deleteAccount };
 })();

@@ -105,6 +105,12 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
   - `node qa/check-supabase-round-b.mjs`: the wallet, with 9000000002. Screenshots in `qa/supabase-round-b/`. Each run adds test money to that customer's DEV wallet (Rs 500 and the inline top-up) and leaves failed top-ups; its wallet order is cancelled. The first run on an empty wallet checks Rs 165 held and Rs 335 available exactly; later runs check the same amounts relative to the starting balance.
 - These checks switch the app to Supabase for their own run, and the local-mode checks in `qa/` switch it to local (`NAVERA_DATA_SOURCE`, read by `server.js` only when set), whichever is saved in `config.js`.
 
+## Delete account (December 2026)
+- **Account** has a **Privacy policy** row (opens https://naverafresh.in/privacy in the browser) and, under *Sign out*, a small **Delete account** link.
+- Supabase mode: the sheet first calls `app_delete_account_check()`. While anything blocks deletion it lists only the reasons that apply (an order not delivered yet, an amount due for delivered orders, a wallet balance, with a WhatsApp button to ask for the refund) and has no delete button. Otherwise it explains what is removed and kept; **Delete my account** works once *I understand* is ticked and calls `app_delete_account()`. Database errors are shown as they are. After a delete the app signs out and the welcome screen says *Your account has been deleted.*
+- Local mode (server.js + SQLite) shows the same sheet, but deletion only works when connected to Supabase.
+- Browser check: `node qa/check-delete-account.mjs` (needs desktop Chrome and internet). It shows what the check really says for 9000000001, then tests every case with answers from the script; `app_delete_account` is never sent to the database.
+
 ## Build the Android app
 The customer app (`public/`) is also an Android app, **Navera Fresh** (`in.naverafresh.app`), made with Capacitor. It runs on Supabase DEV (`DATA_SOURCE: 'supabase'` in `public/config.js`) and needs no `server.js`.
 
