@@ -102,7 +102,9 @@ try {
   const addToCart = async id => { await tap('nav.bottom-nav [data-t="shop"]'); await tap(`.pcard [data-a="qty"][data-id="${id}"]`); };
   const checkout = async () => { await tap('header [data-a="open"]'); await until('S.sheet && !!' + q('.ctabar .btn')); await settle(); };
   const DSx = d => evaluate(`DS(${JSON.stringify(d)})`), DLx = d => evaluate(`DL(${JSON.stringify(d)})`);
+  // the first open delivery day, whichever weekday that is today (the variable keeps its old name)
   const slots = (await api('/slots?community_id=1')), [sat] = slots.map(s => s.date);
+  const weekdays = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' }) + 's';
   const later = slots.slice(1).map(s => s.date);
   void later;
 
@@ -176,7 +178,7 @@ try {
   const both = await text('.next-card');
   assert.match(both, new RegExp(`^Next delivery ${await DLx(sat)} Every week 1 × Fresh Paneer 200 g ₹157 · Pay on delivery .*Skip This delivery only 1 × Ghee 250 ml ₹350 · Pay on delivery .*Cancel Total ₹507 Add ghee or more paneer ›$`), both);
   // c. the weekly plan strip
-  assert.match(await text('.plan-card'), /^Your weekly plan Manage Saturdays 1 × Fresh Paneer 200 g · ₹157 · Pay on delivery Upcoming weekly dates .* Changes apply to deliveries not yet being prepared\.$/);
+  assert.match(await text('.plan-card'), new RegExp(`^Your weekly plan Manage ${weekdays(sat)} 1 × Fresh Paneer 200 g · ₹157 · Pay on delivery Upcoming weekly dates .* Changes apply to deliveries not yet being prepared\\.$`));
   await shot('03-plan-and-one-time-same-date', null);
 
   // 4. Skip, then Undo from the toast.
