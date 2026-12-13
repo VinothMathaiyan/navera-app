@@ -2,7 +2,7 @@
 // and desktop Chrome: node qa/check-supabase-round-b.mjs. Needs internet. CHROME_PATH can override the executable.
 // The app is served by server.js as usual; public/config.js is answered with DATA_SOURCE 'supabase' for this run only.
 // Test number 9000000002, code 123456. Money is added only by the database (test payments): each run adds Rs 500 + the
-// inline top-up to this customer's DEV wallet, and leaves a failed top-up or two. Its orders are cancelled.
+// inline top-up to this customer's DEV wallet, and leaves a failed top-up or two. Its orders are cancelled. It starts by cancelling what an earlier run left open (qa/supabase-fresh.mjs).
 // On a wallet that starts at Rs 0 (the first run), the Rs 165 wallet order shows Rs 165 held and Rs 335 available;
 // on later runs the same is checked relative to the starting balance.
 import assert from 'node:assert/strict';
@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freshState } from './supabase-fresh.mjs';
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-supa-'));
 const out = fileURLToPath(new URL('./supabase-round-b/', import.meta.url));
@@ -27,6 +28,8 @@ assert.match(config, /SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_[A-Za-z0-9_-]+'/
 for (const f of fs.readdirSync(fileURLToPath(new URL('../public/', import.meta.url)), { recursive: true }).filter(f => /\.(js|html|json)$/.test(f) && !/^vendor[\\/]/.test(f))) // no secret key in our own files (vendor/ is the supabase-js library)
   assert.ok(!/sb_secret_|eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJ[^"']*service_role/.test(fs.readFileSync(fileURLToPath(new URL('../public/' + f.replaceAll('\\', '/'), import.meta.url)), 'utf8')), 'secret key in public/' + f);
 const supaConfig = config.replace(/DATA_SOURCE: '\w+'/, "DATA_SOURCE: 'supabase'");
+// a fresh start: this check's test customers without an earlier run's open orders or plan
+await freshState('9000000002');
 
 const profile = path.join(work, 'profile');
 const chrome = spawn(process.env.CHROME_PATH || path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
@@ -220,7 +223,7 @@ try {
   await tap('[data-a="pay"][data-p="wallet"]'); await until('S.co.pay==="wallet"');
   await shot('08-checkout-wallet', '[data-a="pay"][data-p="wallet"]');
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
-  const order = await evaluate('S.orders.find(o=>o.status!=="cancelled" && o.pay_method==="wallet" && o.total===165)');
+  const order = await evaluate('S.orders.find(o=>o.id===S.done?.id && o.status!=="cancelled" && o.pay_method==="wallet" && o.total===165)'); // this order, not an earlier run's
   assert.ok(order, 'the wallet order is listed');
   const held = await summary();
   assert.deepEqual([held.balance, held.reserved, held.available], [afterAdd.balance, afterAdd.reserved + 165, afterAdd.available - 165], 'Rs 165 held, nothing taken');
@@ -232,7 +235,9 @@ try {
   const released = await summary();
   assert.deepEqual([released.reserved, released.available], [afterAdd.reserved, afterAdd.available], 'cancelling releases the hold');
   await evaluate('nav.tab("shop")'); await until('S.tab==="shop" && !NAV.busy'); await toWallet();
-  assert.doesNotMatch(await text('.wallet-balance'), /reserved/);
+  // back to the hold before this order: no reserved line, or only what earlier runs' orders still hold
+  if (afterAdd.reserved) assert.match(await text('.wallet-balance'), new RegExp(`${inr(afterAdd.reserved)} reserved for upcoming wallet orders ${inr(afterAdd.available)} available`));
+  else assert.doesNotMatch(await text('.wallet-balance'), /reserved/);
   console.log(`Wallet order ${order.ref}: ${inr(held.reserved)} held, ${inr(held.available)} available; cancelled, hold released`);
 
   // 6. A wallet order larger than what is available: the database refuses it with its message

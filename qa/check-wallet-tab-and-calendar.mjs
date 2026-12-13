@@ -150,11 +150,13 @@ try {
   await tabTo('shop'); await evaluate('refresh().then(render)'); await until('!!' + q('.cal-card'));
   assert.equal(await evaluate('!!' + q('.strip')), false, 'the next-delivery strip is replaced');
   assert.equal(await evaluate('!!' + q('.subpromo') + ' || /Your weekly plan ·/.test(document.body.innerText)'), false, 'with a plan: no plan bar and no Every Week card');
-  const today = IST(), mon = add(today, -((new Date(today).getUTCDay() + 6) % 7));
+  // the strip opens on the week of the next delivery (this week, or next week when today is past this week's delivery days)
+  const monday = d => add(d, -((new Date(d).getUTCDay() + 6) % 7));
+  const today = IST(), mon = monday(today), nextWeek = monday(sat);
   const strip = () => evaluate(`[...document.querySelectorAll('.cal-strip button')].map(b=>[b.dataset.d,b.querySelector('i').className,b.classList.contains('today'),b.getAttribute('aria-pressed')==='true'])`);
   let cells = await strip();
-  assert.equal(cells.length, 7); assert.equal(cells[0][0], mon, 'week starts on Monday');
-  assert.deepEqual(cells.filter(c => c[2]).map(c => c[0]), [today], 'today highlighted');
+  assert.equal(cells.length, 7); assert.equal(cells[0][0], nextWeek, 'week starts on Monday, the week of the next delivery');
+  assert.deepEqual(cells.filter(c => c[2]).map(c => c[0]), cells.some(c => c[0] === today) ? [today] : [], 'today highlighted when on show');
   // the selected day defaults to the next delivery: the first Saturday of the plan
   assert.deepEqual(cells.filter(c => c[3]).map(c => c[0]), [sat]);
   // the day under the strip, as "line 1 / line 2"
