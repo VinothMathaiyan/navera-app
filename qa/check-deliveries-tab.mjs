@@ -176,7 +176,8 @@ try {
   const both = await text('.next-card');
   assert.match(both, new RegExp(`^Next delivery ${await DLx(sat)} Every week 1 × Fresh Paneer 200 g ₹157 · Pay on delivery .*Skip This delivery only 1 × Ghee 250 ml ₹350 · Pay on delivery .*Cancel Total ₹507 Add ghee or more paneer ›$`), both);
   // c. the weekly plan strip
-  assert.match(await text('.plan-card'), /^Your weekly plan Manage Saturdays 1 × Fresh Paneer 200 g · ₹157 · Pay on delivery Upcoming weekly dates .* Changes apply to deliveries not yet being prepared\.$/);
+  await evaluate('S.datesOpen=true;render()'); await settle(); // the dates start collapsed (qa/check-collapse-sections.mjs)
+  assert.match(await text('.plan-card'), /^Your weekly plan Manage Saturdays 1 × Fresh Paneer 200 g · ₹157 · Pay on delivery Upcoming dates \(\d\) .* Changes apply to deliveries not yet being prepared\.$/);
   await shot('03-plan-and-one-time-same-date', null);
 
   // 4. Skip, then Undo from the toast.
@@ -193,7 +194,7 @@ try {
   // 5. Your weekly plan: one card under the delivery cards, with its Upcoming weekly dates inside; Skip / Undo there.
   assert.ok(await evaluate(`[...document.querySelectorAll('.dl-page > section.card')].pop()?.classList.contains('plan-card')`), 'plan card after the delivery cards');
   assert.equal(await text('.plan-card .plan-title'), 'Your weekly plan');
-  assert.ok(await evaluate('!!' + q('.plan-card .cal') + ' && !' + q('[data-a="later"]')), 'dates shown in the card, nothing to expand');
+  assert.ok(await evaluate('!!' + q('.plan-card .cal') + ' && !' + q('[data-a="later"]')), 'dates shown in the card once opened');
   const laterRows = await evaluate(`[...document.querySelectorAll('.plan-card .cal .line b')].map(b=>b.textContent)`);
   assert.deepEqual(laterRows, await evaluate('S.subs[0].upcoming.slice(1, 5).map(u=>DS(u.date))'));
   await tap('.plan-card .line [data-a="skip"]'); await until('S.subs[0].upcoming[1].skipped && !!' + q('.plan-card [data-u="1"]'));

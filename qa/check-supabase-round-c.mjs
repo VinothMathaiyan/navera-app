@@ -226,13 +226,14 @@ try {
   await uniqueDates();
   await shot('05-deliveries-plan');
   await evaluate('nav.tab("shop")'); await until('S.tab==="shop" && !NAV.busy'); await settle();
-  await evaluate(`S.cal={sel:${JSON.stringify(plan.upcoming[1].date)},week:null};render()`); await settle();
+  await evaluate(`S.calOpen=true;S.cal={sel:${JSON.stringify(plan.upcoming[1].date)},week:null};render()`); await settle();
   assert.match(await text('.cal-card'), new RegExp(`Upcoming 2 × Fresh Paneer 200 g · ${inr(per)}`));
   await shot('06-home-calendar', '.cal-card');
 
   // 2. Skip a date, then Undo
   await toDeliveries();
   const d2 = plan.upcoming[1].date;
+  await evaluate('S.datesOpen=true;render()'); await settle(); // the dates start collapsed (qa/check-collapse-sections.mjs)
   await tap(`.plan-card [data-a="skip"][data-d="${d2}"]`); await toast('Skipped'); await settle();
   plan = await planNow();
   assert.equal(plan.upcoming.find(u => u.date === d2).skipped, true, 'skipped in the database');

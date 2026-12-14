@@ -274,6 +274,12 @@ a.mrow{text-decoration:none}
 .cal-day .cl2 .ci{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .cal-day .cl2 .ct{flex:none}
 .cal-day .linkbtn{min-height:44px;padding:0;margin-top:2px}
+.cal-closed{padding:12px 8px 4px}
+.cal-next{margin:0 8px;font-size:15px;font-variant-numeric:tabular-nums}
+.cal-closed .cal-cut{border-top:0;margin-top:2px;padding-top:0}
+.cal-toggle{display:flex;align-items:center;gap:4px;min-height:44px;margin:2px 0 0 8px;padding:0;border:0;background:none;font:inherit;font-size:14.5px;font-weight:600;color:var(--nv-green-700);cursor:pointer}
+.plan-card .plan-sub:has(.dates-toggle){padding-top:4px;margin-bottom:0}
+.dates-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .strip .big{font-family:'Lora',Georgia,serif;font-size:22px;font-weight:700;display:block;margin:2px 0}
 .rowcard{display:flex;gap:12px;align-items:center;justify-content:space-between}
 .subpromo{background:var(--nv-green-100);border-color:#d3e3d1;box-shadow:none}
@@ -466,6 +472,8 @@ const ICO = {
   'gift': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>`,
   'sprout': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg>`,
   'chevron-left': (s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>`,
+  'chevron-down': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
+  'chevron-up': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>`,
   'chevron-right': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
   'map-pin': (s = 14) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>`,
   'shield-check': (s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>`,
@@ -516,7 +524,8 @@ function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } c
 const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
 const ME = () => S.me || GUEST_ME;
 const S = { offline: false, loading: true, guestSlots: [], manage: null, manageBreak: null, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: SUPA ? '' : localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
-  sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, confirmOrder: null };
+  sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, confirmOrder: null,
+  calOpen: false, datesOpen: false }; // Home schedule and a plan's upcoming dates: closed on each launch, kept while the app is open
 
 async function api(p, m = 'GET', b) {
   if (SUPA) {
@@ -879,6 +888,16 @@ function calDays() {
   for (const d of Object.values(by)) d.status = d.plan.length || d.orders.some(o => !isPastOrder(o)) ? 'upcoming' : d.orders.length ? 'delivered' : 'off';
   return by;
 }
+// What comes on one day, with identical items across its orders and plan added together: "2 × Ghee 250 ml"
+function dayLines(entries) { // entries: item lists ({qty, name, label}) or, for an order without its lines, its text
+  const by = new Map(), loose = [];
+  for (const e of entries) {
+    if (typeof e === 'string') { if (e) loose.push(e); continue; }
+    for (const l of e) { const k = l.name + '\u0000' + l.label, x = by.get(k); if (x) x.qty += l.qty; else by.set(k, { qty: l.qty, name: l.name, label: l.label }); }
+  }
+  return { text: [lineText([...by.values()]), ...loose].filter(Boolean).join(', '), count: [...by.values()].reduce((t, l) => t + l.qty, 0) };
+}
+const orderLines = o => o.detail?.length ? o.detail : o.items;
 function calendarCard() {
   const by = calDays(), today = todayIST(), thisWeek = monday(today);
   const next = Object.values(by).filter(d => d.status === 'upcoming' && d.date >= today).sort((a, b) => a.date < b.date ? -1 : 1)[0];
@@ -896,13 +915,14 @@ function calendarCard() {
   let line = `<p class="cl1"><b>${label}</b> · No delivery</p>`, full = '';
   if (sel) {
     // what comes that day; a skipped or paused weekly delivery is listed only when nothing else comes
-    const items = (sel.status === 'off' ? sel.off.map(e => lineText(e.s.items)) : [...sel.orders.map(o => o.items), ...sel.plan.map(e => lineText(e.s.items))]).filter(Boolean).join(', ');
+    const items = dayLines(sel.status === 'off' ? sel.off.map(e => e.s.items) : [...sel.orders.map(orderLines), ...sel.plan.map(e => e.s.items)]).text;
     const total = sel.orders.reduce((t, o) => t + o.total, 0) + sel.plan.reduce((t, e) => t + e.s.per_delivery, 0);
     const st = sel.status === 'off' ? (sel.off.every(e => e.u.skipped) ? 'Skipped' : 'Paused') : mark[sel.status];
     // two lines: the date and status, then the items and total; only the items shorten, and only when they don't fit
     line = `<p class="cl1"><b>${label}</b> · ${st}</p><p class="cl2"><span class="ci">${esc(items)}</span>${total ? ` <span class="ct">· ${inr(total)}</span>` : ''}</p>`;
     full = `${label} · ${items}${total ? ` · ${inr(total)}` : ''} · ${st}`; // the whole line for screen readers and a long press
   }
+  if (!S.calOpen) return calSummary(next);
   const end = isoAdd(start, 6), range = `${new Date(start).getUTCDate()}${start.slice(5, 7) !== end.slice(5, 7) ? ' ' + D(start).split(' ').pop() : ''} – ${new Date(end).getUTCDate()} ${D(end).split(' ').pop()}`;
   return `<section class="card cal-card" aria-labelledby="cal-title"><div class="cal-head"><h2 id="cal-title">Delivery schedule</h2>
     <div class="wk"><button type="button" data-a="calweek" data-d="-1" aria-label="Previous week" ${week <= -CAL_BACK ? 'disabled' : ''}>${ICO['chevron-left'](20)}</button>
@@ -911,7 +931,19 @@ function calendarCard() {
     <div class="cal-strip" data-week="${start}">${cells}</div>
     <div class="cal-legend"><span><i style="background:#2E8B57"></i>Delivered</span><span><i style="background:#2F6FD6"></i>Upcoming</span><span><i style="background:#D99A1E"></i>Skipped/Paused</span></div>
     <div class="cal-day"${full ? ` title="${esc(full)}"` : ''}>${line}<button type="button" class="linkbtn" data-a="tab" data-t="deliveries">View in Deliveries ›</button></div>
-    ${calCutoff()}</section>`;
+    ${calCutoff()}${calToggle(true)}</section>`;
+}
+// Home's schedule starts as one short card (the next delivery and the cutoff); "View schedule" opens the week calendar
+const calToggle = open => `<button type="button" class="cal-toggle" data-a="caltoggle" aria-expanded="${open}">${open ? 'Hide schedule' : 'View schedule'} ${ICO[open ? 'chevron-up' : 'chevron-down'](18)}</button>`;
+function calSummary(next) {
+  let line = '<b>No delivery planned</b>';
+  if (next) {
+    const { count } = dayLines([...next.orders.map(orderLines), ...next.plan.map(e => e.s.items)]);
+    const total = next.orders.reduce((t, o) => t + o.total, 0) + next.plan.reduce((t, e) => t + e.s.per_delivery, 0);
+    line = `<b>Next delivery:</b> ${DS(next.date)}${count ? ` · ${count} item${count === 1 ? '' : 's'}` : ''}${total ? ` · ${inr(total)}` : ''}`;
+  }
+  return `<section class="card cal-card cal-closed" aria-labelledby="cal-title"><h2 id="cal-title" class="sr-only">Delivery schedule</h2>
+    <p class="cal-next">${line}</p>${calCutoff()}${calToggle(false)}</section>`;
 }
 // Under the calendar: the cutoff for the next open delivery, or what to do when the apartment has none open
 function calCutoff() {
@@ -1349,6 +1381,13 @@ function upcomingWeekly(shown, g) { // a date shown as a card is left out only w
   for (const s of g) if (!s.day_closed) for (const u of s.upcoming) if ((!shown.has(u.date) || u.skipped || u.paused) && !hasOrderFor(s, u.date)) (by[u.date] ||= []).push({ s, u });
   return Object.keys(by).sort().slice(0, 4).map(d => ({ date: d, es: by[d] }));
 }
+// A plan's upcoming dates start as one row: "Upcoming dates (4) · 1 skipped"; tapping it lists them with Skip or Undo
+function datesBlock(dates, rows) {
+  const all = dates.flatMap(d => d.es), skipped = dates.filter(d => d.es.every(e => e.u.skipped)).length, paused = all.some(e => e.u.paused);
+  const label = `Upcoming dates (${dates.length})${paused ? ' · paused' : skipped ? ` · ${skipped} skipped` : ''}`;
+  return `<h3 class="plan-sub"><button type="button" class="dates-toggle" data-a="datestoggle" aria-expanded="${S.datesOpen}"><span>${label}</span>${ICO[S.datesOpen ? 'chevron-up' : 'chevron-down'](20)}</button></h3>
+    ${S.datesOpen ? `<div class="cal">${rows}</div><p class="pill-note" style="margin-top:6px">Changes apply to deliveries not yet being prepared.</p>` : ''}`;
+}
 function planCard(g, shown) {
   const s0 = g[0], ids = g.map(s => s.id).join(','), paused = g.every(s => s.paused), pausedOpen = paused && g.some(s => s.paused_open);
   const backOn = g.map(s => s.back_on).filter(Boolean).sort().pop(), per = g.reduce((t, s) => t + s.per_delivery, 0);
@@ -1368,7 +1407,7 @@ function planCard(g, shown) {
     <p class="plan-when"><b>${paused ? (pausedOpen || !backOn ? 'Paused until you resume' : `Paused · Back on ${DS(backOn)}`) : days}</b></p>
     <div class="muted">${what}</div>
     ${paused ? `<button class="linkbtn" data-a="manage" data-s="${ids}">Manage plan</button>` : ''}
-    ${rows ? `<h3 class="plan-sub">Upcoming weekly dates</h3><div class="cal">${rows}</div><p class="pill-note" style="margin-top:6px">Changes apply to deliveries not yet being prepared.</p>` : ''}
+    ${rows ? datesBlock(dates, rows) : ''}
   </div></section>`;
 }
 // One wallet notice at most: a weekly delivery the wallet could not pay, then a wallet plan running low, then the general nudge.
@@ -2001,6 +2040,10 @@ const act = {
     }
     nav.tab(t); if (S.me) await refresh().then(render).catch(() => render());
   },
+  // open or close in place; focus stays on the toggle that was tapped
+  caltoggle() { S.calOpen = !S.calOpen; render(); document.querySelector('[data-a="caltoggle"]')?.focus(); },
+  datestoggle(d, b) { const card = b.closest('.plan-card')?.getAttribute('aria-labelledby'); S.datesOpen = !S.datesOpen; render();
+    document.querySelector(`[aria-labelledby="${card}"] [data-a="datestoggle"]`)?.focus(); },
   calday(d) { S.cal = { sel: d.d, week: S.cal?.week ?? null }; render(); document.querySelector(`[data-a="calday"][data-d="${d.d}"]`)?.focus(); },
   calweek(d, b) {
     const c = S.cal ||= { sel: todayIST(), week: null };

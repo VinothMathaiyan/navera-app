@@ -148,6 +148,7 @@ try {
   // a long one-time order: four packs, so the day line has to shorten the item names
   const once = await api('/orders', { date: sun, items: [{ variant_id: 3, qty: 1 }, { variant_id: 4, qty: 2 }, { variant_id: 2, qty: 1 }, { variant_id: 1, qty: 3 }], pay: 'cod' });
   await tabTo('shop'); await evaluate('refresh().then(render)'); await until('!!' + q('.cal-card'));
+  await tap('[data-a="caltoggle"]'); await until('!!' + q('.cal-strip')); // the schedule starts as a short card (qa/check-collapse-sections.mjs)
   assert.equal(await evaluate('!!' + q('.strip')), false, 'the next-delivery strip is replaced');
   assert.equal(await evaluate('!!' + q('.subpromo') + ' || /Your weekly plan ·/.test(document.body.innerText)'), false, 'with a plan: no plan bar and no Every Week card');
   const today = IST(), mon = add(today, -((new Date(today).getUTCDay() + 6) % 7));
@@ -207,6 +208,7 @@ try {
   const marks = {};
   for (let w = 0; w <= 4; w++) { for (const c of await strip()) if (c[1]) marks[c[0]] = c[1]; if (w < 4) await tap('[data-a="calweek"][data-d="1"]'); }
   await tap('.cal-card [data-a="tab"][data-t="deliveries"]'); await until('S.tab==="deliveries" && !!' + q('.dl-page')); await settle();
+  await evaluate('S.datesOpen=true;render()'); await settle();
   const dl = await evaluate(`({cards:[...document.querySelectorAll('.next-card[data-date]')].map(c=>c.dataset.date),
     weekly:[...document.querySelectorAll('.plan-card .cal .line')].map(l=>[l.querySelector('b').textContent,/Undo/.test(l.textContent)])})`);
   const label = d => evaluate(`DS(${JSON.stringify(d)})`);

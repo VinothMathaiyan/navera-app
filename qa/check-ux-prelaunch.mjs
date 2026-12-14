@@ -202,6 +202,7 @@ try {
   assert.equal((await api('/orders')).find(o => o.id === ghee.id).status, 'placed', 'the one-time order still comes');
   await tap('#toast [data-a="toastAction"]'); await until('!S.subs[0].upcoming[0].skipped'); await settle();
   // a date without a one-time order skips straight away
+  await evaluate('S.datesOpen=true;render()'); await settle(); // the dates start collapsed (qa/check-collapse-sections.mjs)
   await tap(`.plan-card .line [data-a="skip"]`); await until('S.subs[0].upcoming[1].skipped && !document.querySelector("dialog.skipask")');
   console.log('Skip with a one-time order the same day: confirm, Go back, Skip paneer only, Undo; other dates skip at once');
 
