@@ -357,6 +357,7 @@ function rewardReferral(uid) { // both sides get the bonus when the new customer
 const routes = [];
 const R = (m, p, auth, h) => routes.push([m, new RegExp('^' + p + '$'), auth, h]);
 const meOut = u => ({ id: u.id, name: u.name, phone: u.phone, community_id: u.community_id, flat: u.flat, ref_code: u.ref_code, ...walletStore.funds(u.id),
+  wallet_history: !!(one('select 1 from wallet_ledger where customer=? limit 1', u.id) || one('select 1 from wallet_topups where customer=? limit 1', u.id)),
   email: u.email || '', gender: u.gender || '', dob: u.dob || '', family: u.family || 1, notif: notifOf(u) });
 const notifOf = u => { let n = {}; try { n = JSON.parse(u.notif || '{}'); } catch { /* ignore */ } return { sub_reminders: n.sub_reminders !== false, offers: n.offers !== false }; };
 function normPhone(value) {

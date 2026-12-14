@@ -130,7 +130,8 @@
     myArea = r.data.delivery_area_id;
     return r.data;
   }
-  const meOut = (c, w) => ({ ...funds(w), id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '', ref_code: c.referral_code || '',
+  // wallet_history: anything ever in the wallet (a transaction or a top-up attempt); with ₹0 and none, the app hides the Wallet badge
+  const meOut = (c, w) => ({ ...funds(w), wallet_history: (w.recent || []).length > 0 || (w.attempts || []).length > 0, id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '', ref_code: c.referral_code || '',
     email: c.email || '', gender: '', dob: c.date_of_birth || '', family: c.family_size || 1,
     notif: { sub_reminders: c.notify_plan_reminders !== false, offers: c.notify_offers !== false } });
   async function saveProfile(b) {

@@ -328,6 +328,11 @@ a.mrow{text-decoration:none}
 .radio.on .dot::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--nv-green-700)}
 .radio small{display:block;color:var(--nv-text-muted);font-size:12.5px}
 .ctabar{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:480px;background:var(--nv-card);border-top:1px solid var(--nv-border);padding:12px 16px calc(12px + env(safe-area-inset-bottom));z-index:5}
+.draft-box{margin-top:10px;padding:10px 12px;border-radius:12px;background:#F3F8F2;border:1px solid var(--nv-green-100)}
+.draft-box p{margin:0 0 8px;font-size:14.5px;line-height:1.4}
+.vrow.changed .step span{font-weight:700;color:var(--nv-green-700)}
+.ctabar .first-then{text-align:center;font-size:14px;font-weight:600;color:var(--nv-green-900);margin:0 0 8px}
+.wallet-hold{font-size:13.5px;color:var(--nv-text-muted);margin:6px 2px 0;line-height:1.45}
 .ctabar .note{text-align:center;font-size:12.5px;color:var(--nv-text-muted);margin-top:6px}
 .sumline{display:flex;justify-content:space-between;padding:5px 0;font-size:14.5px}
 .plan-after{font-size:14.5px;padding:5px 0;line-height:1.45}
@@ -644,6 +649,7 @@ function validLayers(L) {
       confirm: !!order(l.o) && (l.kind !== 'cancel' || order(l.o).can_cancel),
       dayreq: !!S.me?.community_id,
       delacct: !!S.me,
+      skipask: !!S.me && S.subs.some(s => String(l.s).split(',').map(Number).includes(s.id)) && onceOn(l.d).length > 0,
     }[l.k];
     if (ok) out.push(l);
   }
@@ -657,11 +663,12 @@ function applyNav(tab, L, d, how) {
   S.tab = NAV.tab; S.sub = sub; S.prodInfo = has('prod')?.kind || null; S.sheet = !!has('co'); S.loginOpen = !!has('login');
   const done = has('done'); S.done = done ? { kind: done.kind, id: done.id, date: done.date } : null;
   S.confirmPlan = has('plan') ? { date: has('plan').date } : null;
-  if (has('manage')?.s !== S.manage) S.manageBreak = null; // a newly opened Manage starts collapsed
+  if (has('manage')?.s !== S.manage) { S.manageBreak = null; S.manageDraft = null; } // a newly opened Manage starts collapsed, with no changes
   S.manage = has('manage')?.s || null;
   S.dayReq = has('dayreq') ? (S.dayReq || { day: null, note: '' }) : null;
   if (!has('delacct')) S.delAcct = null;
   else if (!S.delAcct) { S.delAcct = { local: !SUPA, loading: SUPA, check: null, err: '', ticked: false, busy: false }; if (SUPA) loadDelCheck(); }
+  S.skipAsk = has('skipask') ? { s: has('skipask').s, d: has('skipask').d } : null;
   S.detail = has('detail')?.o ?? null;
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
   const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
@@ -833,7 +840,7 @@ function shopView() {
       <button class="btn sm" data-a="againcart" data-o="${last.id}" aria-label="Add order ${oNo(last)} to cart again">Add to cart</button></div></section>` : '';
   // a customer with a plan sees it in the Delivery schedule; everyone else is offered one
   const sub = guest || !S.subs.length ? `<section class="card subpromo"><div class="pb rowcard">
-      <div><b>${PLAN_NAME}</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause anytime.</div></div>
+      <div><b>${PLAN_NAME}</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause before the order cutoff.</div></div>
       <button class="btn sm" data-a="startweekly">Start</button></div></section>` : '';
   return loc + walletNotice() + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2 id="products" tabindex="-1">Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
     + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
@@ -936,6 +943,15 @@ function checkoutPayable() {
   const { weeklyTotal, weeklyPrice, onceTotal } = cartSplit();
   return myPlan() ? onceTotal : weeklyPayable(weeklyTotal, weeklyPrice) + onceTotal;
 }
+const weekdayOf = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
+// Under "Pay from wallet": when the money is held and when it is taken. A one-time order is held now; a weekly delivery
+// is held at its cutoff (when it becomes an order), so a new plan holds now only what comes once (the ghee).
+function walletHoldText(repeat, plan, split, pay, fw) {
+  if (!repeat) return `${inr(pay)} is set aside now and taken from your wallet after delivery. Cancel before the cutoff and it's freed up again.`;
+  const once = split.onceTotal ? `${inr(split.onceTotal)} for the ghee is set aside now and taken from your wallet after delivery. ` : '';
+  if (plan) return once + "Cancel before the cutoff and it's freed up again.";
+  return once + `Each weekly delivery${fw ? ` (${inr(fw.weekly)})` : ''} is set aside at its cutoff and taken after delivery. Skip before the cutoff and nothing is set aside.`;
+}
 function checkoutPage() {
   const me = ME(), guest = !S.me, items = cartItems(), total = cartTotal(), co = S.co, available = me.available ?? 0, pct = S.cat.sub_discount_pct;
   const split = cartSplit(), canWeekly = split.weekly.length > 0, repeat = weeklyOn(), freqType = repeat ? '1' : 'once';
@@ -990,13 +1006,20 @@ function checkoutPage() {
       ${mixed ? `<div class="sumk">This delivery only</div><div class="sumline"><span>Ghee</span><span>${inr(split.onceTotal)}</span></div>` : ''}
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
       <div class="sumline tot"><span>${mixed ? 'First delivery total' : 'Total payable'}</span><span>${inr(pay)}${mixed ? '' : '<span class="pill-note"> / delivery</span>'}</span></div>`;
+  // Every week: what the first delivery costs and what each one after it costs (the packs' own weekly prices)
+  const firstWeekly = !repeat ? null : plan ? (from ? { weekly: weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice), day: from } : null)
+    : co.date ? { weekly: weeklyPay, day: co.date } : null;
+  if (firstWeekly) firstWeekly.first = firstWeekly.weekly + split.onceTotal;
+  const firstLine = !guest && firstWeekly && firstWeekly.first !== firstWeekly.weekly
+    ? `<p class="first-then">First delivery ${inr(firstWeekly.first)} · then ${inr(firstWeekly.weekly)} every ${weekdayOf(firstWeekly.day)}</p>` : '';
   const planShortNote = planShort ? `<p class="short-note" role="status">Your wallet has ${inr(Math.max(0, available))} available. With these items your plan needs ${inr(planNeed)} a delivery.</p>
       <div class="row"><button type="button" class="btn sm" data-a="walletTopup" data-n="${planShort}">Add ${inr(planShort)}</button><button type="button" class="btn ghost sm" data-a="switchcod" data-s="${plan.id}">Switch plan to pay on delivery</button></div>` : '';
   const payCard = plan && !mixed ? `<p class="muted">Paid like your plan: ${plan.pay_method === 'wallet' ? 'from your wallet' : 'on delivery'}. You can change it in Deliveries.</p>${planShortNote}`
     : `${plan ? '<p class="muted" style="margin-bottom:4px">For the items that come once.</p>' : ''}
       ${onlineOk ? opt('upi', 'UPI / Online payment', COPY.upiNote) : ''}
       ${opt('cod', 'Pay on delivery', '')}
-      ${guest ? '' : shortfall ? opt('wallet', 'Pay from wallet', `${inr(Math.max(0, available))} · Tap to add money`) : opt('wallet', `Pay from wallet (${inr(available)} available)`, 'Deducted after delivery.')}
+      ${guest ? '' : shortfall ? opt('wallet', 'Pay from wallet', `${inr(Math.max(0, available))} · Tap to add money`) : opt('wallet', `Pay from wallet (${inr(available)} available)`, co.pay === 'wallet' ? '' : 'Deducted after delivery.')}
+      ${!guest && !shortfall && co.pay === 'wallet' ? `<p class="wallet-hold" role="status">${walletHoldText(repeat, plan, split, pay, firstWeekly)}</p>` : ''}
       ${planShortNote}`;
   return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1>${topBtns(false)}</div>
   <div class="cwrap">
@@ -1023,7 +1046,7 @@ function checkoutPage() {
 
     <div class="ccard"><h3>Price summary</h3>${summary}</div>
   </div>
-  <div class="ctabar"><button class="btn full" data-a="place" ${!guest && ((!plan && !co.date) || (plan && (!from || plan.day_closed || planShort)) || S.busy || noAddr) ? 'disabled' : ''}>${cta}${guest || plan ? '' : ' · ' + inr(pay)}</button>
+  <div class="ctabar">${firstLine}<button class="btn full" data-a="place" ${!guest && ((!plan && !co.date) || (plan && (!from || plan.day_closed || planShort)) || S.busy || noAddr) ? 'disabled' : ''}>${cta}${guest || plan ? '' : ' · ' + inr(pay)}</button>
     <div class="note">Prepared only after order confirmation.</div></div>
   ${S.confirmPlan ? planConfirmSheet() : ''}`;
 }
@@ -1379,6 +1402,18 @@ function deliveriesView() {
     ${groups.map(g => planCard(g, shown)).join('')}
     ${pastLink}</main>`;
 }
+// Manage's quantities are a draft until Save: S.manageDraft = { [plan id]: { [variant id]: qty } }, only what was changed.
+const draftQty = (s, i) => S.manageDraft?.[s.id]?.[i.variant_id] ?? i.qty;
+const draftItems = s => s.items.map(i => ({ variant_id: i.variant_id, qty: draftQty(s, i) })).filter(i => i.qty > 0);
+const draftChanged = g => g.some(s => s.items.some(i => draftQty(s, i) !== i.qty));
+// the plan's amount with the draft: each pack's own weekly price, the same way checkout works it out
+function draftPer(g) {
+  return g.reduce((t, s) => {
+    if (!s.items.some(i => draftQty(s, i) !== i.qty)) return t + s.per_delivery;
+    const dq = i => draftQty(s, i) - i.qty, full = s.items.reduce((a, i) => a + dq(i) * i.price, 0), wk = s.items.reduce((a, i) => a + dq(i) * (i.weekly ?? i.price), 0);
+    return t + weeklyPayable(s.full_price + full, s.per_delivery + wk);
+  }, 0);
+}
 // Manage: change items and payment method; pausing and cancelling sit under "Need a break?", collapsed until asked for.
 function manageSheet() {
   const ids = S.manage, g = S.subs.filter(s => ids.split(',').map(Number).includes(s.id));
@@ -1392,10 +1427,12 @@ function manageSheet() {
   return `<dialog class="sheet order-dialog manage" aria-labelledby="manage-title">
     <div class="review-heading"><h2 id="manage-title">Your weekly plan</h2><button class="sheet-x" data-a="closemanage" aria-label="Close">${x}</button></div>
     <div class="sec">Change items</div>
-    ${g.flatMap(s => s.items.map(i => { const ghee = isGheeV(i.variant_id), name = `${esc(i.name)} ${esc(i.label)}`;
-      return `<div class="vrow"><div>${name}<div class="muted">${inr(i.price)} each${ghee ? ' · ghee is no longer weekly' : ''}</div></div>
-      <span class="step"><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="-1" aria-label="Remove one ${name} from the plan">−</button><span>${i.qty}</span><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="1" ${ghee ? 'disabled' : ''} aria-label="Add one ${name} to the plan">+</button></span></div>`; })).join('')}
-    ${change ? `<p class="pill-note" style="margin-top:6px">Changes apply from ${DS(change)}.</p>` : ''}
+    ${g.flatMap(s => s.items.map(i => { const ghee = isGheeV(i.variant_id), name = `${esc(i.name)} ${esc(i.label)}`, q = draftQty(s, i), moved = q !== i.qty;
+      return `<div class="vrow${moved ? ' changed' : ''}"><div>${name}<div class="muted">${inr(i.price)} each${ghee ? ' · ghee is no longer weekly' : ''}${moved ? ` · was ${i.qty}` : ''}</div></div>
+      <span class="step"><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="-1" ${q ? '' : 'disabled'} aria-label="Remove one ${name} from the plan">−</button><span>${q}</span><button data-a="subqty" data-s="${s.id}" data-v="${i.variant_id}" data-d="1" ${ghee && q >= i.qty ? 'disabled' : ''} aria-label="Add one ${name} to the plan">+</button></span></div>`; })).join('')}
+    ${draftChanged(g) ? `<div class="draft-box" role="status"><p>New weekly amount <b>${inr(draftPer(g))}</b> (was ${inr(per)})${change ? `, from ${DS(change)}` : ''}</p>
+      <div class="row"><button class="btn sm" data-a="savedraft" data-s="${ids}">${S.manageBusy ? 'Saving…' : 'Save changes'}</button><button class="btn ghost sm" data-a="undodraft">Undo changes</button></div></div>`
+      : change ? `<p class="pill-note" style="margin-top:6px">Changes apply from ${DS(change)}.</p>` : ''}
     <button class="linkbtn" data-a="manageadd">Add a product ›</button>
     <div class="sec">Payment method</div>
     <div class="row"><button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet" aria-pressed="${wallet}">Wallet${walletOk ? '' : `<small class="chip-sub">${inr(Math.max(0, S.me.available ?? 0))} · Tap to add money</small>`}</button><button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod" aria-pressed="${!wallet}">Pay on delivery</button></div>
@@ -1681,8 +1718,18 @@ function confirmSheet() {
     <div class="row">${cancel ? '<button class="btn" data-a="keeporder">Keep order</button><button class="btn warn" data-a="confirmcancel">Cancel order</button>' : '<button class="btn" data-a="replacecart">Replace</button><button class="btn ghost" data-a="keeporder">Keep my cart</button>'}</div>
   </dialog>`;
 }
+// Skipping a weekly delivery on a date that also has a one-time order: say that the one-time order still comes.
+const onceOn = date => S.orders.filter(o => !o.sub_id && o.date === date && !isPastOrder(o));
+function skipAskSheet() {
+  const { d } = S.skipAsk, once = onceOn(d), total = once.reduce((t, o) => t + o.total, 0);
+  return `<dialog class="sheet order-dialog skipask" aria-labelledby="skipask-title" aria-describedby="skipask-text">
+    <h2 id="skipask-title">Skip ${DS(d)}'s paneer?</h2>
+    <p id="skipask-text">Your one-time order (${esc(once.map(o => o.items).join(', '))}, ${inr(total)}) is still coming that day.</p>
+    <div class="row"><button class="btn" data-a="skippaneer">Skip paneer only</button><button class="btn ghost" data-a="keeporder">Go back</button></div>
+  </dialog>`;
+}
 function renderOrderOverlay(app) {
-  const content = S.review ? reviewSheet() : S.confirmOrder ? confirmSheet() : '';
+  const content = S.review ? reviewSheet() : S.confirmOrder ? confirmSheet() : S.skipAsk ? skipAskSheet() : '';
   if (!content) return;
   app.insertAdjacentHTML('beforeend', content);
   const dialog = app.lastElementChild;
@@ -1734,9 +1781,11 @@ function skeletonView(tab) {
   return `<div class="skel" role="status" aria-label="Loading">${blocks.map(c => `<i class="${c}"></i>`).join('')}</div>`;
 }
 // Home · Deliveries · Wallet · Account. Signed in, the Wallet tab carries the balance above its icon.
-const walletBadge = () => S.me && S.me.balance != null ? `<span class="tab-badge" aria-hidden="true">${inr(S.me.balance)}</span>` : '';
+// hidden for a new customer: ₹0 and nothing ever in the wallet
+const badgeShown = () => !!S.me && S.me.balance != null && (S.me.balance !== 0 || !!S.me.wallet_history);
+const walletBadge = () => badgeShown() ? `<span class="tab-badge" aria-hidden="true">${inr(S.me.balance)}</span>` : '';
 const bottomNav = () => `<nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['deliveries', 'package', 'Deliveries'], ['wallet', 'wallet', 'Wallet'], ['account', 'user', 'Account']].map(([t, ic, l]) =>
-  `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}"${t === 'wallet' && S.me ? ` aria-label="Wallet, balance ${inr(S.me.balance ?? 0)}"` : ''}>${t === 'wallet' ? `<span class="tab-ic">${walletBadge()}${ICO[ic](20)}</span>` : ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>`;
+  `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}"${t === 'wallet' && badgeShown() ? ` aria-label="Wallet, balance ${inr(S.me.balance)}"` : ''}>${t === 'wallet' ? `<span class="tab-ic">${walletBadge()}${ICO[ic](20)}</span>` : ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>`;
 function renderScreen(app) {
   const waiting = !S.cat || (S.token && !S.me && !S.loginOpen) || S.loading; // nothing to show yet: placeholders, or the offline message
   if (waiting) {
@@ -2148,11 +2197,13 @@ const act = {
   // ---- subscriptions (a group can hold several plans with the same schedule, so each action runs on every plan id) ----
   async skip(d) {
     if (!d.d) return;
+    if (!d.u && !d.ok && onceOn(d.d).length) return nav.open({ k: 'skipask', s: d.s, d: d.d }); // a one-time order comes that day too
     try {
       for (const id of ids(d)) await api(`/subs/${id}/skip`, 'POST', { date: d.d, undo: !!d.u }); await refresh(); render();
       toast(d.u ? `${DS(d.d)} is back on` : `Skipped ${DS(d.d)}`, d.u ? null : { label: 'Undo', run: () => act.skip({ s: d.s, d: d.d, u: '1' }) });
     } catch (e) { toast(e.message); await refresh().then(render).catch(() => {}); }
   },
+  skippaneer() { const a = S.skipAsk; if (a) nav.back(() => act.skip({ s: a.s, d: a.d, ok: '1' })); },
   async pause(d) {
     if (S.manageBusy) return; // a second quick tap must not pause twice or go back past Deliveries
     S.manageBusy = true;
@@ -2176,14 +2227,31 @@ const act = {
     if (!confirm(locked ? `Cancel your weekly plan? Your delivery on ${D(locked)} is already being prepared and will still arrive. Deliveries after that will stop.` : 'Cancel your weekly plan? All upcoming deliveries will stop.')) return;
     try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); await refresh(); if (layerOf('manage')) nav.back(); else render(); toast('Weekly plan cancelled'); } catch (e) { toast(e.message); }
   },
-  async subqty(d, button) {
-    const s = S.subs.find(x => x.id == d.s);
-    const items = s.items.map(i => ({ variant_id: i.variant_id, qty: i.variant_id == d.v ? i.qty + +d.d : i.qty })).filter(i => i.qty > 0);
-    try { if (!items.length) return toast('Use Cancel plan to stop deliveries'); await api(`/subs/${d.s}`, 'PATCH', { action: 'items', items }); await refresh(); render(); refocus(button); toast(s.change_from ? `Updated. Applies from ${DS(s.change_from)}.` : 'Updated'); }
-    catch (e) { // a wallet plan the wallet would no longer cover: offer to add the difference (or switch below to pay on delivery)
-      const it = s.items.find(i => i.variant_id == d.v);
-      const need = e.status === 402 ? weeklyPayable(s.full_price + (it?.price || 0), s.per_delivery + (it?.weekly ?? it?.price ?? 0)) - (S.me.available ?? 0) : 0;
-      toast(e.message, need > 0 ? { label: 'Add money', run: () => act.walletTopup({ n: need }) } : null);
+  // + and − only change the draft; nothing is saved until Save changes
+  subqty(d, button) {
+    const s = S.subs.find(x => x.id == d.s), it = s?.items.find(i => i.variant_id == d.v);
+    if (!it || S.manageBusy) return;
+    const q = Math.max(0, draftQty(s, it) + +d.d);
+    if (q === 0 && draftItems(s).every(i => i.variant_id == d.v)) return toast('Use Cancel plan to stop deliveries');
+    S.manageDraft = { ...S.manageDraft, [s.id]: { ...S.manageDraft?.[s.id], [it.variant_id]: q } };
+    render(); refocus(button);
+  },
+  undodraft() { S.manageDraft = null; render(); document.querySelector('dialog.manage [data-a="subqty"]')?.focus(); },
+  async savedraft(d) {
+    if (S.manageBusy) return;
+    const g = S.subs.filter(s => ids(d).includes(s.id)), changed = g.filter(s => s.items.some(i => draftQty(s, i) !== i.qty));
+    if (!changed.length) return;
+    const per = g.reduce((t, s) => t + s.per_delivery, 0), next = draftPer(g), from = g.map(s => s.change_from).filter(Boolean).sort()[0];
+    S.manageBusy = true; render();
+    try {
+      for (const s of changed) await api(`/subs/${s.id}`, 'PATCH', { action: 'items', items: draftItems(s) });
+      S.manageDraft = null; S.manageBusy = false; await refresh(); render();
+      document.querySelector('dialog.manage [data-a="subqty"]')?.focus();
+      toast(from ? `Saved. Applies from ${DS(from)}.` : 'Saved');
+    } catch (e) { // a wallet plan the wallet would no longer cover: offer to add the difference (or switch below to pay on delivery)
+      S.manageBusy = false; await refresh().catch(() => {}); render();
+      const need = e.status === 402 ? next - (S.me.available ?? 0) : 0;
+      toast(e.message, need > 0 && next > per ? { label: 'Add money', run: () => act.walletTopup({ n: need }) } : null);
     }
   },
   async subpay(d, button) {
@@ -2301,7 +2369,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
 });
-const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.confirmOrder && !S.dayReq && !S.wallet;
+const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.confirmOrder && !S.skipAsk && !S.dayReq && !S.wallet;
 setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); else syncBalance(); }, 30000);
 // The Wallet badge follows the balance on every tab: a delivery debit or a refund made on the server shows within 30 s,
 // and at once when the app comes back to the front. Nothing is redrawn while a screen or sheet is open or the amount is being typed.
@@ -2311,7 +2379,7 @@ async function syncBalance() {
   if (!balanceQuiet()) return;
   try {
     const me = await api('/me');
-    if (!balanceQuiet() || (me.balance === S.me.balance && me.available === S.me.available && me.reserved === S.me.reserved)) return;
+    if (!balanceQuiet() || (me.balance === S.me.balance && me.available === S.me.available && me.reserved === S.me.reserved && !!me.wallet_history === !!S.me.wallet_history)) return;
     await refresh(); // orders and plans too, so the delivered or refunded order shows with its new balance
     if (!balanceQuiet()) return;
     if (S.wallet && !S.wallet.topup) await fetchWalletPage(S.wallet).catch(() => {}); // the open Wallet page's balance and history, amount kept

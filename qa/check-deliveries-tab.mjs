@@ -180,7 +180,9 @@ try {
   await shot('03-plan-and-one-time-same-date', null);
 
   // 4. Skip, then Undo from the toast.
-  await tap(`.next-card [data-part="weekly"] [data-a="skip"]`); await until(`S.subs[0].upcoming[0].skipped && !!document.querySelector('#toast [data-a="toastAction"]')`);
+  await tap(`.next-card [data-part="weekly"] [data-a="skip"]`); // a one-time order comes that day too: confirm first (qa/check-ux-prelaunch.mjs)
+  await until('!!' + q('dialog.skipask[open]')); await tap('dialog.skipask [data-a="skippaneer"]');
+  await until(`S.subs[0].upcoming[0].skipped && !!document.querySelector('#toast [data-a="toastAction"]')`);
   assert.equal(await evaluate('document.getElementById("toast").innerText.replace(/\\s+/g," ")'), `Skipped ${await DSx(sat)} Undo`);
   assert.ok(!(await evaluate('!!' + q('.next-card [data-part="weekly"]'))), 'the skipped weekly part is gone; the ghee still comes');
   const { data: toastShot } = await cdp('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(out, '04a-skip-with-undo.png'), Buffer.from(toastShot, 'base64')); console.log('Captured 04a-skip-with-undo');

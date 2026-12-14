@@ -204,6 +204,8 @@ try {
   assert.match(await text(), /The ghee comes once, with this first delivery\./);
   await tap(`[data-a="date"][data-d="${sat}"]`); await until(`S.co.date===${JSON.stringify(sat)}`); await settle();
   await shot('03-checkout-every-week', '.seg');
+  // the ghee makes the first delivery cost more: one line above the button, from the packs' weekly_price (qa/check-ux-prelaunch.mjs)
+  assert.equal(await text('.ctabar .first-then'), `First delivery ${inr(per + await evaluate(`variant(${ghee}).price`))} · then ${inr(per)} every Saturday`);
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
   assert.match(await text(), new RegExp(`Your weekly plan has started First delivery on ${await evaluate(`DL(${JSON.stringify(sat)})`)}`));
   await shot('04-plan-started');
@@ -264,6 +266,17 @@ try {
 
   // 5. Payment: Wallet with the inline Add money (the wallet does not cover a delivery yet)
   await tap('.plan-card [data-a="manage"]'); await until('topLayer()?.k==="manage"'); await settle();
+  // Manage's + and − are a draft: one app_plan_save on Save changes, with the amount the sheet showed; then back to 2
+  const wk = per / 2, from = await evaluate('DS(S.subs[0].change_from)');
+  await tap(`dialog.manage [data-a="subqty"][data-v="${p200}"][data-d="1"]`); await settle();
+  assert.equal((await planNow()).per_delivery, per, 'nothing saved on a tap');
+  assert.equal(await text('dialog.manage .draft-box p'), `New weekly amount ${inr(per + wk)} (was ${inr(per)}), from ${from}`);
+  await tap('dialog.manage [data-a="savedraft"]'); await until('!' + q('dialog.manage .draft-box') + ' && S.subs[0].items[0].qty===3'); await settle();
+  assert.equal((await planNow()).per_delivery, per + wk, 'saved: the amount the sheet showed');
+  await tap(`dialog.manage [data-a="subqty"][data-v="${p200}"][data-d="-1"]`); await settle();
+  await tap('dialog.manage [data-a="savedraft"]'); await until('!' + q('dialog.manage .draft-box') + ' && S.subs[0].items[0].qty===2'); await settle();
+  assert.equal((await planNow()).per_delivery, per);
+  console.log('Manage: draft, Save changes (app_plan_save) and back to 2 x 200 g');
   const avail = await evaluate('S.me.available');
   if (avail < per) {
     assert.match(await text('[data-a="subpay"][data-p="wallet"]'), /Wallet .*Tap to add money/);
