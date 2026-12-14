@@ -80,7 +80,8 @@ function batchView(p) {
   return dateBar() + `<div class="card"><div class="muted">${D(p.date)} · ${p.orders} order${p.orders === 1 ? '' : 's'}</div>
     <div class="big">${p.paneer_kg} kg</div><div style="font-weight:700">paneer to make</div>
     <p style="margin-top:6px">Start with about <b>${p.milk_litres} litres</b> of milk <span class="muted">(yield ${p.yield_kg_per_litre} kg per litre, ${p.buffer_pct}% buffer included)</span></p>
-    <div class="row" style="margin-top:10px"><button class="btn" data-a="batchmade">Mark whole batch as made</button><span class="muted">Tells every customer their order is freshly made.</span></div>
+    <div class="row" style="margin-top:10px">${S.askBatch ? `<span style="font-weight:700">Mark every order for this day as made and message customers?</span><button class="btn" data-a="batchmadeyes">Yes, mark as made</button><button class="btn" style="background:#eee;color:#333" data-a="batchmadeno">Not now</button>`
+      : '<button class="btn" data-a="batchmade">Mark whole batch as made</button><span class="muted">Tells every customer their order is freshly made.</span>'}</div>
     <p style="margin-top:8px">${p.locked ? '<span class="badge">Final: orders are closed</span>' : `<span class="badge o">Projected: orders open until ${T(p.cutoff)}</span>`}</p></div>
     <div class="card"><b>Packs to pack</b><table><tr><th>Product</th><th class="n">Packs</th><th class="n">From repeat plans</th></tr>
     ${k.concat(other).map(r => `<tr><td>${esc(r.name)} ${esc(r.label)}</td><td class="n"><b>${r.packs}</b></td><td class="n">${r.from_subs}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No orders for this day yet.</td></tr>'}</table></div>
@@ -184,10 +185,13 @@ function render() {
 
 const act = {
   login() { S.key = v('key'); localStorage.nv_admin = S.key; go('batch'); },
-  tab(d) { go(d.t); },
-  setdate() { S.date = v('date'); go(S.tab); },
+  tab(d) { S.askBatch = false; go(d.t); },
+  setdate() { S.askBatch = false; S.date = v('date'); go(S.tab); },
   async stage(d) { await adm('/orders/' + d.id, 'POST', { stage: d.st }); toast('Updated. The customer is messaged.'); go(S.tab); },
-  async batchmade() { if (!confirm('Mark every order for this day as made and message customers?')) return; const r = await adm('/batch/made', 'POST', { date: S.date }); toast(r.n + ' orders marked as made'); go('batch'); },
+  // asked in the page itself, never with the browser's confirm()
+  batchmade() { S.askBatch = true; go('batch'); },
+  batchmadeno() { S.askBatch = false; go('batch'); },
+  async batchmadeyes() { S.askBatch = false; const r = await adm('/batch/made', 'POST', { date: S.date }); toast(r.n + ' orders marked as made'); go('batch'); },
   async savetrust() { await adm('/trust', 'PUT', { story: v('t_story'), certs: v('t_certs') }); toast('Saved'); },
   async review(d) { await adm('/reviews/' + d.id, 'POST', { approved: d.on === '1' }); go('trust'); },
   async paid(d) { await adm('/orders/' + d.id, 'POST', { paid: true }); go(S.tab); },

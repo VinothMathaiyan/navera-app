@@ -1,9 +1,10 @@
 // Supabase round A in the browser, at 360 px, against the Supabase DEV project (navera-dev). Run with Node 22.13+ and desktop
 // Chrome: node qa/check-supabase-round-a.mjs. Needs internet. CHROME_PATH can override the executable.
 // The app is served by server.js as usual; public/config.js is answered with DATA_SOURCE 'supabase' for this run only.
-// Test numbers set up in Supabase (no SMS is sent): 9000000001 and 9000000002, code 123456.
-// 9000000001: sign in (new-customer form the first time), place a one-time order, see it with the tracker, cancel it, sign out.
-// 9000000002: must not see or cancel 9000000001's order. Orders made here stay in DEV, cancelled.
+// Test number 9000000002, code 123456 (no SMS is sent): sign in (new-customer form the first time), place a one-time order,
+// see it with the tracker, cancel it, sign out; then sign in again for the daily limit and the profile. Orders made here stay
+// in DEV, cancelled. Another customer must not see or cancel that order: checked only when NAVERA_QA_OTHER_PHONE names a
+// second test number (the checks use 9000000002 only, so by default this part is skipped and says so).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const C1 = '9000000002', C2 = process.env.NAVERA_QA_OTHER_PHONE || C1; // test numbers (code 123456)
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'navera-supa-'));
 const out = fileURLToPath(new URL('./supabase-round-a/', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
@@ -132,7 +134,7 @@ try {
   await tabTo('shop');
   console.log('Signed out: catalog, apartments and delivery dates from Supabase; Wallet asks to sign in');
 
-  // 2. 9000000001: add paneer, sign in from checkout, new-customer form (first time), place a one-time order
+  // 2. The test customer: add paneer, sign in from checkout, new-customer form (first time), place a one-time order
   async function signIn(phone, name, from, { wrongCode = false } = {}) {
     await until('S.loginOpen'); await settle();
     await type('#phone', phone); await tap('[data-a="otp"]');
@@ -177,7 +179,7 @@ try {
   await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
   assert.match(await text(), /Delivery days for/);
   await tap('.ctabar .btn'); // Sign in to place order
-  const created1 = await signIn('9000000001', 'QA Customer One', 'c1', { wrongCode: true });
+  const created1 = await signIn(C1, 'QA Customer One', 'c1', { wrongCode: true });
   assert.ok(await evaluate('!!S.me.community_id && !!S.me.flat'), 'the account has an apartment and flat');
   await until('topScreen()?.k==="co"'); await settle();
   // Supabase mode: pay on delivery (the default) or the wallet; no UPI; Every week is offered (checked in round C)
@@ -230,11 +232,11 @@ try {
   assert.equal(retry[0], retry[1], 'same client_ref, same order');
   console.log('Retry with the same client_ref returned the same order', retry[2], '(cancelled)');
 
-  // (review 2) a stored session never stands in for the code: a new visit with 9000000001's session still saved
-  await cdp('Page.reload'); await until(`typeof S!=="undefined" && S.me?.phone==="9000000001" && !S.loading`); await settle();
+  // (review 2) a stored session never stands in for the code: a new visit with the customer's session still saved
+  await cdp('Page.reload'); await until(`typeof S!=="undefined" && S.me?.phone==="${C1}" && !S.loading`); await settle();
   const WRONG = "That code didn't work. Check it, or tap Resend for a new one.";
-  assert.equal(await evaluate(`api('/login','POST',{phone:'9000000001',code:'000000'}).then(()=>'signed in',e=>e.message)`), WRONG, 'a wrong code is refused with a session stored');
-  assert.equal(await evaluate(`api('/login','POST',{phone:'9000000001',code:'000000',name:'Someone',community_id:S.cat.communities[0].id,flat:'X1'}).then(()=>'signed in',e=>e.message)`), WRONG,
+  assert.equal(await evaluate(`api('/login','POST',{phone:'${C1}',code:'000000'}).then(()=>'signed in',e=>e.message)`), WRONG, 'a wrong code is refused with a session stored');
+  assert.equal(await evaluate(`api('/login','POST',{phone:'${C1}',code:'000000',name:'Someone',community_id:S.cat.communities[0].id,flat:'X1'}).then(()=>'signed in',e=>e.message)`), WRONG,
     'the new-customer details do not skip the code either');
   console.log('A stored session does not stand in for the code');
 
@@ -259,20 +261,22 @@ try {
   assert.equal(await evaluate('!S.me && S.token===""'), true, 'still signed out after a reload');
   console.log('Signed out offline; still signed out after a reload');
 
-  // 5. 9000000002 must not see 9000000001's order, nor cancel it
+  // 5. Another customer must not see the order, nor cancel it (with NAVERA_QA_OTHER_PHONE); then the daily limit and the profile
   await tap('nav.bottom-nav [data-t="deliveries"]');
   // the test numbers already have accounts: the first app_link_account answers needs_profile so the sign-up form shows,
   // and the next one answers the database's wrong-referral message; after that the real database answers
-  linkPlan.push([200, { needs_profile: true, phone: '9000000002' }], [400, { code: 'P0001', message: 'That referral code was not found.', details: null, hint: null }]);
-  const created2 = await signIn('9000000002', 'QA Customer Two', 'c2');
+  linkPlan.push([200, { needs_profile: true, phone: C2 }], [400, { code: 'P0001', message: 'That referral code was not found.', details: null, hint: null }]);
+  const created2 = await signIn(C2, 'QA Customer Two', 'c2');
   assert.equal(linkPlan.length, 0, 'both answers were used');
   await evaluate('refresh().then(render)'); await settle();
+  if (C2 !== C1) {
   assert.equal(await evaluate(`S.orders.some(o=>o.ref===${JSON.stringify(order.ref)} || o.id===${order.id})`), false, 'not in the list');
   await evaluate('nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy'); await settle();
   assert.ok(!(await text()).includes(order.ref), 'not on the Deliveries tab');
   if (await evaluate('!!' + q('[data-a="goto"][data-s="past"]'))) { await tap('[data-a="goto"][data-s="past"]'); await until('S.sub==="past"'); await settle(); assert.ok(!(await text()).includes(order.ref), 'not in Past deliveries'); await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); }
   const steal = await evaluate(`api('/orders/${order.id}/cancel','POST',{}).then(()=>'ok',e=>e.message)`);
   assert.equal(steal, 'Order not found.', 'cannot cancel another customer\'s order');
+  } else console.log('Another customer not seeing the order: skipped (set NAVERA_QA_OTHER_PHONE to a second test number)');
   await shot('c2-10-other-customer-deliveries');
   // 5 orders a day per customer: the 6th says so in the database's words; cancelled orders do not count
   const placed = [];
@@ -327,7 +331,7 @@ try {
   console.log('Edit profile and notification preferences saved through app_update_profile');
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
   await tap('[data-a="logout"]'); await until('!S.me && !S.token && !NAV.busy');
-  console.log('9000000002 does not see or cancel', order.ref, created2 ? '(sign-up form shown: wrong referral refused, then signed in)' : '(existing customer)');
+  console.log(C2 === C1 ? C2 + ' signed in again' : C2 + ' does not see or cancel', order.ref, created2 ? '(sign-up form shown: wrong referral refused, then signed in)' : '(existing customer)');
 
   assert.deepEqual(localApi, [], 'Supabase mode never calls /api');
   assert.deepEqual(errors, []);

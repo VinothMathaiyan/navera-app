@@ -649,6 +649,7 @@ function validLayers(L) {
       confirm: !!order(l.o) && (l.kind !== 'cancel' || order(l.o).can_cancel),
       dayreq: !!S.me?.community_id,
       delacct: !!S.me,
+      cancelplan: !!S.me && S.subs.some(s => String(l.s).split(',').map(Number).includes(s.id)),
       skipask: !!S.me && S.subs.some(s => String(l.s).split(',').map(Number).includes(s.id)) && onceOn(l.d).length > 0,
     }[l.k];
     if (ok) out.push(l);
@@ -669,6 +670,7 @@ function applyNav(tab, L, d, how) {
   if (!has('delacct')) S.delAcct = null;
   else if (!S.delAcct) { S.delAcct = { local: !SUPA, loading: SUPA, check: null, err: '', ticked: false, busy: false }; if (SUPA) loadDelCheck(); }
   S.skipAsk = has('skipask') ? { s: has('skipask').s, d: has('skipask').d } : null;
+  S.cancelPlan = has('cancelplan') ? (S.cancelPlan?.s === has('cancelplan').s ? S.cancelPlan : { s: has('cancelplan').s, busy: false }) : null;
   S.detail = has('detail')?.o ?? null;
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
   const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
@@ -691,7 +693,7 @@ function applyNav(tab, L, d, how) {
     const top = topLayer();
     if (SCREENS.has(top?.k)) scrollTo(0, 0);
     document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', login: '#phone',
-      manage: 'dialog.manage [data-a="subqty"],dialog.manage .sheet-x', dayreq: 'dialog.dayreq [data-a="drday"]', qtop: 'dialog.qtop .sheet-x', delacct: 'dialog.delacct .sheet-x' }[top?.k] || null)?.focus();
+      manage: 'dialog.manage [data-a="subqty"],dialog.manage .sheet-x', dayreq: 'dialog.dayreq [data-a="drday"]', qtop: 'dialog.qtop .sheet-x', delacct: 'dialog.delacct .sheet-x', cancelplan: 'dialog.cancelplan [data-a="keepplan"]' }[top?.k] || null)?.focus();
   } else if (how === 'back') {
     const closed = before[NAV.L.length]; // the lowest layer that closed knows where its screen was scrolled and what opened it
     if (closed && SCREENS.has(closed.k)) scrollTo(0, closed.y || 0);
@@ -1730,8 +1732,18 @@ function skipAskSheet() {
     <div class="row"><button class="btn" data-a="skippaneer">Skip paneer only</button><button class="btn ghost" data-a="keeporder">Go back</button></div>
   </dialog>`;
 }
+// Cancel plan (from Manage): the app's own sheet, never the browser's confirm(). Back, Escape and a tap outside keep the plan.
+const lockedDate = g => g.flatMap(s => s.upcoming.filter(u => u.locked && !u.skipped && !u.paused)).map(u => u.date).sort()[0];
+function cancelPlanSheet() {
+  const g = S.subs.filter(s => S.cancelPlan.s.split(',').map(Number).includes(s.id)), locked = lockedDate(g), busy = S.cancelPlan.busy;
+  return `<dialog class="sheet order-dialog cancelplan" aria-labelledby="cancelplan-title" aria-describedby="cancelplan-text">
+    <h2 id="cancelplan-title">Cancel your weekly plan?</h2>
+    <p id="cancelplan-text">All upcoming deliveries will stop.${locked ? ` Your delivery on ${D(locked)} is already being prepared and will still arrive.` : ''}</p>
+    <div class="row"><button class="btn" data-a="keepplan" ${busy ? 'disabled' : ''}>Keep my plan</button><button class="btn-text-danger" data-a="confirmcancelplan" ${busy ? 'disabled' : ''}>${busy ? 'Cancelling…' : 'Cancel plan'}</button></div>
+  </dialog>`;
+}
 function renderOrderOverlay(app) {
-  const content = S.review ? reviewSheet() : S.confirmOrder ? confirmSheet() : S.skipAsk ? skipAskSheet() : '';
+  const content = S.review ? reviewSheet() : S.confirmOrder ? confirmSheet() : S.skipAsk ? skipAskSheet() : S.cancelPlan ? cancelPlanSheet() : '';
   if (!content) return;
   app.insertAdjacentHTML('beforeend', content);
   const dialog = app.lastElementChild;
@@ -1742,6 +1754,7 @@ function renderOrderOverlay(app) {
     const box = dialog.getBoundingClientRect();
     if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) return;
     if (S.review) act.reviewbackdrop();
+    else if (S.cancelPlan) act.keepplan(); // a tap outside keeps the plan
   });
   dialog.showModal();
 }
@@ -1828,19 +1841,20 @@ function renderScreen(app) {
   ${n && S.tab === 'shop' ? `<button type="button" class="bar" data-a="open"><span>${n} item${n > 1 ? 's' : ''} · ${inr(cartTotal())}</span><b>View cart ›</b></button>` : ''}
   ${bottomNav()}
   `;
-  renderOrderOverlay(app);
   if (S.manage && S.tab === 'deliveries') {
     app.insertAdjacentHTML('beforeend', manageSheet());
     const dialog = app.lastElementChild;
-    if (dialog?.tagName !== 'DIALOG') return;
-    dialog.addEventListener('cancel', event => { event.preventDefault(); act.closemanage(); });
-    dialog.addEventListener('click', event => { // a tap on the dimmed backdrop closes the sheet
-      if (event.target !== dialog) return;
-      const box = dialog.getBoundingClientRect();
-      if (event.clientY < box.top) act.closemanage();
-    });
-    dialog.showModal();
+    if (dialog?.tagName === 'DIALOG') {
+      dialog.addEventListener('cancel', event => { event.preventDefault(); act.closemanage(); });
+      dialog.addEventListener('click', event => { // a tap on the dimmed backdrop closes the sheet
+        if (event.target !== dialog) return;
+        const box = dialog.getBoundingClientRect();
+        if (event.clientY < box.top) act.closemanage();
+      });
+      dialog.showModal();
+    }
   }
+  renderOrderOverlay(app); // after Manage, so a sheet opened from it (Cancel plan) is on top
 }
 
 // ---------- actions ----------
@@ -2223,11 +2237,17 @@ const act = {
   },
   againreplace() { const id = S.confirmOrder?.id; if (!id) return; fillAgain(id, true, true); },
   againadd() { const id = S.confirmOrder?.id; if (!id) return; fillAgain(id, false, true); },
-  async cancelsub(d) {
-    const g = S.subs.filter(s => ids(d).includes(s.id));
-    const locked = g.flatMap(s => s.upcoming.filter(u => u.locked && !u.skipped && !u.paused)).map(u => u.date).sort()[0];
-    if (!confirm(locked ? `Cancel your weekly plan? Your delivery on ${D(locked)} is already being prepared and will still arrive. Deliveries after that will stop.` : 'Cancel your weekly plan? All upcoming deliveries will stop.')) return;
-    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); await refresh(); if (layerOf('manage')) nav.back(); else render(); toast('Weekly plan cancelled'); } catch (e) { toast(e.message); }
+  cancelsub(d) { nav.open({ k: 'cancelplan', s: d.s }); },
+  keepplan() { if (!S.cancelPlan?.busy) nav.back(); },
+  async confirmcancelplan() {
+    const c = S.cancelPlan;
+    if (!c || c.busy) return;
+    c.busy = true; render();
+    try { for (const id of c.s.split(',').map(Number)) await api(`/subs/${id}`, 'PATCH', { action: 'cancel' }); }
+    catch (e) { c.busy = false; render(); return toast(e.message); }
+    const done = () => refresh().then(render).catch(() => render()).finally(() => toast('Weekly plan cancelled'));
+    // close this sheet, then Manage under it, then show Deliveries without the plan
+    nav.back(() => layerOf('manage') ? nav.back(done) : done());
   },
   // + and − only change the draft; nothing is saved until Save changes
   subqty(d, button) {
@@ -2371,7 +2391,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
 });
-const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.confirmOrder && !S.skipAsk && !S.dayReq && !S.wallet;
+const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.manage && !S.review && !S.detail && !S.confirmOrder && !S.skipAsk && !S.cancelPlan && !S.dayReq && !S.wallet;
 setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); else syncBalance(); }, 30000);
 // The Wallet badge follows the balance on every tab: a delivery debit or a refund made on the server shows within 30 s,
 // and at once when the app comes back to the front. Nothing is redrawn while a screen or sheet is open or the amount is being typed.

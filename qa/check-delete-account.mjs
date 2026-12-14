@@ -1,8 +1,8 @@
 // Delete account, in the browser at 360 px. Run with Node 22.13+ and desktop Chrome: node qa/check-delete-account.mjs.
 // Needs internet. CHROME_PATH can override the executable.
-// Supabase mode, against navera-dev with test number 9000000001 (code 123456):
+// Supabase mode, against navera-dev with test number 9000000002 (code 123456):
 //   - Account has a Privacy policy link and a quiet Delete account link under Sign out.
-//   - The sheet shows what app_delete_account_check really says for 9000000001 (printed), never deletes it.
+//   - The sheet shows what app_delete_account_check really says for 9000000002 (printed), never deletes it.
 //   - Each blocking reason, the allowed case, an error from the database and a successful delete are then shown with
 //     app_delete_account_check / app_delete_account answered by this script. app_delete_account never reaches the
 //     database in this check: every request to it is answered here, so the test customer is never deleted.
@@ -112,15 +112,15 @@ try {
   assert.equal(await evaluate('SUPA'), true);
   assert.equal(await evaluate('typeof NaveraData.deleteAccountCheck + typeof NaveraData.deleteAccount'), 'functionfunction');
 
-  // ---------- 1. Supabase: sign in 9000000001 from the Account tab ----------
+  // ---------- 1. Supabase: sign in 9000000002 from the Account tab ----------
   await toAccount(); await until('S.loginOpen'); await settle();
-  await type('#phone', '9000000001'); await tap('[data-a="otp"]');
+  await type('#phone', '9000000002'); await tap('[data-a="otp"]');
   await until('S.step===2 && !!' + q('#code')); await settle();
   await type('#code', '123456'); await tap('[data-a="login"]');
   const form = 'S.loginOpen && ' + q('#signup-name') + '?.hidden===false';
   await until('!!S.me || ' + form);
   if (await evaluate(form)) { await type('#name', 'QA Customer One'); await type('#sflat', 'QA-01'); await tap('[data-a="login"]'); }
-  await until('S.me?.phone==="9000000001" && !S.loading && !S.loginOpen && !NAV.busy'); await settle();
+  await until('S.me?.phone==="9000000002" && !S.loading && !S.loginOpen && !NAV.busy'); await settle();
   if (await evaluate('S.tab!=="account"')) { await toAccount(); await until('S.tab==="account" && !NAV.busy'); }
   await settle();
 
@@ -132,20 +132,20 @@ try {
   assert.deepEqual(look, { below: true, smaller: true, quieter: true, sameStyle: true, text: 'Delete account' });
   await evaluate('scrollTo(0,document.body.scrollHeight)'); await shot('01-account-links');
 
-  // ---------- 2. What the database really says for 9000000001 (never deleted) ----------
+  // ---------- 2. What the database really says for 9000000002 (never deleted) ----------
   const real = await evaluate('NaveraData.deleteAccountCheck()');
-  console.log('app_delete_account_check for 9000000001:', JSON.stringify(real));
+  console.log('app_delete_account_check for 9000000002:', JSON.stringify(real));
   await openSheet();
   assert.match(await text(sheet), /^Delete your account\?/);
   if (real.can_delete) {
     assert.ok(await evaluate(q(sheet + ' [data-a="delacctgo"]') + '.disabled'), 'Delete my account waits for "I understand"');
-    console.log('Shown for 9000000001: nothing blocks it (Delete my account offered; not pressed)');
+    console.log('Shown for 9000000002: nothing blocks it (Delete my account offered; not pressed)');
   } else {
     const shown = await evaluate(`[...document.querySelectorAll('${sheet} li')].map(l=>l.textContent)`);
     assert.equal(await evaluate('!!' + q(sheet + ' [data-a="delacctgo"]')), false, 'no delete button while blocked');
-    console.log('Shown for 9000000001:\n  - ' + shown.join('\n  - '));
+    console.log('Shown for 9000000002:\n  - ' + shown.join('\n  - '));
   }
-  await shot('02-real-9000000001');
+  await shot('02-real-9000000002');
   await closeSheet();
   assert.deepEqual(deleteCalls, [], 'nothing deleted');
 
@@ -196,13 +196,13 @@ try {
   await tap(sheet + ' #delacct-ok'); await until('S.delAcct.ticked && !' + q(sheet + ' [data-a="delacctgo"]') + '.disabled');
   await shot('08-allowed-ticked');
   await tap(sheet + ' .row [data-a="closedelacct"]'); await until('!S.delAcct && !NAV.busy'); // Keep my account
-  assert.equal(await evaluate('S.me?.phone'), '9000000001'); assert.deepEqual(deleteCalls, []);
+  assert.equal(await evaluate('S.me?.phone'), '9000000002'); assert.deepEqual(deleteCalls, []);
 
   const dbMsg = 'Your account could not be deleted. Please try again.';
   deleteMock.push([400, { message: dbMsg, code: 'P0001' }]);
   await openSheet(); await tap(sheet + ' #delacct-ok'); await tap(sheet + ' [data-a="delacctgo"]');
   await until(`document.getElementById('delacct-err')?.textContent===${JSON.stringify(dbMsg)}`);
-  assert.equal(await evaluate('S.me?.phone'), '9000000001', 'still signed in');
+  assert.equal(await evaluate('S.me?.phone'), '9000000002', 'still signed in');
   await shot('09-delete-error');
   console.log('A database error is shown as it is');
 
