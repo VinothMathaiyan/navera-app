@@ -113,9 +113,9 @@ try {
   await evaluate(`document.getElementById('code').value=S.devCode`); await tap('[data-a="login"]');
   await until('S.me?.phone==="' + phone + '" && S.tab==="wallet" && !topScreen() && !!S.wallet && !S.wallet.loading && !!' + q('#wallet-balance'));
   assert.equal(await evaluate('[history.state.tab, history.state.d, !!document.querySelector(".wallet-header [data-a=back2]"), !!document.querySelector("main.wallet-tab")].join()'), 'wallet,0,false,true', 'the Wallet tab, no Back arrow');
-  assert.equal(await badge(), '₹0');
+  assert.equal(await badge(), null, '₹0 and nothing ever in the wallet: no badge (qa/check-ux-prelaunch.mjs)');
   token = await evaluate('S.token');
-  console.log('Guest: Wallet tab asks to sign in, then shows the Wallet tab with a ₹0 badge');
+  console.log('Guest: Wallet tab asks to sign in, then shows the Wallet tab; no badge at ₹0 with no wallet history');
 
   // 2. Badge after a top-up on the Wallet tab
   await tap('[data-a="walletPreset"][data-n="500"]'); await tap('#wallet-add'); await tap('[data-a="walletContinue"]');

@@ -111,6 +111,15 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
 - Local mode (server.js + SQLite) shows the same sheet, but deletion only works when connected to Supabase.
 - Browser check: `node qa/check-delete-account.mjs` (needs desktop Chrome and internet). It shows what the check really says for 9000000001, then tests every case with answers from the script; `app_delete_account` is never sent to the database.
 
+## Pre-launch UX fixes (December 2026)
+- **Home** weekly card: *Skip or pause before the order cutoff.* (the *Save X%* part shows only when a discount is set).
+- **Checkout, Every week**: when the first delivery costs more than the weekly amount (ghee added once), one line above the main button says *First delivery ₹… · then ₹… every <weekday>*, from the packs' own weekly prices (`weekly_price` in Supabase mode).
+- **Checkout, Pay from wallet** selected: *₹… is set aside now and taken from your wallet after delivery. Cancel before the cutoff and it's freed up again.* A weekly delivery is set aside at its cutoff, not at checkout, so a new plan says that instead (and what the once-only ghee holds now).
+- **Deliveries**: Skip on a weekly delivery whose date also has a one-time order first asks *Skip <date>'s paneer? Your one-time order (…, ₹…) is still coming that day.* with *Skip paneer only* and *Go back*. The Undo toast follows the skip as before.
+- **Manage** (weekly plan): + and − change a draft only. *New weekly amount ₹… (was ₹…), from <date>* with **Save changes** (one save call per changed plan) and **Undo changes**. Closing Manage drops unsaved changes.
+- **Bottom nav**: the Wallet badge is hidden while the balance is ₹0 and the customer has never had anything in the wallet (`/me` returns `wallet_history`: any wallet transaction or top-up attempt).
+- Browser check: `node qa/check-ux-prelaunch.mjs` (local mode, desktop Chrome). Screenshots in `qa/ux-prelaunch/`.
+
 ## Build the Android app
 The customer app (`public/`) is also an Android app, **Navera Fresh** (`in.naverafresh.app`), made with Capacitor. It runs on Supabase DEV (`DATA_SOURCE: 'supabase'` in `public/config.js`) and needs no `server.js`.
 

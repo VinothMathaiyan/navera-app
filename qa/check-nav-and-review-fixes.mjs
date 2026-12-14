@@ -341,6 +341,7 @@ try {
   await shot('10-one-card-per-date', `.next-card[data-date="${week2}"]`);
   // (review) skipped on that date: the weekly part stays in the card, struck through, with Undo; also in Upcoming weekly dates
   await tap(`.next-card[data-date="${week2}"] [data-a="skip"]`);
+  await until('!!' + q('dialog.skipask[open]')); await tap('dialog.skipask [data-a="skippaneer"]'); // the one-time order still comes
   await until(`!!${q(`.next-card[data-date="${week2}"] [data-part="weekly-off"] [data-u="1"]`)}`);
   assert.match(await text(`.next-card[data-date="${week2}"] [data-part="weekly-off"]`), /^Every week 1 × Fresh Paneer 200 g Skipped Undo$/);
   assert.ok((await evaluate(`[...document.querySelectorAll('.plan-card .cal .line b')].map(b=>b.textContent)`)).includes(await DSx(week2)), 'listed in Upcoming weekly dates too');

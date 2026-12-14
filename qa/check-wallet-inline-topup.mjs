@@ -237,7 +237,8 @@ try {
   await openSheet(walletOpt); await pay('Success');
   await until('!S.wallet && S.co.pay==="wallet" && topLayer()?.k==="co" && !NAV.busy'); await settle();
   assert.equal(await toastText(), `${await inrx(short)} added. You can pay from wallet.`);
-  assert.equal(await text(walletOpt), `Pay from wallet (${await inrx(total)} available)Deducted after delivery.`.replace(')D', ') D'));
+  assert.equal(await text(walletOpt), `Pay from wallet (${await inrx(total)} available)`); // selected: the set-aside note sits under it
+  assert.equal(await text('.wallet-hold'), `${await inrx(total)} is set aside now and taken from your wallet after delivery. Cancel before the cutoff and it's freed up again.`);
   await shot('06-checkout-wallet-selected', walletOpt);
   await tap('.ctabar .btn'); await until('!!S.done && topScreen()?.k==="done"');
   const placed = (await api('/orders')).find(o => o.total === total);
