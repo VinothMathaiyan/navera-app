@@ -682,7 +682,7 @@ function applyNav(tab, L, d, how) {
   if (S.wallet && !has('flow')) S.wallet.flow = null;
   const leftWallet = wallet && S.wallet !== wallet && S.me, payBefore = S.co.pay;
   if (leftWallet) { // money may have been added: back in checkout, the wallet is chosen when it now covers the order
-    if (wallet.added && !wallet.inline && topScreen()?.k === 'co' && coWalletFits(wallet.summary?.available ?? 0)) S.co.pay = 'wallet';
+    if (wallet.added && !wallet.inline && topScreen()?.k === 'co' && coWalletFits(wallet.summary?.available ?? 0)) { S.co.pay = 'wallet'; S.co.picked = true; }
     refresh().then(render).catch(() => {}); // and the wallet notices on Home and Deliveries change
   }
   if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
@@ -961,7 +961,8 @@ function checkoutPage() {
   const pay = checkoutPayable(), weeklyPay = weeklyPayable(split.weeklyTotal, split.weeklyPrice);
   const slot = S.slots.find(s => s.date === co.date);
   const shortfall = Math.max(0, pay - available), noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
-  if ((co.pay === 'wallet' && shortfall) || (SUPA && co.pay === 'upi')) co.pay = 'cod';
+  if (!guest && !co.picked) co.pay = defaultPay(); // until the customer picks, the default follows the cart, date and wallet
+  if ((co.pay === 'wallet' && shortfall) || (SUPA && co.pay === 'upi')) co.pay = 'cod'; // never Wallet when it does not cover the order
   if (repeat && co.pay === 'upi') co.pay = 'cod';
   const opt = (k, title, sub, disabled = false) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" data-a="pay" data-p="${k}" aria-pressed="${co.pay === k}" ${disabled ? 'disabled' : ''}><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : plan ? 'Add to weekly plan' : repeat ? 'Start weekly plan' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
@@ -1798,9 +1799,11 @@ function skeletonView(tab) {
 // Home · Deliveries · Wallet · Account. Signed in, the Wallet tab carries the balance above its icon.
 // hidden for a new customer: ₹0 and nothing ever in the wallet
 const badgeShown = () => !!S.me && S.me.balance != null && (S.me.balance !== 0 || !!S.me.wallet_history);
-const walletBadge = () => badgeShown() ? `<span class="tab-badge" aria-hidden="true">${inr(S.me.balance)}</span>` : '';
+// the badge shows what is AVAILABLE: the balance minus money held for orders not delivered yet
+const walletAvail = () => Math.max(0, S.me.available ?? S.me.balance);
+const walletBadge = () => badgeShown() ? `<span class="tab-badge" aria-hidden="true">${inr(walletAvail())}</span>` : '';
 const bottomNav = () => `<nav class="bottom-nav">${[['shop', 'shopping-bag', 'Home'], ['deliveries', 'package', 'Deliveries'], ['wallet', 'wallet', 'Wallet'], ['account', 'user', 'Account']].map(([t, ic, l]) =>
-  `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}"${t === 'wallet' && badgeShown() ? ` aria-label="Wallet, balance ${inr(S.me.balance)}"` : ''}>${t === 'wallet' ? `<span class="tab-ic">${walletBadge()}${ICO[ic](20)}</span>` : ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>`;
+  `<button class="${S.tab === t ? 'on' : ''}" data-a="tab" data-t="${t}"${t === 'wallet' && badgeShown() ? ` aria-label="Wallet, ${inr(walletAvail())} available"` : ''}>${t === 'wallet' ? `<span class="tab-ic">${walletBadge()}${ICO[ic](20)}</span>` : ICO[ic](20)}<span>${l}</span></button>`).join('')}</nav>`;
 function renderScreen(app) {
   const waiting = !S.cat || (S.token && !S.me && !S.loginOpen) || S.loading; // nothing to show yet: placeholders, or the offline message
   if (waiting) {
@@ -1865,13 +1868,15 @@ function loadRazorpay() {
 }
 const ids = d => String(d.s).split(',').map(Number);
 const cartText = () => cartItems().map(i => { const v = variant(i.variant_id); return `${i.qty} × ${v.pname} ${v.label}`; }).join(', ');
-// Checkout starts on Pay on delivery for a first order, then on the method of the customer's last one-time order.
-// UPI is never the default unless they chose it last time; weekly plans cannot use UPI.
+// Checkout's payment until the customer picks one: Wallet when their weekly plan pays from it and what is available covers
+// this checkout; otherwise Pay on delivery (local mode: UPI if the last one-time order used it; weekly plans cannot use UPI).
 function defaultPay() {
-  if (SUPA) return 'cod'; // Supabase mode: checkout starts on pay on delivery; the customer can choose the wallet
+  // a weekly plan that pays from the wallet: Wallet, but only when what is available covers this checkout
+  if (myPlan()?.pay_method === 'wallet') return coWalletFits(S.me?.available ?? 0) ? 'wallet' : 'cod';
+  if (SUPA) return 'cod'; // Supabase mode: otherwise checkout starts on pay on delivery; the customer can choose the wallet
+  // local mode also remembers UPI from the last one-time order; Wallet is only ever the default through the plan rule above
   const last = S.orders.filter(o => !o.sub_id).reduce((a, o) => !a || o.id > a.id ? o : a, null)?.pay_method;
-  const pay = last === 'wallet' || (last === 'upi' && S.cat.pay_mode !== 'off') ? last : 'cod';
-  return S.co.mode === 'repeat' && pay === 'upi' ? 'cod' : pay;
+  return last === 'upi' && S.cat.pay_mode !== 'off' && S.co.mode !== 'repeat' ? 'upi' : 'cod';
 }
 function openCheckout(replace = false) {
   if (!cartCount()) return toast('Your cart is empty');
@@ -1898,7 +1903,7 @@ async function updateCheckoutFunds(paymentBeforeTopup = null) {
     const changed = user.available !== available || user.balance !== balance || user.is_low !== is_low;
     Object.assign(user, {balance, reserved, available, is_low});
     if (paymentBeforeTopup !== null && S.co.pay === previousPay) {
-      S.co.pay = coWalletFits(available) ? 'wallet' : paymentBeforeTopup;
+      S.co.pay = coWalletFits(available) ? 'wallet' : paymentBeforeTopup; S.co.picked = true; // back from Add money: kept as chosen
     }
     if (changed || S.co.pay !== previousPay) render();
   } catch { /* Placement checks available funds again on the server. */ }

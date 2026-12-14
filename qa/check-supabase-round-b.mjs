@@ -151,8 +151,8 @@ try {
   const addedBefore = startEntries.filter(e => e.title === 'Added to wallet' && e.status === 'succeeded').length;
   assert.deepEqual([start.settings.min, start.settings.recommended, start.test_mode], [50, 500, true], 'limits and test mode from app_catalog.wallet');
   assert.equal(await evaluate('document.getElementById("wallet-amount").value'), '500', 'the recommended amount is filled in');
-  assert.match(await text(), /Wallet balance .*Add money .*Recommended .*Test mode - no real money .*The wallet is optional/);
-  assert.equal(await evaluate(`document.querySelector('.tab-badge')?.textContent`), inr(start.balance), 'balance badge');
+  assert.match(await text(), /Available .*Add money .*Recommended .*Test mode - no real money .*The wallet is optional/);
+  assert.equal(await evaluate(`document.querySelector('.tab-badge')?.textContent`), inr(start.available), 'the badge shows what is available');
   await shot('01-wallet');
   console.log('Wallet tab: balance', inr(start.balance), 'reserved', inr(start.reserved), 'available', inr(start.available));
 
@@ -174,8 +174,8 @@ try {
   const afterAdd = await summary();
   assert.equal(afterAdd.balance, start.balance + 500, 'exactly Rs 500 added');
   assert.equal(await added(), addedBefore + 1, 'one credit');
-  assert.equal(await text('#wallet-balance'), inr(start.balance + 500));
-  assert.equal(await evaluate(`document.querySelector('.tab-badge').textContent`), inr(start.balance + 500), 'the badge follows');
+  assert.equal(await text('#wallet-balance'), inr(afterAdd.available), 'leads with what is available');
+  assert.equal(await evaluate(`document.querySelector('.tab-badge').textContent`), inr(afterAdd.available), 'the badge follows');
   console.log('Added Rs 500 (Success): one credit after double taps and a retry with the same key');
 
   // 3. Failed adds nothing
@@ -226,13 +226,14 @@ try {
   assert.deepEqual([held.balance, held.reserved, held.available], [afterAdd.balance, afterAdd.reserved + 165, afterAdd.available - 165], 'Rs 165 held, nothing taken');
   if (start.balance === 0 && start.reserved === 0) assert.deepEqual([held.reserved, held.available], [165, 335], 'Rs 165 held and Rs 335 available');
   await toWallet();
-  assert.match(await text('.wallet-balance'), new RegExp(`Wallet balance ${inr(held.balance)} ${inr(held.reserved)} reserved for upcoming wallet orders ${inr(held.available)} available for new orders`));
+  assert.equal(await text('.wallet-balance'), `Available ${inr(held.available)} Total ${inr(held.balance)} · Held for upcoming orders ${inr(held.reserved)} Held money is taken when the order is delivered.`);
+  assert.equal(await evaluate(`document.querySelector('.tab-badge')?.textContent`), inr(held.available), 'the badge shows what is available');
   await shot('09-held');
   await api_cancel(order.id);
   const released = await summary();
   assert.deepEqual([released.reserved, released.available], [afterAdd.reserved, afterAdd.available], 'cancelling releases the hold');
   await evaluate('nav.tab("shop")'); await until('S.tab==="shop" && !NAV.busy'); await toWallet();
-  assert.doesNotMatch(await text('.wallet-balance'), /reserved/);
+  if (released.reserved === 0) assert.equal(await text('.wallet-balance'), `Available ${inr(released.available)}`, 'nothing held: no Total or Held line');
   console.log(`Wallet order ${order.ref}: ${inr(held.reserved)} held, ${inr(held.available)} available; cancelled, hold released`);
 
   // 6. A wallet order larger than what is available: the database refuses it with its message

@@ -2,7 +2,6 @@
 const OFFLINE = "You're offline. Check your connection and try again.";
 const offlinePanel = (retry = 'retryload') => `<section class="wallet-panel wallet-error offline-panel" role="alert">
   <p>${OFFLINE}</p><button type="button" class="btn" data-a="${retry}">Try again</button></section>`;
-const INFO_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>';
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
 const walletActive = w => S.wallet === w && S.me && (w.inline ? layerOf('qtop')?.id === w.id : w.topup ? layerOf('topup')?.id === w.id
   : isWalletPage(S.sub) || (w.mode === 'wallet' && S.tab === 'wallet' && !S.sub && !topScreen()));
@@ -80,11 +79,10 @@ function walletBody(w, full) {
   if (w.error) return `<section class="wallet-panel wallet-error" role="alert"><h2>Wallet unavailable</h2><p>${esc(w.error)}</p><button class="btn" data-a="walletRetry">Retry</button></section>`;
   if (full) return walletList(w, true);
   const { settings, balance, reserved, available, is_low } = w.summary;
-  return `<section class="wallet-balance"><p>Wallet balance</p><strong id="wallet-balance">${inr(balance)}</strong>
-    ${reserved > 0 ? `<div class="wallet-funds"><div class="wallet-reserved"><p class="wallet-line"><span><b>${inr(reserved)}</b> reserved for upcoming wallet orders</span>
-      <button type="button" class="wallet-info" data-a="walletInfo" aria-expanded="${!!w.reservedInfo}" aria-controls="wallet-reserved-info" aria-label="What reserved means">${INFO_ICON}</button></p>
-      <p id="wallet-reserved-info" class="wallet-reserved-info"${w.reservedInfo ? '' : ' hidden'}>This amount is set aside for your upcoming deliveries and will be deducted when they are delivered.</p></div>
-      <p class="wallet-available"><b>${inr(available)}</b> available for new orders</p></div>` : ''}</section>
+  // leads with what can be spent now; the total and the held amount only when something is held for an undelivered order
+  return `<section class="wallet-balance"><p>Available</p><strong id="wallet-balance">${inr(Math.max(0, available))}</strong>
+    ${reserved > 0 ? `<div class="wallet-funds"><p class="wallet-totals">Total <b>${inr(balance)}</b> · Held for upcoming orders <b>${inr(reserved)}</b></p>
+      <p class="wallet-held-note">Held money is taken when the order is delivered.</p></div>` : ''}</section>
     ${lowWalletNotice(is_low)}
     ${settings.enabled ? `<section class="wallet-panel"><h2><label for="wallet-amount">Add money</label></h2>
       <div class="wallet-input"><span aria-hidden="true">₹</span><input id="wallet-amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="wallet-limit"></div>
@@ -196,11 +194,6 @@ async function requestWalletStatus(w, f, path, body) {
 const walletActions = {
   walletFromBanner() { nav.open({ k:'sub', s:'wallet' }); },
   walletDone() { nav.back(); },
-  walletInfo(d, button) { // shows or hides the reserved explanation in place, so focus stays on the (i)
-    const w = S.wallet; w.reservedInfo = !w.reservedInfo;
-    button.setAttribute('aria-expanded', String(w.reservedInfo));
-    document.getElementById('wallet-reserved-info').hidden = !w.reservedInfo;
-  },
   walletPreset(d) { S.wallet.amount = d.n; syncWalletAmount(); },
   walletAdd() {
     const w = S.wallet;

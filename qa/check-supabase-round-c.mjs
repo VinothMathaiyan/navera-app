@@ -304,6 +304,9 @@ try {
   const next = plan.next_open;
   assert.match(await text(), new RegExp(`Add to your ${await DSx(next)} delivery`));
   assert.equal(await evaluate('S.co.date'), next, 'the plan\'s next delivery is chosen');
+  // the plan pays from the wallet: Wallet is chosen by default when what is available covers the ghee, never when it does not
+  const availNow = await evaluate('S.me.available'), gheePrice = await evaluate(`variant(${ghee}).price`);
+  assert.equal(await evaluate('S.co.pay'), availNow >= gheePrice ? 'wallet' : 'cod', `default with ${inr(availNow)} available`);
   await evaluate('S.co.pay="cod";S.co.picked=true;render()'); await settle();
   await shot('11-ghee-add-to-delivery', `[data-a="date"][data-d="${next}"]`);
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
