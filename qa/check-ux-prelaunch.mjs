@@ -234,6 +234,59 @@ try {
   console.log('Manage: draft quantities, new weekly amount, Save changes (one call) and Undo changes');
   void plan;
 
+  // Cancel plan: the app's own sheet, never the browser's confirm(). Keep my plan, a tap outside, Android Back and Escape keep it.
+  await evaluate('window.confirm = window.alert = () => { throw Error("browser popup used") }');
+  const cancelOpen = async () => {
+    await tap('dialog.manage [data-a="cancelsub"]'); await until('!!' + q('dialog.cancelplan[open]') + ' && !NAV.busy'); await settle();
+  };
+  const keptOpen = async how => {
+    await until('!' + q('dialog.cancelplan') + ' && topLayer()?.k==="manage" && !NAV.busy'); await settle();
+    assert.equal((await api('/subs')).length, 1, how + ': the plan is kept');
+  };
+  await tap('dialog.manage [data-a="managebreak"]'); await until('S.manageBreak===true'); await settle();
+  await cancelOpen();
+  assert.equal(await text('dialog.cancelplan h2'), 'Cancel your weekly plan?');
+  assert.equal(await text('dialog.cancelplan p'), 'All upcoming deliveries will stop.');
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("dialog.cancelplan button")].map(b=>[b.textContent,b.className])'),
+    [['Keep my plan', 'btn'], ['Cancel plan', 'btn-text-danger']]);
+  assert.equal(await evaluate('document.activeElement?.dataset.a'), 'keepplan', 'Keep my plan has focus');
+  assert.equal(await evaluate('[...document.querySelectorAll("dialog[open]")].pop().classList.contains("cancelplan")'), true, 'on top of Manage');
+  await shot('09-cancel-plan-sheet', null);
+  await tap('dialog.cancelplan [data-a="keepplan"]'); await keptOpen('Keep my plan');
+  await cancelOpen();
+  for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: 180, y: 60, button: 'left', clickCount: 1 });
+  await keptOpen('a tap outside');
+  await cancelOpen(); assert.equal(await evaluate('appBack()'), true); await keptOpen('Android Back');
+  await cancelOpen();
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await keptOpen('Escape');
+  // a delivery already being prepared: the sheet says it still arrives (8 pm IST the day before, after the cutoff)
+  const realNow = clock.now;
+  clock.now = () => Date.parse(sat + 'T00:00:00Z') - 5.5 * 3600e3 - 4 * 3600e3;
+  await reload(); await until('S.subs[0].upcoming.some(u=>u.locked)');
+  await cancelOpen();
+  assert.equal(await text('dialog.cancelplan p'), `All upcoming deliveries will stop. Your delivery on ${await evaluate(`D(${JSON.stringify(sat)})`)} is already being prepared and will still arrive.`);
+  await shot('10-cancel-plan-being-prepared', null);
+  // Cancel plan: both sheets close, Deliveries shows no plan, and Back has nothing stale to go to
+  await tap('dialog.cancelplan [data-a="confirmcancelplan"]');
+  await until('!document.querySelector("dialog") && !S.manage && !S.cancelPlan && !NAV.busy && history.state.d===0 && !S.subs.length'); await settle();
+  clock.now = realNow;
+  assert.equal(await text('#toast'), 'Weekly plan cancelled');
+  assert.equal((await api('/subs')).length, 0);
+  assert.equal(await evaluate('!!' + q('.plan-card')), false);
+  console.log('Cancel plan: own sheet; Keep my plan, tap outside, Android Back and Escape keep it; Cancel plan closes both sheets');
+
+  // Owner dashboard: "Mark whole batch as made" asks in the page, not with confirm()
+  await evaluate('localStorage.nv_admin=' + JSON.stringify(process.env.ADMIN_KEY));
+  await cdp('Page.navigate', { url: origin + '/admin' }); await until('!!' + q('[data-a="batchmade"]'));
+  await evaluate('window.confirm = window.alert = () => { throw Error("browser popup used") }');
+  await tap('[data-a="batchmade"]'); await until('!!' + q('[data-a="batchmadeyes"]'));
+  assert.match(await evaluate(q('[data-a="batchmadeyes"]') + '.parentElement.innerText.replace(/\\s+/g," ")'), /Mark every order for this day as made and message customers\? Yes, mark as made Not now/);
+  await tap('[data-a="batchmadeno"]'); await until('!!' + q('[data-a="batchmade"]') + ' && !' + q('[data-a="batchmadeyes"]'));
+  await tap('[data-a="batchmade"]'); await tap('[data-a="batchmadeyes"]');
+  await until('/orders marked as made/.test(document.getElementById("toast").textContent) && !!' + q('[data-a="batchmade"]'));
+  console.log('Owner dashboard: batch confirmation in the page');
+
   assert.deepEqual(errors, []);
   console.log('PASS pre-launch UX fixes');
 } finally {

@@ -1,7 +1,7 @@
 // Supabase round C in the browser, at 360 px, against the Supabase DEV project (navera-dev): the weekly plan, the
 // Deliveries tab, day requests and ratings. Run with Node 22.13+ and desktop Chrome: node qa/check-supabase-round-c.mjs.
 // Needs internet. CHROME_PATH can override the executable. public/config.js is answered with DATA_SOURCE 'supabase'.
-// Test number 9000000001, code 123456: start a plan (2 x 200 g, Saturday, pay on delivery), skip and undo a date, pause
+// Test number 9000000002, code 123456: start a plan (2 x 200 g, Saturday, pay on delivery), skip and undo a date, pause
 // 2 deliveries, resume, switch payment to the wallet with the inline Add money, add ghee to the next delivery, send a day
 // request, cancel the plan. Each run adds test money to the wallet (one delivery) and one day request, and leaves the
 // plan cancelled and the ghee orders cancelled. A delivered order is rated when there is one not yet rated; rating it
@@ -139,11 +139,11 @@ try {
 
   // Sign in from the Account tab; Cancel plan's question is answered Yes for this run
   assert.equal(await evaluate('SUPA'), true);
-  await evaluate('window.confirm = () => true');
+  await evaluate('window.confirm = window.alert = () => { throw Error("browser popup used") }'); // the app asks in its own sheets
   await tap('nav.bottom-nav [data-t="account"]'); await until('S.loginOpen'); await settle();
-  await type('#phone', '9000000001'); await tap('[data-a="otp"]'); await until('S.step===2 && !!' + q('#code')); await settle();
+  await type('#phone', '9000000002'); await tap('[data-a="otp"]'); await until('S.step===2 && !!' + q('#code')); await settle();
   await type('#code', '123456'); await tap('[data-a="login"]');
-  await until('S.me?.phone==="9000000001" && !S.loading && !S.loginOpen && !NAV.busy'); await settle();
+  await until('S.me?.phone==="9000000002" && !S.loading && !S.loginOpen && !NAV.busy'); await settle();
   const left = await planNow();
   if (left) { await evaluate(`api('/subs/${left.id}','PATCH',{action:'cancel'})`); console.log('A plan left by an earlier run was cancelled first'); }
   // and ghee orders an interrupted run left open (this test account orders ghee only in this check)
@@ -349,7 +349,9 @@ try {
   // 9. Cancel the plan (Manage > Need a break > Cancel plan), then the ghee orders
   await tap('.plan-card [data-a="manage"]'); await until('topLayer()?.k==="manage"'); await settle();
   await tap('[data-a="managebreak"]'); await until('S.manageBreak===true'); await settle();
-  await tap('[data-a="cancelsub"]'); await toast('Weekly plan cancelled'); await until('!topScreen() && !NAV.busy'); await settle();
+  await tap('[data-a="cancelsub"]'); await until('!!' + q('dialog.cancelplan[open]') + ' && !NAV.busy'); await settle();
+  assert.equal(await text('dialog.cancelplan h2'), 'Cancel your weekly plan?');
+  await tap('dialog.cancelplan [data-a="confirmcancelplan"]'); await toast('Weekly plan cancelled'); await until('!topScreen() && !NAV.busy'); await settle();
   assert.equal(await planNow(), null, 'no plan');
   assert.equal(await evaluate('!!document.querySelector(".plan-card")'), false);
   await api_cancel(gheeOrder.id); if (firstGhee.id !== gheeOrder.id) await api_cancel(firstGhee.id);

@@ -2,7 +2,7 @@
 // Needs Node 22.13+, desktop Chrome and internet (Supabase DEV, navera-dev). CHROME_PATH can override the executable.
 // public/ is served by a plain file server, as the Android app serves it: no server.js, so any /api request fails the check.
 // window.Capacitor is a stand-in for the native bridge: it records StatusBar calls, the backButton listener and exitApp.
-// Test number 9000000001, code 123456 (signs in only; places nothing). Screenshots go to qa/android-app/.
+// Test number 9000000002, code 123456 (signs in only; places nothing). Screenshots go to qa/android-app/.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -158,13 +158,13 @@ try {
   await tap(`[data-a="qty"][data-id="${paneer}"][data-d="1"]`); await until(`S.cart[${paneer}]===1`);
   await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
   await tap('.ctabar .btn'); await until('S.loginOpen'); await settle();
-  await type('#phone', '9000000001'); await tap('[data-a="otp"]'); await until('S.step===2 && !!' + q('#code')); await settle();
+  await type('#phone', '9000000002'); await tap('[data-a="otp"]'); await until('S.step===2 && !!' + q('#code')); await settle();
   await type('#code', '123456'); await tap('[data-a="login"]');
-  await until(`(S.me?.phone==="9000000001" && !S.loginOpen && !NAV.busy) || ${q('#signup-name')}?.hidden===false`);
+  await until(`(S.me?.phone==="9000000002" && !S.loginOpen && !NAV.busy) || ${q('#signup-name')}?.hidden===false`);
   if (await evaluate(`${q('#signup-name')}?.hidden===false`)) { // a fresh DEV database: the new-customer form first
     await type('#name', 'QA Customer One'); await type('#sflat', 'QA-01'); await tap('[data-a="login"]');
   }
-  await until('S.me?.phone==="9000000001" && !S.loading && !S.loginOpen && !NAV.busy && topScreen()?.k==="co"'); await settle();
+  await until('S.me?.phone==="9000000002" && !S.loading && !S.loginOpen && !NAV.busy && topScreen()?.k==="co"'); await settle();
   await tap('[data-a="dayreq"]'); await until('layerOf("dayreq") && !!document.querySelector("dialog[open]")'); await settle();
   await shot('03-sheet-over-checkout');
   assert.deepEqual(await back(), { tab: 'shop', d: 1, L: ['co'], sheet: false, exit: 0 }, 'Back closes the sheet, checkout stays');
