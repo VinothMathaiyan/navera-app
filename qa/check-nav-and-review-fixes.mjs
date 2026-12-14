@@ -239,14 +239,14 @@ try {
   await sweep('2. Add the difference', async () => { await tap('.ccard [data-a="walletTopup"]'); await until('!!S.wallet?.topup && !S.wallet.loading'); });
   assert.equal(await evaluate('topScreen()?.k'), 'co');
   await tap('.ccard [data-a="walletTopup"]'); await until('!!S.wallet?.topup && !S.wallet.loading');
-  assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(Math.max(50, need2 - have2)));
+  assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(Math.max(50, Math.ceil((need2 - have2) / 10) * 10)));
   await tap('#wallet-add'); await tap('[data-a="walletContinue"]'); await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
   await tap('[data-result="Success"]'); await until('!!S.wallet?.added'); await tap('[data-a="walletDone"]');
   await until('topScreen()?.k==="co" && !' + q('.short-note') + ' && !' + q('.ctabar .btn') + '.disabled');
   await tap('.ctabar .btn'); await until('!!' + q('dialog[open] [data-a="addplan"]')); await tap('[data-a="addplan"]'); await until('S.done?.kind==="add"');
   assert.equal((await api('/subs'))[0].per_delivery, need2, 'joined at the new amount');
   // the wallet is lowered again: Switch plan to pay on delivery, right in checkout
-  await api('/admin/wallet', { phone: '9876531002', amount: -Math.max(50, need2 - have2) }, 'POST', true);
+  await api('/admin/wallet', { phone: '9876531002', amount: -Math.max(50, Math.ceil((need2 - have2) / 10) * 10) }, 'POST', true);
   await tap('[data-a="donego"]'); await until('S.tab==="deliveries"');
   await cartOf({ 1: 1 }); await tabTo('shop'); await evaluate('refresh().then(render)'); await openCheckout(); await evaluate("pickFreq('1')"); await settle();
   await until('!!' + q('.ccard [data-a="switchcod"]')); await tap('.ccard [data-a="switchcod"]');
@@ -281,7 +281,7 @@ try {
   await evaluate('refresh().then(render)'); await tabTo('deliveries');
   assert.equal(await text('.dnotice p'), 'Not charged: your wallet was short. Add money or pay on delivery.');
   await tap('.dnotice [data-a="walletTopup"]'); await until('!!S.wallet?.topup && !S.wallet.loading');
-  assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(short.total - 100), 'asks only for what is missing');
+  assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(Math.max(50, Math.ceil((short.total - 100) / 10) * 10)), 'asks for what is missing, rounded up to ₹10 (at least ₹50)');
   await tap('#wallet-add'); await tap('[data-a="walletContinue"]'); await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
   await tap('[data-result="Success"]'); await until('!!S.wallet?.added'); await shot('03a-money-added', '.wallet-added');
   await tap('[data-a="walletDone"]'); await until('S.tab==="deliveries" && !topScreen() && !' + q('.short-note') + ' && !/was short/.test(' + q('.dl-page') + '.innerText)');

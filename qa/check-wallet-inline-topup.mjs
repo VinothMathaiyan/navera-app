@@ -1,6 +1,7 @@
 // Add money inline: tapping Wallet when it is short, at 360 px. Run with Node 22.13+ and desktop Chrome: node qa/check-wallet-inline-topup.mjs
 // CHROME_PATH can override the executable. Uses a throwaway database; no provider keys are needed.
 import assert from 'node:assert/strict';
+const sug = n => Math.max(50, Math.ceil(n / 10) * 10); // what the app suggests adding: at least the ₹50 minimum, rounded up to ₹10
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -162,8 +163,8 @@ try {
   await sweep('Manage > Wallet > Add money, close button', () => openSheet(walletChip), 1, ['dialog.qtop [data-a="walletInlineClose"]']);
   assert.equal(await evaluate('[topLayer()?.k, !!S.manage].join()'), 'manage,true', 'Manage still open');
   await openSheet(walletChip);
-  assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(3 * per), 'enough for 3 deliveries');
-  assert.deepEqual(await chipLabels(), [`1 delivery (${await inrx(per)})`, `3 deliveries (${await inrx(3 * per)})`, '₹500', '₹1,000']);
+  assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(sug(3 * per)), 'enough for 3 deliveries');
+  assert.deepEqual(await chipLabels(), [`1 delivery (${await inrx(sug(per))})`, `3 deliveries (${await inrx(sug(3 * per))})`, '₹500', '₹1,000']);
   await shot('02-plan-add-money-sheet', 'dialog.qtop', 'end');
   // failed: nothing changes, Pay on delivery stays
   await pay('Failed'); await until('S.wallet?.flow?.stage==="failed"');
@@ -187,8 +188,8 @@ try {
   assert.equal(await evaluate(q('dialog.manage [data-p="cod"]') + '.getAttribute("aria-pressed")'), 'true');
   // the sheet then fills in what is still needed for 3 deliveries
   await openSheet(walletChip);
-  assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(3 * per - 50));
-  assert.deepEqual(await chipLabels(), [`1 delivery (${await inrx(per - 50)})`, `3 deliveries (${await inrx(3 * per - 50)})`, '₹500', '₹1,000']);
+  assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(sug(3 * per - 50)));
+  assert.deepEqual(await chipLabels(), [`1 delivery (${await inrx(sug(per - 50))})`, `3 deliveries (${await inrx(sug(3 * per - 50))})`, '₹500', '₹1,000']);
   // a double tap on Add money opens the payment sheet once
   const dAdd = await evaluate('history.state.d');
   await dbl('#wallet-add'); await until('S.wallet?.flow?.stage==="confirm"'); await sleep(300);
@@ -199,7 +200,7 @@ try {
   await tap('[data-a="walletContinue"]'); await until('S.wallet?.flow?.stage==="provider"');
   await evaluate('navWait()'); await tap('[data-a="walletOutcome"][data-result="Success"]');
   await until('!S.wallet && S.subs[0]?.pay_method==="wallet" && topLayer()?.k==="manage" && !NAV.busy && !!' + q('dialog.manage[open]'), 'sheet closes after the Back on its way'); await settle();
-  assert.equal(await toastText(), `${await inrx(3 * per - 50)} added. Your plan now pays from wallet.`);
+  assert.equal(await toastText(), `${await inrx(sug(3 * per - 50))} added. Your plan now pays from wallet.`);
   assert.equal(await evaluate('history.state.d'), 1, 'only Manage is open');
   assert.equal((await api('/subs'))[0].pay_method, 'wallet', 'saved on the server');
   assert.equal(await evaluate(q(walletChip) + '.getAttribute("aria-pressed")'), 'true');

@@ -163,7 +163,7 @@ try {
   await shot('11a-mixed-cart-every-week', '.ccard', 'start');
   await shot('11b-mixed-cart-price-summary', '.ccard:last-of-type', 'end');
   await tap('.ctabar .btn'); await until('!!S.done');
-  assert.equal(await text('.done-next'), `First delivery on ${await DLx(sat)}. You can skip or pause any time in Deliveries.`);
+  assert.equal(await text('.done-next'), `First delivery on ${await DLx(sat)}. You can skip or pause in Deliveries before each order cutoff.`);
   await shot('11c-weekly-plan-started', null);
   const [bPlan] = await api('/subs'), bOrders = await api('/orders');
   assert.deepEqual(bPlan.items.map(i => [i.variant_id, i.qty]), [[1, 1]]); assert.equal(bPlan.per_delivery, 157);
@@ -232,7 +232,7 @@ try {
   assert.equal(await text('#plan-confirm-title'), `Add these to your weekly plan from ${await DSx(sat)}?`);
   await shot('07a-add-to-weekly-plan', null);
   await tap('[data-a="addplan"]'); await until('S.done?.kind==="add"');
-  assert.equal(await text('.done-next'), `From ${await DLx(sat)}. You can skip or pause any time in Deliveries.`);
+  assert.equal(await text('.done-next'), `From ${await DLx(sat)}. You can skip or pause in Deliveries before each order cutoff.`);
   await shot('07b-added-to-weekly-plan', null);
   const plans = await api('/subs');
   assert.equal(plans.length, 1, 'still one plan');
@@ -287,21 +287,21 @@ try {
   await evaluate('refresh().then(render)'); await deliveries();
   const note = 'Your wallet covers 2 more deliveries. Add money or switch to pay on delivery.';
   assert.equal(await text('.dnotice p'), note);
-  assert.deepEqual(await evaluate('[...document.querySelectorAll(".dnotice .btn")].map(b=>b.textContent)'), ['Add ₹71', 'Switch to pay on delivery']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".dnotice .btn")].map(b=>b.textContent)'), ['Add ₹80', 'Switch to pay on delivery']);
   assert.equal(await evaluate('document.querySelectorAll(".dnotice,.wallet-low").length'), 1, 'one wallet notice');
   await shot('08a-wallet-notice-deliveries', '.dnotice');
   await tap('nav.bottom-nav [data-t="shop"]'); await until('!!' + q('.dnotice'));
   assert.equal(await text('.dnotice p'), note); assert.equal(await evaluate('document.querySelectorAll(".dnotice,.wallet-low").length'), 1);
   await shot('08b-wallet-notice-home', '.dnotice');
   await tap('.dnotice [data-a="walletTopup"]'); await until('!!' + q('#wallet-amount') + ' && !S.wallet.loading');
-  assert.equal(await evaluate(q('#wallet-amount') + '.value'), '71');
+  assert.equal(await evaluate(q('#wallet-amount') + '.value'), '80'); // ₹71 short, suggested as ₹80 (rounded up to ₹10)
   await shot('08c-add-money-prefilled', '.wallet-panel');
   await tap('#wallet-add'); await tap('[data-a="walletContinue"]'); await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
-  // paid: the payment sheet closes by itself, "₹71 added" shows with Done, and Done returns to Home, where Add was tapped
-  await tap('[data-result="Success"]'); await until('S.wallet?.added===71 && !document.querySelector("dialog") && !!' + q('[data-a="walletDone"]'));
+  // paid: the payment sheet closes by itself, "₹80 added" shows with Done, and Done returns to Home, where Add was tapped
+  await tap('[data-result="Success"]'); await until('S.wallet?.added===80 && !document.querySelector("dialog") && !!' + q('[data-a="walletDone"]'));
   await shot('08d-money-added', '.wallet-added');
   await tap('[data-a="walletDone"]'); await until('S.tab==="shop" && !S.wallet && !!' + q('.pcard')); await settle();
-  assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0, '₹471 covers 3 deliveries: no notice');
+  assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0, '₹480 covers 3 deliveries: no notice');
   await deliveries(); assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0);
   // switch to pay on delivery from the notice (balance lowered again)
   await api('/admin/wallet', { phone: '9876521004', amount: -200 }, 'POST', true);
@@ -314,7 +314,7 @@ try {
   assert.equal(await evaluate(q('dialog.manage [data-p="wallet"]') + '.disabled'), false, 'wallet never disabled');
   assert.match(await text('dialog.manage [data-p="wallet"]'), /^Wallet ₹\d+ · Tap to add money$/);
   await back(); await until('!S.manage');
-  console.log('Wallet notice, Add ₹71 (prefilled), back to Home, Switch to pay on delivery');
+  console.log('Wallet notice, Add ₹80 (prefilled), back to Home, Switch to pay on delivery');
 
   // 9. A weekly delivery the wallet could not pay: not charged, and the customer is told on that delivery.
   await signIn('9876521005', 'Esha');

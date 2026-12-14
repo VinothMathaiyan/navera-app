@@ -143,8 +143,17 @@ try {
   assert.equal(await evaluate('!!' + q('.wallet-hold')), false, 'only while the wallet is chosen');
   assert.equal(await text('[data-a="pay"][data-p="wallet"]'), 'Pay from wallet (₹1,000 available) Deducted after delivery.');
   await evaluate("pickFreq('1')"); await settle(); await tap('[data-a="pay"][data-p="wallet"]'); await until('S.co.pay==="wallet"'); await settle();
-  assert.match(await text('.wallet-hold'), new RegExp(`^Each weekly delivery \\(₹${weekly(165)}\\) is set aside at its cutoff`), 'a new plan is held at each cutoff');
-  await evaluate('history.back()'); await until('!S.sheet'); await settle();
+  const PLAN_NOTE = 'Each delivery is paid from your wallet after it arrives. Skip before the cutoff and nothing is taken.';
+  assert.equal(await text('.wallet-hold'), PLAN_NOTE, 'a weekly plan: paid after each delivery');
+  await evaluate('S.cart[3]=1;saveCart();render()'); await settle(); // ghee in the first delivery: set aside now
+  assert.equal(await text('.wallet-hold'), '₹350 for the ghee is set aside now. ' + PLAN_NOTE);
+  await shot('06-checkout-wallet-weekly-with-ghee', '.wallet-hold');
+  // (follow-up) the plan has started: skipping and pausing are before each order cutoff, never "any time"
+  await tap('.ctabar [data-a="place"]'); await until('!!S.done && topScreen()?.k==="done"'); await settle();
+  assert.equal(await text('.done-next'), `First delivery on ${await evaluate(`DL(${JSON.stringify(sat)})`)}. You can skip or pause in Deliveries before each order cutoff.`);
+  await shot('07-plan-started', null);
+  assert.doesNotMatch(await evaluate('document.documentElement.outerHTML'), /any ?time in Deliveries/);
+  await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !topScreen()'); await settle();
   assert.equal(await badge(), '₹1,000');
   console.log('Pay from wallet: set-aside note under it; Wallet badge shows once there is money');
 
@@ -156,6 +165,22 @@ try {
   await cdp('Page.reload'); await until('typeof S!=="undefined" && S.me?.phone==="9876530002" && !S.loading'); await settle();
   assert.equal(await evaluate('S.me.wallet_history'), true); assert.equal(await badge(), '₹0'); assert.equal(await walletLabel(), 'Wallet, balance ₹0');
   console.log('Wallet badge: ₹0 shows once the customer has wallet history');
+
+  // (follow-up) "Add ₹X" is never below the top-up minimum (₹50) and is rounded up to ₹10: a wallet plan ₹41 short of 3 deliveries
+  await signIn('9876530004', 'Divya');
+  await api('/admin/wallet', { phone: '9876530004', amount: 3 * weekly(165) - 41 }, 'POST', true);
+  await api('/subs', { date: sat, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'wallet' });
+  await reload(); await deliveries();
+  assert.equal(await text('.dnotice [data-a="walletTopup"]'), 'Add ₹50');
+  await shot('08-add-money-minimum', '.dnotice');
+  await tap('.dnotice [data-a="walletTopup"]'); await until('!!' + q('#wallet-amount') + ' && !S.wallet.loading');
+  assert.equal(await evaluate(q('#wallet-amount') + '.value'), '50');
+  await evaluate('history.back()'); await until('!topScreen()'); await settle();
+  await api('/admin/wallet', { phone: '9876530004', amount: -9 }, 'POST', true); // ₹50 short: rounds to ₹50; ₹53 short would be ₹60
+  await reload(); assert.equal(await text('.dnotice [data-a="walletTopup"]'), 'Add ₹50');
+  await api('/admin/wallet', { phone: '9876530004', amount: -3 }, 'POST', true);
+  await reload(); assert.equal(await text('.dnotice [data-a="walletTopup"]'), 'Add ₹60');
+  console.log('Add money suggestions: at least ₹50, rounded up to ₹10');
 
   // 3. Skip a weekly delivery on a date with a one-time order: confirm first; Go back keeps it; Skip paneer only skips, with Undo
   await signIn('9876530003', 'Chitra');

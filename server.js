@@ -387,6 +387,7 @@ async function sendOtp(phone, code) {
 
 R('GET', '/api/catalog', null, () => ({
   dev: DEV, sms_autofill: smsOn, pay_mode: rzpOn ? 'razorpay' : DEV ? 'test' : 'off', sub_discount_pct: setting('sub_discount_pct'), referral_bonus: setting('referral_bonus'),
+  wallet: { min: setting('wallet_topup_min'), max: setting('wallet_topup_max') }, // the app never suggests adding less than min
   cutoff_hour: setting('cutoff_hour'), // IST hour on the day before delivery; the app words its delivery promises from this
   products: q('select * from products').map(p => ({ ...p, variants: q('select id,label,price from variants where product_id=? and active=1', p.id) })),
   communities: q('select id,name,days from communities where active=1 order by name'),
