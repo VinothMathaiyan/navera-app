@@ -63,7 +63,9 @@ for (const [t, c, d] of [
   // a plan moved off a weekday its apartment stopped delivering on: the old weekday, and the first delivery on the new one
   ['subs', 'moved_from', 'int'], ['subs', 'moved_until', 'text'],
   ['subs', 'moved_reason', 'text'], // 'stopped' (the apartment stopped the day) or 'apartment' (the customer changed apartment)
-  ['day_requests', 'order_id', 'int'] // for a one-time order already placed on a day that stopped
+  ['day_requests', 'order_id', 'int'], // for a one-time order already placed on a day that stopped
+  // the area named "Other": the customer's own apartment name (optional) and full address; each order keeps the address it went to
+  ['users', 'other_area_name', 'text'], ['users', 'address_line', 'text'], ['orders', 'delivery_address', 'text']
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
 try { db.exec('create unique index if not exists o_cref on orders(user_id, client_ref) where client_ref is not null'); } catch { /* ignore */ }
@@ -112,6 +114,8 @@ if (!one('select 1 from products')) {
   for (const [p, l, pr, g] of [[1, '200 g', 165, 200], [1, '500 g', 400, 500], [2, '250 ml', 350, null], [2, '500 ml', 680, null]])
     run('insert into variants(product_id,label,price,grams) values(?,?,?,?)', p, l, pr, g);
 }
+// the area for apartments not on the list (as in Supabase): never listed in the app, it asks for a full address
+if (!one("select 1 from communities where lower(trim(name))='other'")) run('insert into communities(name, days) values(?,?)', 'Other', '6,0,1');
 // the paneer description still on the earlier default gets the current wording; one the owner edited is left alone
 run('update products set descr=? where descr=?', 'Milk and lemon, nothing else. Prepared after your order.', 'Milk and lemon, nothing else. Made after you order.');
 const newRef = () => { let c; do c = crypto.randomBytes(3).toString('hex').toUpperCase(); while (one('select 1 from users where ref_code=?', c)); return c; };
@@ -186,8 +190,8 @@ function createOrder(u, date, items, pay, subId = null, clientRef = null) {
       if (subId) { pay = 'cod'; short = 1; } // existing fallback for materialised repeat deliveries: not charged, the owner settles
       else bad('Not enough available in your wallet. Choose another payment method or add money.', 402);
     }
-    const id = run('insert into orders(user_id,date,total,discount,pay_method,sub_id,created_at,client_ref,wallet_short) values(?,?,?,?,?,?,?,?,?)',
-      u.id, date, total, discount, pay, subId, clock.now(), clientRef, short).lastInsertRowid;
+    const id = run('insert into orders(user_id,date,total,discount,pay_method,sub_id,created_at,client_ref,wallet_short,delivery_address) values(?,?,?,?,?,?,?,?,?,?)',
+      u.id, date, total, discount, pay, subId, clock.now(), clientRef, short, addressOf(u)).lastInsertRowid;
     for (const r of rows) run('insert into order_items values(?,?,?,?)', id, r.id, r.qty, r.price);
     return id;
   });
@@ -356,7 +360,8 @@ function rewardReferral(uid) { // both sides get the bonus when the new customer
 // ---------- routes ----------
 const routes = [];
 const R = (m, p, auth, h) => routes.push([m, new RegExp('^' + p + '$'), auth, h]);
-const meOut = u => ({ id: u.id, name: u.name, phone: u.phone, community_id: u.community_id, flat: u.flat, ref_code: u.ref_code, ...walletStore.funds(u.id),
+const meOut = u => ({ id: u.id, name: u.name, phone: u.phone, community_id: u.community_id, flat: u.flat,
+  other_area_name: u.other_area_name || '', address_line: u.address_line || '', ref_code: u.ref_code, ...walletStore.funds(u.id),
   wallet_history: !!(one('select 1 from wallet_ledger where customer=? limit 1', u.id) || one('select 1 from wallet_topups where customer=? limit 1', u.id)),
   email: u.email || '', gender: u.gender || '', dob: u.dob || '', family: u.family || 1, notif: notifOf(u) });
 const notifOf = u => { let n = {}; try { n = JSON.parse(u.notif || '{}'); } catch { /* ignore */ } return { sub_reminders: n.sub_reminders !== false, offers: n.offers !== false }; };
@@ -364,7 +369,27 @@ function normPhone(value) {
   const compact = String(value ?? '').trim().replace(/[\s()-]/g, '');
   return /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/.exec(compact)?.[1] ?? null;
 }
-const ready = u => { if (!u.community_id || !u.flat) bad('Add your delivery address first (Account tab)'); };
+// "Other" (an apartment not listed): a full address of 10+ characters, the flat optional; any other area: the flat
+const isOtherArea = id => !!id && /^\s*other\s*$/i.test(one('select name from communities where id=?', id)?.name || '');
+const ready = u => { if (!u.community_id || (isOtherArea(u.community_id) ? String(u.address_line || '').trim().length < 10 : !u.flat)) bad('Add your delivery address first (Account tab)'); };
+function addressOf(u) {
+  if (!u.community_id) return null;
+  const parts = isOtherArea(u.community_id) ? [u.other_area_name, u.address_line] : [one('select name from communities where id=?', u.community_id)?.name];
+  return [...parts, u.flat && (isOtherArea(u.community_id) ? 'Flat ' + u.flat : u.flat)].filter(Boolean).join(', ');
+}
+// the address fields as the app sends them, checked as the database does; undefined fields keep what is saved
+function addressFields(b, u = {}) {
+  const community = b.community_id === undefined ? u.community_id : Number(b.community_id);
+  if (b.community_id !== undefined && !one('select 1 from communities where id=? and active=1', community)) bad('Unknown community');
+  const other = isOtherArea(community), flat = b.flat === undefined ? u.flat : String(b.flat || '').trim();
+  const address = other ? String(b.address === undefined ? u.address_line || '' : b.address || '').trim() : null;
+  const otherName = other ? String(b.other_area_name === undefined ? u.other_area_name || '' : b.other_area_name || '').trim() || null : null;
+  if (b.community_id !== undefined || b.flat !== undefined || b.address !== undefined) {
+    if (other && address.length < 10) bad('Enter your full address (at least 10 characters)');
+    if (!other && community && !flat) bad('Enter your flat number');
+  }
+  return { community_id: community || null, flat: flat || null, address_line: address, other_area_name: otherName };
+}
 
 // ---- login by SMS code ----
 const otpLog = new Map();
@@ -424,7 +449,9 @@ R('POST', '/api/login', null, c => {
     const name = String(c.b.name || '').trim();
     if (name.length < 2) bad('Tell us your name');
     const referrer = c.b.ref ? one('select id from users where ref_code=?', String(c.b.ref).trim().toUpperCase()) : null;
-    run('insert into users(phone,name,ref_code,referred_by) values(?,?,?,?)', phone, name, newRef(), referrer?.id ?? null);
+    const a = c.b.community_id ? addressFields(c.b) : {}; // the app sends the address with the name; older callers add it later in Account
+    run('insert into users(phone,name,ref_code,referred_by,community_id,flat,other_area_name,address_line) values(?,?,?,?,?,?,?,?)', phone, name, newRef(), referrer?.id ?? null,
+      a.community_id ?? null, a.flat ?? null, a.other_area_name ?? null, a.address_line ?? null);
     u = one('select * from users where phone=?', phone);
   }
   run('delete from otps where phone=?', phone);
@@ -435,9 +462,9 @@ R('POST', '/api/login', null, c => {
 
 R('GET', '/api/me', 'user', c => meOut(c.u));
 R('PUT', '/api/me', 'user', c => {
-  const { name, community_id, flat, email, gender, dob, family } = c.b, u = c.u;
+  const { name, community_id, email, gender, dob, family } = c.b, u = c.u;
   if (name !== undefined && String(name).trim().length < 2) bad('Enter your name');
-  if (community_id && !one('select 1 from communities where id=? and active=1', community_id)) bad('Unknown community');
+  const addr = addressFields({ ...c.b, community_id: community_id || undefined }, u);
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) bad('Enter a valid email address');
   if (gender !== undefined && !['', 'female', 'male', 'other'].includes(gender)) bad('Pick a gender');
   if (dob) { // real calendar date, not in the future
@@ -447,8 +474,8 @@ R('PUT', '/api/me', 'user', c => {
   if (family !== undefined && (!Number.isInteger(family) || family < 1 || family > 20)) bad('Family members must be between 1 and 20');
   const keep = (v, cur) => v === undefined ? cur : v;
   if (community_id && u.community_id && Number(community_id) !== u.community_id) lockInNow(q("select * from subs where user_id=? and status='active'", u.id));
-  run('update users set name=?, community_id=?, flat=?, email=?, gender=?, dob=?, family=? where id=?',
-    name === undefined ? u.name : String(name).trim(), community_id || u.community_id, flat === undefined ? u.flat : String(flat).trim(),
+  run('update users set name=?, community_id=?, flat=?, other_area_name=?, address_line=?, email=?, gender=?, dob=?, family=? where id=?',
+    name === undefined ? u.name : String(name).trim(), addr.community_id, addr.flat, addr.other_area_name, addr.address_line,
     keep(email, u.email), keep(gender, u.gender), keep(dob, u.dob), keep(family, u.family), u.id);
   // a new apartment that does not deliver on the plan's weekday: the plan moves now, and the notice says why
   if (community_id && u.community_id && Number(community_id) !== u.community_id) {
@@ -802,7 +829,9 @@ R('GET', '/api/admin/production', 'admin', c => production(c.q.get('date') || ba
 R('GET', '/api/admin/delivery', 'admin', c => {
   const date = c.q.get('date') || bad('date required');
   materialise(date);
-  return q(`select o.id, o.total, o.pay_method, o.paid, o.status, u.name, u.phone, u.flat, coalesce(c.name,'(no community)') community
+  // an "Other" customer: the order's own delivery address (their apartment name, full address and flat), so the driver can find them
+  return q(`select o.id, o.total, o.pay_method, o.paid, o.status, u.name, u.phone, u.flat, coalesce(c.name,'(no community)') community,
+      case when lower(trim(c.name))='other' then coalesce(o.delivery_address, trim(coalesce(u.other_area_name || ', ', '') || coalesce(u.address_line, ''))) end address
     from orders o join users u on u.id=o.user_id left join communities c on c.id=u.community_id
     where o.date=? and o.status!='cancelled' order by c.name, u.flat`, date).map(o => ({ ...o, items: itemsText(o.id) }));
 });

@@ -409,7 +409,9 @@ assert.equal((await call('PUT', `/subs/${jp.id}`, { items: items(2, 0) }, J.h)).
 let ps = (await call('GET', '/subs', null, J.h)).j[0];
 assert.equal(ps.next_open, '2026-12-12'); assert.equal(ps.day_closed, false);
 // adding to a plan needs a delivery address, like every other order
-await call('PUT', '/me', { flat: '' }, J.h);
+// the app cannot clear the flat of a listed apartment (as in Supabase), so an older account without one is set up directly
+r = await call('PUT', '/me', { flat: '' }, J.h); assert.equal(r.s, 400); assert.match(r.j.error, /Enter your flat number/);
+testHooks.db.prepare("update users set flat='' where phone=?").run(J.phone ?? (await call('GET', '/me', null, J.h)).j.phone);
 r = await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 0), pay: 'cod' }, J.h);
 assert.equal(r.s, 400); assert.match(r.j.error, /Add your delivery address first/);
 await call('PUT', '/me', { flat: 'A-101' }, J.h);

@@ -91,7 +91,7 @@ function batchView(p) {
 function deliverView(rows) {
   const groups = {}; rows.forEach(r => (groups[r.community] ||= []).push(r));
   return dateBar() + `<div class="row"><button class="btn g" onclick="print()">Print list</button><span class="muted">${rows.length} deliveries · to collect ${inr(rows.filter(r => !r.paid).reduce((s, r) => s + r.total, 0))}</span></div>`
-    + (Object.entries(groups).map(([c, os]) => `<h3>${esc(c)} <span class="muted">(${os.length})</span></h3>` + os.map(o => `<div class="card"><div class="row sp"><b>${esc(o.flat)} · ${esc(o.name)}</b>
+    + (Object.entries(groups).map(([c, os]) => `<h3>${esc(c)} <span class="muted">(${os.length})</span></h3>` + os.map(o => `<div class="card"><div class="row sp"><b>${o.address ? esc(o.address) : esc(o.flat)} · ${esc(o.name)}</b>
       <span class="badge ${o.status === 'delivered' ? '' : 'o'}">${{ placed: 'Confirmed', sourced: 'Milk sourced', made: 'Made', out: 'Out for delivery', delivered: 'Delivered' }[o.status] || o.status}</span></div>
       <div style="margin:4px 0">${esc(o.items)}</div>
       <div class="row sp"><span>${o.paid ? '<span class="badge">Paid</span>' : `<span class="badge r">Collect ${inr(o.total)}</span>`} <span class="muted">#${o.id}</span></span>

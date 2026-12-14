@@ -108,14 +108,20 @@
     if (b.name !== undefined) {
       if (String(b.name).trim().length < 2) fail('Tell us your name');
       if (!uuid(b.community_id)) fail('Choose your apartment');
-      if (!String(b.flat || '').trim()) fail('Enter your flat number');
+      if (!cat) await catalog();
+      const other = isOther(b.community_id);
+      if (other && String(b.address || '').trim().length < 10) fail('Enter your full address (at least 10 characters)');
+      if (!other && !String(b.flat || '').trim()) fail('Enter your flat number');
       // a wrong referral code: the database's message ("That referral code was not found."), shown as it is
-      args = { p_name: String(b.name).trim(), p_area_id: uuid(b.community_id), p_flat: String(b.flat).trim(), p_referral_code: String(b.ref || '').trim().toUpperCase() || null };
+      args = { p_name: String(b.name).trim(), p_area_id: uuid(b.community_id), p_flat: String(b.flat || '').trim() || null, p_referral_code: String(b.ref || '').trim().toUpperCase() || null,
+        ...(other ? { p_other_area_name: String(b.other_area_name || '').trim() || null, p_address: String(b.address).trim() } : {}) };
     }
     const r = await rpc('app_link_account', args);
     if (r.needs_profile) return { needs_name: true };
     return { token: 'supabase' };
   }
+  // the area named "Other": a customer whose apartment is not listed, delivered to a full address
+  const isOther = cid => { const id = uuid(cid); return !!id && /^\s*other\s*$/i.test(cat?.areas.find(a => a.id === id)?.name || ''); };
   const hasSession = async () => !!(await sb.auth.getSession()).data.session;
   // scope 'local' clears the session saved on this phone without asking the server, so it works offline too
   const signOut = () => { verified = null; return sb.auth.signOut({ scope: 'local' }).catch(() => {}); };
@@ -124,22 +130,28 @@
   async function customer() {
     const link = await rpc('app_link_account', {});
     if (link.needs_profile) { await signOut(); fail('Please sign in again.', 401); } // signed in, but the new-customer form was never finished
-    const r = await sb.from('customers').select('id,name,phone,delivery_area_id,flat,email,date_of_birth,family_size,notify_plan_reminders,notify_offers,referral_code')
+    const r = await sb.from('customers').select('id,name,phone,delivery_area_id,flat,other_area_name,address_line,email,date_of_birth,family_size,notify_plan_reminders,notify_offers,referral_code')
       .eq('id', link.customer_id).single();
     if (r.error) raise(r.error, r.status);
     myArea = r.data.delivery_area_id;
     return r.data;
   }
   // wallet_history: anything ever in the wallet (a transaction or a top-up attempt); with ₹0 and none, the app hides the Wallet badge
-  const meOut = (c, w) => ({ ...funds(w), wallet_history: (w.recent || []).length > 0 || (w.attempts || []).length > 0, id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '', ref_code: c.referral_code || '',
+  const meOut = (c, w) => ({ ...funds(w), wallet_history: (w.recent || []).length > 0 || (w.attempts || []).length > 0, id: num(c.id), name: c.name, phone: c.phone, community_id: num(c.delivery_area_id), flat: c.flat || '',
+    other_area_name: c.other_area_name || '', address_line: c.address_line || '', ref_code: c.referral_code || '',
     email: c.email || '', gender: '', dob: c.date_of_birth || '', family: c.family_size || 1,
     notif: { sub_reminders: c.notify_plan_reminders !== false, offers: c.notify_offers !== false } });
   async function saveProfile(b) {
     const c = await customer(), pick = (v, cur) => v === undefined ? cur : v;
     if (b.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email)) fail('Enter a valid email address');
     // an apartment number this phone does not know keeps the saved apartment; it is never cleared
+    // the Other fields are always sent: the database clears them when they are left out (and for a listed apartment)
+    if (!cat) await catalog();
+    const area = (b.community_id && uuid(b.community_id)) || c.delivery_area_id;
+    if (b.community_id && isOther(area) && String(pick(b.address, c.address_line) || '').trim().length < 10) fail('Enter your full address (at least 10 characters)');
     await rpc('app_update_profile', {
-      p_name: pick(b.name, c.name), p_area_id: (b.community_id && uuid(b.community_id)) || c.delivery_area_id, p_flat: pick(b.flat, c.flat),
+      p_name: pick(b.name, c.name), p_area_id: area, p_flat: pick(b.flat, c.flat),
+      p_other_area_name: String(pick(b.other_area_name, c.other_area_name) || '').trim() || null, p_address: String(pick(b.address, c.address_line) || '').trim() || null,
       p_email: pick(b.email, c.email) || null, p_date_of_birth: pick(b.dob, c.date_of_birth) || null, p_family_size: pick(b.family, c.family_size),
       p_notify_plan_reminders: pick(b.sub_reminders, c.notify_plan_reminders), p_notify_offers: pick(b.offers, c.notify_offers),
     });
