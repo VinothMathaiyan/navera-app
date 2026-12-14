@@ -274,6 +274,15 @@ a.mrow{text-decoration:none}
 .cal-day .cl2 .ci{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .cal-day .cl2 .ct{flex:none}
 .cal-day .linkbtn{min-height:44px;padding:0;margin-top:2px}
+.area-box{position:relative}
+.area-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:4px 0;list-style:none;max-height:260px;overflow:auto;background:#fff;border:1px solid var(--nv-border);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.area-list li{min-height:44px;display:flex;align-items:center;padding:8px 14px;font-size:15.5px;cursor:pointer}
+.area-list li[aria-selected="true"],.area-list li:hover{background:var(--nv-green-50,#EAF2EC)}
+.area-list .area-other{border-top:1px solid var(--nv-border);color:var(--nv-green-700);font-weight:600}
+#signup-name .field{margin:0}
+#signup-name .field>label{font-size:inherit;font-weight:600;color:inherit}
+#signup-name .area-field{margin-top:10px}
+#signup-name textarea,.area-field+div textarea{width:100%;font:inherit;font-size:16px;padding:12px 14px;border:1px solid var(--nv-border);border-radius:12px;resize:vertical;min-height:84px;box-sizing:border-box}
 .cal-closed{padding:12px 8px 4px}
 .cal-next{margin:0 8px;font-size:15px;font-variant-numeric:tabular-nums}
 .cal-closed .cal-cut{border-top:0;margin-top:2px;padding-top:0}
@@ -502,6 +511,21 @@ const community = id => S.cat?.communities.find(c => c.id === id);
 const cleanName = n => String(n || '').replace(/Villupuram/gi, 'Viluppuram');
 const deliveryDays = id => (community(id)?.days || '').split(',').filter(Boolean).map(d => DAY_NAMES[+d]).join(', ');
 // the community a signed-out visitor picked on Home; used to prefill the address after sign-in
+// ---- apartments: the area named "Other" is never listed; it is "Other: my apartment isn't listed", with a full address ----
+const OTHER_RE = /^\s*other\s*$/i;
+const otherArea = () => S.cat.communities.find(c => OTHER_RE.test(c.name));
+const isOtherArea = id => !!id && otherArea()?.id === Number(id);
+const listedAreas = () => S.cat.communities.filter(c => !OTHER_RE.test(c.name));
+// every typed word starts a word of the name, case ignored: "irene" and "casa ire" both find Casagrand Irene
+function areaMatches(q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  return listedAreas().filter(c => { const parts = cleanName(c.name).toLowerCase().split(/[^a-z0-9]+/);
+    return words.every(w => parts.some(p => p.startsWith(w))); });
+}
+// the customer's address as one line, and whether it is enough to deliver to (Other: the full address; listed: the flat)
+const placeName = m => isOtherArea(m.community_id) ? [m.other_area_name, m.address_line].filter(Boolean).join(', ') : cleanName(community(m.community_id)?.name || '');
+const addrLine = m => placeName(m) + (m.flat ? ', ' + (isOtherArea(m.community_id) ? 'Flat ' : '') + m.flat : '');
+const addrComplete = m => !!m.community_id && (isOtherArea(m.community_id) ? (m.address_line || '').trim().length >= 10 : !!(m.flat || '').trim());
 const guestComm = () => { const id = Number(localStorage.nv_comm); return community(id) ? id : null; };
 const myComm = () => S.me?.community_id || guestComm();
 // Refund wording lives here so it is easy to change. Rule (owner, 9 Dec 2026): a paid online order that is cancelled
@@ -694,7 +718,7 @@ function applyNav(tab, L, d, how) {
     if (wallet.added && !wallet.inline && topScreen()?.k === 'co' && coWalletFits(wallet.summary?.available ?? 0)) { S.co.pay = 'wallet'; S.co.picked = true; }
     refresh().then(render).catch(() => {}); // and the wallet notices on Home and Deliveries change
   }
-  if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; }
+  if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; S.ap = null; }
   if (enteredSub && sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
   render();
   if (topScreen()?.k === 'co' && (leftWallet || !before.some(l => l.k === 'co'))) updateCheckoutFunds(leftWallet && wallet.added && !wallet.inline ? payBefore : null); // funds may have changed elsewhere
@@ -761,7 +785,7 @@ function cartSplit() {
   return { weekly, once, weeklyTotal: sum(weekly), weeklyPrice: sum(weekly, 'weekly_price'), onceTotal: sum(once) };
 }
 const cartCount = () => cartItems().reduce((s, i) => s + i.qty, 0);
-const commName = () => (S.cat.communities.find(c => c.id === ME().community_id)?.name || '').replace(/Villupuram/gi, 'Viluppuram');
+const commName = () => isOtherArea(ME().community_id) ? (ME().other_area_name || ME().address_line || '') : (S.cat.communities.find(c => c.id === ME().community_id)?.name || '').replace(/Villupuram/gi, 'Viluppuram');
 
 function wordmark() {
   return `<div class="logo"><img src="/navera-fresh-paneer.webp" alt="Navera Fresh Paneer"><small>Prepared after your order</small></div>`;
@@ -771,22 +795,17 @@ function wordmark() {
 function loginView() {
   return `<header>${wordmark()}${topBtns(false)}</header>
   <div class="login">
-  <h2 style="margin:28px 0 6px">${S.step === 1 ? 'Welcome' : 'Enter your code'}</h2>
+  <h2 style="margin:28px 0 6px">${S.step === 1 ? 'Welcome' : S.step === 3 ? 'Where should we deliver?' : 'Enter your code'}</h2>
   ${S.loginMsg && S.step === 1 ? `<p style="margin:0 0 8px;font-weight:600;color:var(--nv-green-700)">${esc(S.loginMsg)}</p>` : ''}
   ${S.step === 1 ? `<p class="muted">Fresh paneer and ghee at your door. Sign in with your mobile number.</p>
     <label for="phone">Mobile number</label>
     <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210" value="${esc(S.phone)}">
     <button class="btn full" style="margin-top:8px" data-a="otp">Send code</button>`
+  : S.step === 3 ? signupForm()
   : `<p class="muted">Enter the 6-digit code for +91 ${esc(S.phone)}.</p>
     ${S.devCode ? `<div class="test">Test mode: your code is <b>${S.devCode}</b></div>` : ''}
     <label for="code">Verification code</label>
     <input id="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="6 digits">
-    <div id="signup-name" hidden><label for="name">Your name</label>
-      <input id="name" autocomplete="name" maxlength="60" placeholder="Name for your delivery">
-      ${SUPA ? `<label for="scomm">Apartment / community</label><select id="scomm"><option value="">Choose your apartment</option>${S.cat.communities.map(c => `<option value="${c.id}" ${c.id === guestComm() ? 'selected' : ''}>${esc(cleanName(c.name))}</option>`).join('')}</select>
-      <label for="sflat">Flat number</label><input id="sflat" autocomplete="address-line2" maxlength="30" placeholder="e.g. B-204">` : ''}
-      <label for="ref">Referral code (optional)</label>
-      <input id="ref" placeholder="Referral code (optional)" maxlength="6" value="${esc(S.refPrefill.toUpperCase().slice(0, 6))}" style="text-transform:uppercase"></div>
     <button type="button" class="btn ghost" id="resend" data-a="resend">Resend code</button>
     <button class="btn full" style="margin-top:8px" data-a="login">Continue</button>
     <p style="text-align:center;margin-top:14px"><a href="#" data-a="back" class="muted">Change number</a></p>`}
@@ -797,6 +816,59 @@ function loginView() {
   <div class="err" id="err" role="alert"></div></div>`;
 }
 
+// After the code is checked, a new customer gets this screen on its own: no number, code or Resend
+function signupForm() {
+  return `<div id="signup-name"><label for="name" class="sr-only">Your name</label>
+    <input id="name" data-ap="name" autocomplete="name" maxlength="60" placeholder="Enter your name" value="${esc(S.ap?.name || '')}">
+    ${areaField('s')}
+    <label for="ref">Referral code (optional)</label>
+    <input id="ref" placeholder="Referral code (optional)" maxlength="6" value="${esc(S.refPrefill.toUpperCase().slice(0, 6))}" style="text-transform:uppercase"></div>
+    <button class="btn full" style="margin-top:12px" data-a="login">Continue</button>`;
+}
+// Apartment search, shared by the sign-up screen ('s') and Edit profile ('p'): type to list matching communities,
+// always ending with "Other: my apartment isn't listed"; Other asks for a name (optional), the full address and a flat.
+const OTHER_LABEL = "Other: my apartment isn't listed";
+function apInit(m) { // S.ap holds the choice and the typed text, so a redraw keeps them
+  const other = isOtherArea(m?.community_id);
+  S.ap = { id: m?.community_id || null, q: other ? '' : cleanName(community(m?.community_id)?.name || ''), open: false, active: -1,
+    oname: m?.other_area_name || '', addr: m?.address_line || '', flat: m?.flat || '', name: m?.name || '' };
+}
+function areaField(p) {
+  const a = S.ap, other = isOtherArea(a.id), shown = other ? OTHER_LABEL : a.q;
+  return `<div class="field area-field"><label for="${p}area"${p === 's' ? ' class="sr-only"' : ''}>Apartment / community</label>
+    <div class="area-box"><input id="${p}area" data-ap="q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${p}area-list"
+      autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Search your apartment" value="${esc(shown)}">
+    <ul id="${p}area-list" class="area-list" role="listbox" aria-label="Apartments" hidden></ul></div></div>
+    <div id="${p}area-more">${areaMore(p)}</div>`;
+}
+function areaMore(p) {
+  const a = S.ap;
+  if (isOtherArea(a.id)) return `<div class="field"><label for="${p}oname">Apartment / community name (optional)</label>
+      <input id="${p}oname" data-ap="oname" maxlength="80" autocomplete="off" value="${esc(a.oname)}"></div>
+    <div class="field"><label for="${p}addr">Full address</label>
+      <textarea id="${p}addr" data-ap="addr" rows="3" maxlength="300" autocomplete="street-address" aria-describedby="${p}addr-hint" placeholder="Door no, street, area, pincode">${esc(a.addr)}</textarea>
+      <p id="${p}addr-hint" class="pill-note">At least 10 characters.</p></div>
+    <div class="field"><label for="${p}flat">Flat / house no. (optional)</label>
+      <input id="${p}flat" data-ap="flat" maxlength="30" autocomplete="address-line2" value="${esc(a.flat)}"></div>`;
+  return `<div class="field"><label for="${p}flat">Flat number</label>
+    <input id="${p}flat" data-ap="flat" maxlength="30" autocomplete="address-line2" placeholder="e.g. B-204" value="${esc(a.flat)}"></div>`;
+}
+function areaList(input) { // redraws only the list, in place, so typing keeps focus and the cursor
+  const p = input.id[0], list = document.getElementById(p + 'area-list'), a = S.ap;
+  const items = [...areaMatches(a.q).map(c => ({ id: c.id, label: cleanName(c.name) })), { id: otherArea()?.id, label: OTHER_LABEL, other: true }].filter(x => x.id);
+  list.innerHTML = items.map((x, i) => `<li id="${p}area-o${i}" role="option" data-a="areapick" data-id="${x.id}" data-p="${p}"${x.other ? ' class="area-other"' : ''}
+    aria-selected="${i === a.active}">${esc(x.label)}</li>`).join('');
+  list.hidden = !a.open; input.setAttribute('aria-expanded', String(a.open));
+  if (a.open && a.active >= 0) input.setAttribute('aria-activedescendant', `${p}area-o${a.active}`); else input.removeAttribute('aria-activedescendant');
+  return items;
+}
+function areaBody(p) { // what /login and /me get; the checks here match the database's
+  const a = S.ap, other = isOtherArea(a.id);
+  if (!a.id) throw new Error('Choose your apartment from the list');
+  if (other && a.addr.trim().length < 10) throw new Error('Enter your full address (at least 10 characters)');
+  if (!other && !a.flat.trim()) throw new Error('Enter your flat number');
+  return { community_id: a.id, flat: a.flat.trim(), other_area_name: other ? a.oname.trim() : '', address: other ? a.addr.trim() : '' };
+}
 // the cart as a WhatsApp order: the items with quantities, and the apartment if one was chosen
 function waOrderText() {
   const lines = cartItems().map(i => { const v = variant(i.variant_id); return `${i.qty} × ${v.pname} ${v.label}`; });
@@ -860,7 +932,7 @@ function shopView() {
 // Signed out: pick an apartment to see its next delivery day. The choice is kept on this phone for checkout.
 function apartmentPicker() {
   const id = guestComm(), slot = S.guestSlots?.[0];
-  const opts = S.cat.communities.map(c => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${esc(cleanName(c.name))}</option>`).join('');
+  const opts = listedAreas().map(c => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${esc(cleanName(c.name))}</option>`).join('');
   const info = !id ? '' : S.guestSlots === null ? '<p class="muted" style="margin-top:6px">Checking delivery days…</p>'
     : slot ? `<p style="margin-top:8px"><b>Next delivery ${DL(slot.date)}</b></p><p class="muted">Order by ${TL(slot.cutoff)}. Delivery days: ${esc(deliveryDays(id))}.</p>`
     : `<p class="muted" style="margin-top:8px">No open delivery days right now. <a href="${waLink('Hi Navera, when is the next delivery to ' + cleanName(community(id).name) + '?')}" target="_blank" rel="noopener">Message us</a> and we will arrange one.</p>`;
@@ -992,7 +1064,7 @@ function checkoutPage() {
   const addTo = !repeat && !guest ? addToDay() : null;
   const pay = checkoutPayable(), weeklyPay = weeklyPayable(split.weeklyTotal, split.weeklyPrice);
   const slot = S.slots.find(s => s.date === co.date);
-  const shortfall = Math.max(0, pay - available), noAddr = !guest && !me.flat, onlineOk = S.cat.pay_mode !== 'off' && !repeat;
+  const shortfall = Math.max(0, pay - available), noAddr = !guest && !addrComplete(me), onlineOk = S.cat.pay_mode !== 'off' && !repeat;
   if (!guest && !co.picked) co.pay = defaultPay(); // until the customer picks, the default follows the cart, date and wallet
   if ((co.pay === 'wallet' && shortfall) || (SUPA && co.pay === 'upi')) co.pay = 'cod'; // never Wallet when it does not cover the order
   if (repeat && co.pay === 'upi') co.pay = 'cod';
@@ -1072,9 +1144,9 @@ function checkoutPage() {
     <div class="ccard"><h3>${plan ? 'Starts' : repeat ? 'First delivery' : 'Delivery date'}</h3>${dateCard}${cutoffNote}</div>
 
     ${guest ? '' : `<div class="ccard"><h3>Delivery address</h3>
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b>${esc(commName())}</b><div class="muted">${me.flat ? 'Flat ' + esc(me.flat) : ''}</div></div>
-      <a href="#" data-a="goto" data-t="account" data-s="profile">${noAddr ? 'Add flat number' : 'Change ›'}</a></div>
-      ${noAddr ? '<div class="err">Add your flat number so we can deliver.</div>' : ''}</div>`}
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b>${esc(placeName(me))}</b><div class="muted">${me.flat ? (isOtherArea(me.community_id) ? 'Flat / house ' : 'Flat ') + esc(me.flat) : ''}</div></div>
+      <a href="#" data-a="goto" data-t="account" data-s="profile" style="white-space:nowrap;flex:none">${noAddr ? (isOtherArea(me.community_id) ? 'Add address' : 'Add flat number') : 'Change ›'}</a></div>
+      ${noAddr ? `<div class="err">${isOtherArea(me.community_id) ? 'Add your full address' : 'Add your flat number'} so we can deliver.</div>` : ''}</div>`}
 
     <div class="ccard"><h3>Payment method</h3>${payCard}</div>
 
@@ -1554,7 +1626,7 @@ function orderDetailSheet() {
     ${o.discount ? `<div class="kv"><span>Weekly saving</span><span>-${inr(o.discount)}</span></div>` : ''}
     <div class="kv"><span>Delivery fee</span><span>Free</span></div>
     <div class="sumline tot"><span>Total</span><b>${inr(o.total)}</b></div></section>
-    <section class="ccard"><div class="kv"><span>Deliver to</span><b>${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}</b></div>
+    <section class="ccard"><div class="kv"><span>Deliver to</span><b>${esc(addrLine(S.me))}</b></div>
     <div class="kv"><span>Payment</span><b>${payText(o)}</b></div></section>
     ${o.status === 'cancelled' ? '' : `<section class="ccard"><h3>Progress</h3>${steps.map((l, k) => `<div class="kv"><span class="progress-step"><span role="img" aria-label="${times[k] ? 'Complete' : 'Pending'}">${times[k] ? ICO.check(16) : '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor"/></svg>'}</span>${l}</span><span class="muted">${TS(times[k])}</span></div>`).join('')}</section>`}
     <div class="row pad">
@@ -1647,7 +1719,7 @@ function addressesView() {
   const m = S.me;
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
     <div style="display:flex;gap:12px;align-items:flex-start"><span class="icon-circle">${ICO['map-pin'](20)}</span>
-      <div style="flex:1"><b>${m.community_id ? esc(commName()) : 'No address saved yet'}</b><div class="muted">${m.flat ? 'Flat ' + esc(m.flat) : ''}</div>
+      <div style="flex:1"><b>${m.community_id ? esc(placeName(m)) : 'No address saved yet'}</b><div class="muted">${m.flat ? (isOtherArea(m.community_id) ? 'Flat / house ' : 'Flat ') + esc(m.flat) : ''}</div>
       <div class="pill-note" style="margin-top:4px">Used automatically at checkout.</div></div></div>
     <button class="btn full ghost" style="margin-top:14px" data-a="goto" data-t="account" data-s="profile">${m.community_id ? 'Edit address' : 'Add address'}</button>
   </div></section></div>`;
@@ -1665,7 +1737,7 @@ function accountView() {
   </div>
   <div class="sect-title">My account</div>
   <div class="menu" style="margin-top:8px">
-    ${row(ICO['map-pin'](20), 'Saved addresses', S.me.community_id ? `${esc(commName())}${S.me.flat ? ', ' + esc(S.me.flat) : ''}` : 'Add your delivery address', go_('addresses'))}
+    ${row(ICO['map-pin'](20), 'Saved addresses', S.me.community_id ? esc(addrLine(S.me)) : 'Add your delivery address', go_('addresses'))}
     ${row(ICO.repeat(20), PLAN_NAME, S.subs.length ? 'Pause, change or cancel your weekly plan' : 'Get paneer every week', 'data-a="openplan"')}
     ${row(ICO.gift(20), 'Refer &amp; earn', SUPA ? SOON : `Get ${inr(bonus)} for every friend`, SUPA ? 'data-a="soon" data-s="refer"' : go_('refer'))}
     ${row(ICO.bell(20), 'Notification preferences', 'Order updates and reminders', go_('notifications'))}
@@ -1684,15 +1756,13 @@ function accountView() {
 
 const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 function profileView() {
-  const m = S.me, pick = m.community_id || guestComm(); // a new customer's apartment choice from Home is preselected
-  const comm = S.cat.communities.map(c => `<option value="${c.id}" ${c.id === pick ? 'selected' : ''}>${esc(c.name.replace(/Villupuram/gi, 'Viluppuram'))}</option>`).join('');
+  const m = S.me;
+  if (!S.ap || S.ap.for !== 'profile') { apInit(m.community_id ? m : { ...m, community_id: guestComm() }); S.ap.for = 'profile'; } // a new customer's apartment from Home is preselected
   return `<div class="field"><label for="pname">Name *</label><input id="pname" autocomplete="name" value="${esc(m.name)}" maxlength="60"></div>
   <div class="field"><label for="pemail">Email (optional)</label><input id="pemail" type="email" inputmode="email" autocomplete="email" value="${esc(m.email)}" placeholder="you@example.com" maxlength="80"></div>
   <div class="field"><label for="pdob">Date of birth (optional)</label><input id="pdob" type="date" min="1900-01-01" max="${todayIST()}" value="${esc(m.dob)}"></div>
   <div class="field"><label>No. of family members (optional)</label><div style="margin-top:6px"><span class="step"><button data-a="fam" data-d="-1" aria-label="Fewer">−</button><span id="famn">${S.fam}</span><button data-a="fam" data-d="1" aria-label="More">+</button></span></div></div>
-  <div class="field"><label for="pcomm">Apartment / community</label><select id="pcomm"><option value="">Choose your community</option>${comm}</select>
-    <p class="muted">Not listed? <a href="${waLink("Hi Navera, my community isn't on the list. Do you deliver to us?")}" target="_blank" rel="noopener">WhatsApp us</a></p></div>
-  <div class="field"><label for="pflat">Flat number</label><input id="pflat" value="${esc(m.flat || '')}" placeholder="e.g. B-204" maxlength="30"></div>
+  ${areaField('p')}
   <div class="field"><button id="upd" class="btn full" style="margin-top:8px" data-a="saveprofile" ${S.dirty ? '' : 'disabled'}>Update</button><div class="err" id="err"></div></div>`;
 }
 
@@ -2005,19 +2075,22 @@ const act = {
   async login() {
     const button = document.querySelector('[data-a="login"]');
     if (!button || button.disabled) return;
-    const nameField = document.getElementById('signup-name');
-    const code = val('code');
+    const profile = S.step === 3; // the new-customer screen: the code was checked on the screen before
+    const code = profile ? S.loginCode : val('code');
     if (!/^\d{6}$/.test(code)) return fail(new Error('Enter the six-digit code.'));
     button.disabled = true;
     try {
       const body = { phone: S.phone, code };
-      if (!nameField.hidden) { body.name = val('name'); body.ref = val('ref'); if (SUPA) Object.assign(body, { community_id: +val('scomm') || null, flat: val('sflat') }); } // Supabase: the account is made with its address
+      if (profile) { // the account is made with its name and address
+        body.name = val('name'); body.ref = val('ref');
+        if (body.name.trim().length < 2) throw new Error('Enter your name');
+        Object.assign(body, areaBody('s'));
+      }
       const r = await api('/login', 'POST', body);
       if (!button.isConnected) return;
-      if (r.needs_name) {
-        nameField.hidden = false;
-        document.getElementById('err').textContent = '';
-        document.getElementById('name').focus();
+      if (r.needs_name) { // a new customer: the profile form on its own screen
+        stopSmsAutofill(); S.loginCode = code; apInit({ community_id: guestComm() }); S.step = 3; render();
+        document.getElementById('name')?.focus();
         return;
       }
       stopSmsAutofill();
@@ -2028,6 +2101,17 @@ const act = {
     finally { if (button.isConnected) button.disabled = false; }
   },
   signin() { S.loginMsg = ''; S.step = 1; nav.open({ k: 'login' }); },
+  areapick(d) {
+    const a = S.ap, p = d.p, id = +d.id, other = isOtherArea(id), input = document.getElementById(p + 'area');
+    // Other: what was typed (when it is not a listed name) becomes the apartment name, which they can change
+    if (other && !a.oname && a.q.trim() && !isOtherArea(a.id)) a.oname = a.q.trim();
+    a.id = id; a.open = false; a.active = -1;
+    if (!other) a.q = cleanName(community(id)?.name || '');
+    input.value = other ? OTHER_LABEL : a.q; areaList(input);
+    document.getElementById(p + 'area-more').innerHTML = areaMore(p);
+    if (p === 'p') markDirty();
+    document.getElementById(p + (other ? 'addr' : 'flat'))?.focus();
+  },
   browse(d) { stopSmsAutofill(); S.loginMsg = ''; S.step = 1; if (d.to === 'shop') nav.tab('shop'); else nav.back(); },
   async tab(d) {
     // signed in but the account is still loading (or failed to load): the same switch shows that tab's placeholders,
@@ -2084,7 +2168,7 @@ const act = {
   async place() {
     if (S.busy) return;
     if (!S.me) { S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return nav.open({ k: 'login', from: 'co' }); }
-    if (!S.me.flat) { nav.open({ k: 'sub', s: 'profile' }); return toast('Add your flat number to place an order'); } // Back returns to checkout
+    if (!addrComplete(S.me)) { nav.open({ k: 'sub', s: 'profile' }); return toast(isOtherArea(S.me.community_id) ? 'Add your full address to place an order' : 'Add your flat number to place an order'); } // Back returns to checkout
     S.busy = true; render();
     try {
       const sub = weeklyOn(), items = cartItems(), split = cartSplit(), plan = sub ? myPlan() : null;
@@ -2235,11 +2319,9 @@ const act = {
   fam(d) { S.fam = Math.max(1, Math.min(20, S.fam + +d.d)); document.getElementById('famn').textContent = S.fam; markDirty(); },
   async saveprofile() {
     try {
-      const first = !S.me.community_id, comm = +document.getElementById('pcomm').value || 0;
-      const body = { name: val('pname'), email: val('pemail'), dob: val('pdob') || '', family: S.fam, flat: val('pflat') }; // gender is no longer asked; a saved value is kept as is
-      if (comm) body.community_id = comm;
-      if (first && (!comm || !body.flat)) throw new Error('Choose your community and enter your flat number');
-      await api('/me', 'PUT', body); await refresh(); S.dirty = false;
+      const first = !S.me.community_id;
+      const body = { name: val('pname'), email: val('pemail'), dob: val('pdob') || '', family: S.fam, ...areaBody('p') }; // gender is no longer asked; a saved value is kept as is
+      await api('/me', 'PUT', body); await refresh(); S.dirty = false; S.ap = null;
       toast('Profile updated successfully');
       // opened from checkout, or the first address: return; a cart waiting for the address goes on to checkout
       const below = NAV.L[NAV.L.length - 2];
@@ -2402,6 +2484,36 @@ function refocus(button) {
   document.querySelector(sel)?.focus({ preventScroll: true });
 }
 function markDirty() { S.dirty = true; const b = document.getElementById('upd'); if (b) b.disabled = false; }
+// Apartment search: typing filters the list in place; arrows and Enter pick; Escape or leaving the box closes it
+document.addEventListener('input', e => {
+  const k = e.target.dataset?.ap; if (!k || !S.ap) return;
+  const err = document.getElementById('err'); if (err) err.textContent = ''; // a message about this form goes once it is being fixed
+  if (k !== 'q') { S.ap[k] = e.target.value; return; }
+  const p = e.target.id[0], wasOther = isOtherArea(S.ap.id);
+  S.ap.q = e.target.value; S.ap.open = true; S.ap.active = -1;
+  // typing again clears the choice, unless the text is exactly a listed name
+  S.ap.id = listedAreas().find(c => cleanName(c.name).toLowerCase() === S.ap.q.trim().toLowerCase())?.id || null;
+  if (wasOther) document.getElementById(p + 'area-more').innerHTML = areaMore(p);
+  areaList(e.target);
+});
+document.addEventListener('focusin', e => { if (e.target.dataset?.ap === 'q' && S.ap) { S.ap.open = true; S.ap.active = -1; areaList(e.target); } });
+document.addEventListener('focusout', e => {
+  if (e.target.dataset?.ap !== 'q' || !S.ap) return;
+  S.ap.open = false; const list = document.getElementById(e.target.id[0] + 'area-list'); if (list) list.hidden = true;
+  e.target.setAttribute('aria-expanded', 'false'); e.target.removeAttribute('aria-activedescendant');
+});
+document.addEventListener('mousedown', e => { if (e.target.closest('.area-list')) e.preventDefault(); }); // a tap on the list keeps focus in the box
+document.addEventListener('keydown', e => {
+  if (e.target.dataset?.ap !== 'q' || !S.ap) return;
+  const a = S.ap;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); const n = (a.open ? areaList(e.target) : (a.open = true, areaList(e.target))).length;
+    a.active = e.key === 'ArrowDown' ? (a.active + 1) % n : (a.active <= 0 ? n - 1 : a.active - 1); areaList(e.target);
+    document.getElementById(`${e.target.id[0]}area-o${a.active}`)?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && a.open && a.active >= 0) {
+    e.preventDefault(); document.getElementById(`${e.target.id[0]}area-o${a.active}`)?.click();
+  } else if (e.key === 'Escape' && a.open) { e.preventDefault(); e.stopPropagation(); a.open = false; areaList(e.target); }
+}, true);
 document.addEventListener('change', e => { // Delete account: the button works only once "I understand" is ticked
   if (e.target.id !== 'delacct-ok' || !S.delAcct) return;
   S.delAcct.ticked = e.target.checked;

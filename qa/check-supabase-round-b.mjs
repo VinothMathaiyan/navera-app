@@ -152,7 +152,9 @@ try {
   assert.deepEqual([start.settings.min, start.settings.recommended, start.test_mode], [50, 500, true], 'limits and test mode from app_catalog.wallet');
   assert.equal(await evaluate('document.getElementById("wallet-amount").value'), '500', 'the recommended amount is filled in');
   assert.match(await text(), /Available .*Add money .*Recommended .*Test mode - no real money .*The wallet is optional/);
-  assert.equal(await evaluate(`document.querySelector('.tab-badge')?.textContent`), inr(start.available), 'the badge shows what is available');
+  // the badge shows what is available; at ₹0 with nothing ever in the wallet it is hidden (qa/check-ux-prelaunch.mjs)
+  const hidden = start.balance === 0 && !(await evaluate('S.me.wallet_history'));
+  assert.equal(await evaluate(`document.querySelector('.tab-badge')?.textContent ?? null`), hidden ? null : inr(start.available), 'the badge shows what is available');
   await shot('01-wallet');
   console.log('Wallet tab: balance', inr(start.balance), 'reserved', inr(start.reserved), 'available', inr(start.available));
 

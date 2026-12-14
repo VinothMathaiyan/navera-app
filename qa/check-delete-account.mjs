@@ -117,9 +117,9 @@ try {
   await type('#phone', '9000000002'); await tap('[data-a="otp"]');
   await until('S.step===2 && !!' + q('#code')); await settle();
   await type('#code', '123456'); await tap('[data-a="login"]');
-  const form = 'S.loginOpen && ' + q('#signup-name') + '?.hidden===false';
+  const form = 'S.loginOpen && S.step===3';
   await until('!!S.me || ' + form);
-  if (await evaluate(form)) { await type('#name', 'QA Customer One'); await type('#sflat', 'QA-01'); await tap('[data-a="login"]'); }
+  if (await evaluate(form)) { await type('#name', 'QA Customer One'); await tap('#sarea'); await type('#sarea', 'irene'); await tap('#sarea-list li'); await type('#sflat', 'QA-01'); await tap('[data-a="login"]'); }
   await until('S.me?.phone==="9000000002" && !S.loading && !S.loginOpen && !NAV.busy'); await settle();
   if (await evaluate('S.tab!=="account"')) { await toAccount(); await until('S.tab==="account" && !NAV.busy'); }
   await settle();

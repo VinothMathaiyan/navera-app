@@ -134,6 +134,12 @@ try {
   await tabTo('shop');
   console.log('Signed out: catalog, apartments and delivery dates from Supabase; Wallet asks to sign in');
 
+  // the id of the area named "Other", from app_catalog as the app reads it (publishable key, no sign-in)
+  const otherAreaId = async () => {
+    const key = /SUPABASE_PUBLISHABLE_KEY: '([^']+)'/.exec(config)[1];
+    const r = await fetch(SUPA_HOST + '/rest/v1/rpc/app_catalog', { method: 'POST', headers: { apikey: key, authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: '{}' });
+    return (await r.json()).areas.find(a => /^\s*other\s*$/i.test(a.name)).id;
+  };
   // 2. The test customer: add paneer, sign in from checkout, new-customer form (first time), place a one-time order
   async function signIn(phone, name, from, { wrongCode = false } = {}) {
     await until('S.loginOpen'); await settle();
@@ -149,23 +155,43 @@ try {
       await shot(`${from}-03b-wrong-code`);
     }
     await type('#code', '123456'); await tap('[data-a="login"]');
-    const form = 'S.loginOpen && ' + q('#signup-name') + '?.hidden===false';
+    const form = 'S.loginOpen && S.step===3 && !!' + q('#signup-name');
     await until('!!S.me || ' + form);
     let created = false;
     if (await evaluate(form)) {
       await settle();
-      assert.ok(await evaluate('!!' + q('#scomm') + ' && !!' + q('#sflat') + ' && !!' + q('#ref')), 'the new-customer form asks for the apartment, flat and a referral code');
-      await shot(`${from}-04-new-customer-form`, '#signup-name');
+      // its own screen: "Where should we deliver?", without the number, the code or Resend
+      assert.equal(await text('.login h2'), 'Where should we deliver?');
+      assert.equal(await evaluate('!!(' + q('#code') + '||' + q('#resend') + '||' + q('#phone') + ')'), false, 'no code, Resend or number field');
+      assert.doesNotMatch(await text(), new RegExp(`Enter (the 6-digit |your )?code|Verification code|Resend|${phone.slice(-4)}`), 'nothing about the code or number');
+      assert.deepEqual(await evaluate(`[${q('#name')}.placeholder, ${q('label[for="name"]')}.className, ${q('#sarea')}.placeholder, !!${q('#ref')}]`),
+        ['Enter your name', 'sr-only', 'Search your apartment', true], 'name by placeholder (label for screen readers only), apartment search, referral code');
+      await shot(`${from}-04-new-customer-form`);
       await tap('[data-a="login"]'); // empty: says what is missing, does not sign in
-      await until(`document.getElementById("err").textContent==="Tell us your name"`);
-      await type('#name', name); await type('#sflat', 'QA-' + phone.slice(-2));
+      await until(`document.getElementById("err").textContent==="Enter your name"`);
+      await type('#name', name);
+      // an apartment that is not listed: the list offers only Other; picking it keeps what was typed as the name
+      await tap('#sarea'); await type('#sarea', 'Zq Test Towers');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#sarea-list li')].map(l=>l.textContent)`), ["Other: my apartment isn't listed"]);
+      await type('#sarea', 'irene');
+      const found = await evaluate(`[...document.querySelectorAll('#sarea-list li')].map(l=>l.textContent)`);
+      assert.ok(found.includes('Casagrand Irene') && found.at(-1) === "Other: my apartment isn't listed" && !found.includes('Other'), 'irene finds Casagrand Irene; Other last, never as "Other": ' + found);
+      await shot(`${from}-04a-apartment-search`);
+      await type('#sarea', 'Zq Test Towers'); await tap('#sarea-list .area-other'); await until('!!' + q('#saddr'));
+      assert.equal(await evaluate(q('#soname') + '.value'), 'Zq Test Towers', 'prefilled with what was typed');
+      await type('#saddr', 'short'); await tap('[data-a="login"]');
+      await until(`document.getElementById("err").textContent==="Enter your full address (at least 10 characters)"`);
+      await type('#saddr', '12 QA Street, Test Nagar, 600001'); await type('#sflat', 'QA-' + phone.slice(-2));
+      await shot(`${from}-04c-other-address`);
       if (linkPlan.length) { // a wrong referral code: the database's message, as it is; then without a code
         await type('#ref', 'badref'); await tap('[data-a="login"]');
         await until(`document.getElementById("err").textContent==="That referral code was not found."`);
-        const sent = linkBodies.at(-1);
-        assert.deepEqual([sent.p_name, sent.p_flat, sent.p_referral_code, typeof sent.p_area_id], [name, 'QA-' + phone.slice(-2), 'BADREF', 'string'], 'the referral code is sent with the profile');
+        const sent = linkBodies.at(-1), otherId = await otherAreaId();
+        assert.deepEqual([sent.p_name, sent.p_flat, sent.p_referral_code, typeof sent.p_area_id, sent.p_other_area_name, sent.p_address],
+          [name, 'QA-' + phone.slice(-2), 'BADREF', 'string', 'Zq Test Towers', '12 QA Street, Test Nagar, 600001'], 'the Other address is sent with the profile');
+        assert.equal(sent.p_area_id, otherId, 'p_area_id is the Other area');
         assert.equal(await evaluate('!!S.me || !S.loginOpen'), false, 'not signed in');
-        await shot(`${from}-04b-wrong-referral`, '#signup-name');
+        await shot(`${from}-04b-wrong-referral`);
         await type('#ref', '');
       }
       await tap('[data-a="login"]');
@@ -317,6 +343,32 @@ try {
   await type('#pemail', 'not-an-email'); await evaluate('markDirty()'); await tap('#upd');
   await until(`document.getElementById("err").textContent==="Enter a valid email address"`);
   assert.equal(await evaluate('S.me.email'), email);
+  // Edit profile, apartment search: switch to Other (a full address, flat optional), see it everywhere, then back
+  const orig = await evaluate('({id:S.me.community_id, flat:S.me.flat, name:cleanName(community(S.me.community_id).name)})');
+  const ADDR = '12 QA Street, Test Nagar, 600001';
+  await type('#pemail', email); // the wrong email above is still in the form
+  await tap('#parea'); await type('#parea', 'Zq Test Towers'); await tap('#parea-list .area-other'); await until('!!' + q('#paddr'));
+  await type('#paddr', ADDR); await type('#pflat', ''); await shot('c2-11b-edit-profile-other');
+  await tap('#upd'); await until(`S.me.address_line===${JSON.stringify(ADDR)}`); await settle();
+  const otherId = await otherAreaId();
+  assert.deepEqual(await evaluate('[isOtherArea(S.me.community_id), S.me.other_area_name, S.me.flat]'), [true, 'Zq Test Towers', ''], 'saved in Supabase as Other, flat optional');
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await settle();
+  assert.match(await text('[data-s="addresses"]'), new RegExp(`Zq Test Towers, ${ADDR}`), 'Account shows the full address');
+  await tap('[data-a="goto"][data-s="addresses"]'); await until('S.sub==="addresses"'); await settle();
+  assert.match(await text(), new RegExp(`Zq Test Towers, ${ADDR}`)); await shot('c2-11c-saved-address-other');
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
+  await evaluate(`S.cart={${await evaluate('S.cat.products.find(p=>p.kind==="paneer").variants[0].id')}:1};saveCart();nav.tab("shop")`); await until('S.tab==="shop" && !NAV.busy');
+  await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
+  assert.match(await text(), new RegExp(`Delivery address Zq Test Towers, ${ADDR} Change`), 'checkout shows the full address');
+  await shot('c2-11d-checkout-other-address', '.ccard:has(a[data-s="profile"])');
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await evaluate('S.cart={};saveCart();nav.tab("account")'); await until('S.tab==="account" && !NAV.busy');
+  // back to the listed apartment: the flat is required again and the Other fields are cleared
+  await tap('.vp[data-s="profile"]'); await until('S.sub==="profile"'); await settle();
+  await tap('#parea'); await type('#parea', orig.name); await tap(`#parea-list li[data-id="${orig.id}"]`); await until('!!' + q('#pflat') + ' && !' + q('#paddr'));
+  await type('#pflat', ''); await tap('#upd'); await until(`document.getElementById("err").textContent==="Enter your flat number"`);
+  await type('#pflat', orig.flat); await tap('#upd'); await until(`S.me.community_id===${orig.id} && !S.me.address_line`); await settle();
+  assert.deepEqual(await evaluate('[S.me.flat, S.me.other_area_name, S.me.address_line]'), [orig.flat, '', ''], 'restored; Other fields cleared');
+  console.log(`Edit profile: Other (${otherId.slice(0, 8)}…) with a full address shown in Account, Saved addresses and checkout; back to ${orig.name}`);
   // notification preferences go through the same call and keep the rest of the profile
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
   await tap('[data-a="goto"][data-s="notifications"]'); await until('S.sub==="notifications"'); await settle();
