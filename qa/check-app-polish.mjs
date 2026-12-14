@@ -98,7 +98,8 @@ try {
   // 2. Signed in with a plan: the Delivery schedule (no separate plan bar), and Order again for the delivered order.
   await evaluate('localStorage.nv_token=' + JSON.stringify(token)); await cdp('Page.reload');
   await until('typeof S!=="undefined" && S.me?.flat==="B-204" && S.subs.length===1');
-  await until('!!' + q('[data-a="againcart"]') + ' && !!' + q('.cal-card [data-a="tab"][data-t="deliveries"]'));
+  await until('!!' + q('[data-a="againcart"]') + ' && !!' + q('[data-a="caltoggle"]')); await evaluate('S.calOpen=true;render()');
+  await until('!!' + q('.cal-card [data-a="tab"][data-t="deliveries"]'));
   assert.equal(await evaluate('!!' + q('.subpromo')), false, 'no plan bar and no Every Week card with a plan');
   // the day under the calendar: date and status, then the items and total; a single item shows in full at 360 px
   assert.match(await evaluate(q('.cal-day .cl1') + '.textContent'), /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} · Upcoming$/);
@@ -106,7 +107,7 @@ try {
   await evaluate(`S.cal={sel:${JSON.stringify(planOnly)},week:null};render()`);
   assert.match(await evaluate(q('.cal-day .cl2') + '.textContent'), /^\d × Fresh Paneer 200 g · ₹[\d,]+$/);
   assert.equal(await evaluate(`(()=>{const c=${q('.cal-day .ci')};return c.scrollWidth<=c.clientWidth})()`), true, 'not cut short');
-  await evaluate('S.cal=null;render()'); // back to the next delivery for the screenshot
+  await evaluate('S.cal=null;S.calOpen=false;render()'); // back to the short card (as on each launch) for the screenshot
   await shot('02-home-signed-in-order-again');
   await tap('[data-a="againcart"]'); await until('S.cart[1]===2 && !document.querySelector("dialog")'); // empty cart: filled in one tap
   // cart not empty: ask first, replace or add

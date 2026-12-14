@@ -335,6 +335,7 @@ try {
   await evaluate('refresh().then(render)'); await tabTo('deliveries');
   assert.equal(await evaluate(`document.querySelectorAll('.next-card[data-date="${week2}"]').length`), 1);
   assert.equal(await evaluate(`document.querySelectorAll('.next-card[data-date="${week2}"] [data-a="skip"]').length`), 1, 'one Skip, for the weekly part');
+  await evaluate('S.datesOpen=true;render()'); await settle(); // the dates start collapsed (qa/check-collapse-sections.mjs)
   const laterRows = await evaluate(`[...document.querySelectorAll('.plan-card .cal .line b')].map(b=>b.textContent)`);
   assert.ok(!laterRows.includes(await DSx(week2)), 'not listed again under Later weekly dates: ' + laterRows);
   assert.equal(await evaluate(`[...document.querySelectorAll('[data-a="skip"]')].filter(b=>b.dataset.d===${JSON.stringify(week2)}).length`), 1, 'one Skip for that date on the page');
