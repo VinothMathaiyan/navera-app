@@ -144,17 +144,17 @@ try {
     await openShortfall();await topup(outcome);await until(chosen('cod'));
     assert.equal((await available()).available,335);
   }
-  await openShortfall();assert.equal(await evaluate(q('#wallet-amount')+'.value'),'65');
+  await openShortfall();assert.equal(await evaluate(q('#wallet-amount')+'.value'),'70'); // ₹65 short: suggested as ₹70 (rounded up to ₹10)
   await topup('Success');await until(chosen('wallet'));
   assert.equal(await title(),'Checkout');assert.equal(await evaluate('JSON.stringify(S.cart)'),cart);assert.equal(await evaluate('S.co.date'),date);
-  assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet (₹400 available)'); // selected: the note under it says when (qa/check-ux-prelaunch.mjs)
+  assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet (₹405 available)'); // selected: the note under it says when (qa/check-ux-prelaunch.mjs)
   assert.match(await evaluate(q('.wallet-hold')+'.textContent'),/^₹[\d,]+ is set aside now and taken from your wallet after delivery\. Cancel before the cutoff and it's freed up again\.$/);
   await shot('01-checkout-wallet-selected',walletOpt);
   // Increase the existing cart, then make a successful partial top-up.
   await tap('[data-a=qty][data-id="2"][data-d="1"]');await tap('[data-p=cod]');await openShortfall();
   assert.equal(await evaluate(q('#wallet-amount')+'.value'),'400');
   await evaluate('document.querySelector("#wallet-amount").select()');await cdp('Input.insertText',{text:'50'});
-  await topup('Success');await until(chosen('cod'));await until(q(walletOpt)+'?.textContent==="Pay from wallet₹450 · Tap to add money"');
+  await topup('Success');await until(chosen('cod'));await until(q(walletOpt)+'?.textContent==="Pay from wallet₹455 · Tap to add money"');
   assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);assert.match(await evaluate(q(walletOpt)+'.textContent'),/· Tap to add money$/);
   await tap(a('closeco'));await until('!S.sheet');
   await api('/admin/orders/'+first,{delivered:true},'POST',true);
@@ -187,7 +187,7 @@ try {
   assert.equal(await title(),'Wallet history');assert.ok(!(await evaluate('document.body.innerText')).includes('All transactions'));
   const rows=await evaluate('[...document.querySelectorAll(".wallet-row-failed")].map(e=>[e.querySelector("strong").textContent,e.querySelector(".wallet-value").textContent,e.querySelector(".wallet-status").textContent,getComputedStyle(e.firstElementChild).color])');
   assert.deepEqual(rows.map(r=>[r[0],r[2],r[3]]),Array(3).fill(['Added to wallet','Failed','rgb(95, 107, 97)']));
-  assert.deepEqual(rows.map(r=>r[1]).sort(),['₹125','₹150','₹65']);
+  assert.deepEqual(rows.map(r=>r[1]).sort(),['₹125','₹150','₹70']);
   const adjustments=await evaluate('[...document.querySelectorAll(".wallet-history li")].filter(e=>e.querySelector("strong").textContent==="Adjustment").map(e=>e.querySelector(".wallet-note")?.textContent??null)');
   assert.deepEqual(adjustments,[null,note]);
   assert.ok(await evaluate('[...document.querySelectorAll(".wallet-history strong")].some(e=>e.textContent==='+JSON.stringify(orderTitle)+')'));

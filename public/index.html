@@ -946,11 +946,10 @@ function checkoutPayable() {
 const weekdayOf = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
 // Under "Pay from wallet": when the money is held and when it is taken. A one-time order is held now; a weekly delivery
 // is held at its cutoff (when it becomes an order), so a new plan holds now only what comes once (the ghee).
-function walletHoldText(repeat, plan, split, pay, fw) {
+function walletHoldText(repeat, split, pay) {
   if (!repeat) return `${inr(pay)} is set aside now and taken from your wallet after delivery. Cancel before the cutoff and it's freed up again.`;
-  const once = split.onceTotal ? `${inr(split.onceTotal)} for the ghee is set aside now and taken from your wallet after delivery. ` : '';
-  if (plan) return once + "Cancel before the cutoff and it's freed up again.";
-  return once + `Each weekly delivery${fw ? ` (${inr(fw.weekly)})` : ''} is set aside at its cutoff and taken after delivery. Skip before the cutoff and nothing is set aside.`;
+  const once = split.onceTotal ? `${inr(split.onceTotal)} for the ghee is set aside now. ` : '';
+  return once + 'Each delivery is paid from your wallet after it arrives. Skip before the cutoff and nothing is taken.';
 }
 function checkoutPage() {
   const me = ME(), guest = !S.me, items = cartItems(), total = cartTotal(), co = S.co, available = me.available ?? 0, pct = S.cat.sub_discount_pct;
@@ -1013,13 +1012,13 @@ function checkoutPage() {
   const firstLine = !guest && firstWeekly && firstWeekly.first !== firstWeekly.weekly
     ? `<p class="first-then">First delivery ${inr(firstWeekly.first)} · then ${inr(firstWeekly.weekly)} every ${weekdayOf(firstWeekly.day)}</p>` : '';
   const planShortNote = planShort ? `<p class="short-note" role="status">Your wallet has ${inr(Math.max(0, available))} available. With these items your plan needs ${inr(planNeed)} a delivery.</p>
-      <div class="row"><button type="button" class="btn sm" data-a="walletTopup" data-n="${planShort}">Add ${inr(planShort)}</button><button type="button" class="btn ghost sm" data-a="switchcod" data-s="${plan.id}">Switch plan to pay on delivery</button></div>` : '';
+      <div class="row"><button type="button" class="btn sm" data-a="walletTopup" data-n="${suggestAdd(planShort)}">Add ${inr(suggestAdd(planShort))}</button><button type="button" class="btn ghost sm" data-a="switchcod" data-s="${plan.id}">Switch plan to pay on delivery</button></div>` : '';
   const payCard = plan && !mixed ? `<p class="muted">Paid like your plan: ${plan.pay_method === 'wallet' ? 'from your wallet' : 'on delivery'}. You can change it in Deliveries.</p>${planShortNote}`
     : `${plan ? '<p class="muted" style="margin-bottom:4px">For the items that come once.</p>' : ''}
       ${onlineOk ? opt('upi', 'UPI / Online payment', COPY.upiNote) : ''}
       ${opt('cod', 'Pay on delivery', '')}
       ${guest ? '' : shortfall ? opt('wallet', 'Pay from wallet', `${inr(Math.max(0, available))} · Tap to add money`) : opt('wallet', `Pay from wallet (${inr(available)} available)`, co.pay === 'wallet' ? '' : 'Deducted after delivery.')}
-      ${!guest && !shortfall && co.pay === 'wallet' ? `<p class="wallet-hold" role="status">${walletHoldText(repeat, plan, split, pay, firstWeekly)}</p>` : ''}
+      ${!guest && !shortfall && co.pay === 'wallet' ? `<p class="wallet-hold" role="status">${walletHoldText(repeat, split, pay)}</p>` : ''}
       ${planShortNote}`;
   return `<div class="page-header"><button type="button" data-a="closeco" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Checkout</h1>${topBtns(false)}</div>
   <div class="cwrap">
@@ -1063,8 +1062,8 @@ function planConfirmSheet() {
 // Order confirmed: only the next step.
 function donePage() {
   const d = S.done;
-  const [title, line] = d.kind === 'plan' ? ['Your weekly plan has started', `First delivery on ${DL(d.date)}. You can skip or pause any time in Deliveries.`]
-    : d.kind === 'add' ? ['Added to your weekly plan', `From ${DL(d.date)}. You can skip or pause any time in Deliveries.`]
+  const [title, line] = d.kind === 'plan' ? ['Your weekly plan has started', `First delivery on ${DL(d.date)}. You can skip or pause in Deliveries before each order cutoff.`]
+    : d.kind === 'add' ? ['Added to your weekly plan', `From ${DL(d.date)}. You can skip or pause in Deliveries before each order cutoff.`]
     : ['Order confirmed', `Delivery on ${DL(d.date)}`];
   return `<header>${wordmark()}${topBtns(false)}</header>
   <div style="padding:0 20px 190px;text-align:center">
@@ -1270,14 +1269,17 @@ function renderDelAcct(app) {
 }
 // ---- Add money inline: tapping Wallet when it does not cover the delivery ----
 // Chip amounts are what to add so the wallet covers that many deliveries; the sheet keeps them within the top-up limits.
+// Every amount the app suggests adding: at least the top-up minimum (wallet_topup_min), rounded up to the next ₹10.
+const topupMin = () => Number(S.cat?.wallet?.min) || 50;
+const suggestAdd = n => Math.max(Math.ceil(topupMin() / 10) * 10, Math.ceil(Number(n) / 10) * 10);
 function planTopup(forWhat, s, per, first = per) {
-  const have = Math.max(0, S.me.available ?? 0), need = n => Math.max(1, Math.ceil(first + per * (n - 1) - have));
+  const have = Math.max(0, S.me.available ?? 0), need = n => suggestAdd(first + per * (n - 1) - have);
   return { for: forWhat, s, per, n: need(3), chips: [['1 delivery ({n})', need(1)], ['3 deliveries ({n})', need(3)], ['{n}', 500], ['{n}', 1000]] };
 }
 function checkoutTopup(short) {
   const split = cartSplit(), repeat = weeklyOn() && !myPlan();
   if (repeat) return planTopup('coplan', null, weeklyPayable(split.weeklyTotal, split.weeklyPrice), checkoutPayable()); // a new weekly plan: same as a plan
-  return { for: 'co', s: null, n: Math.ceil(short), chips: [['{n}', 500], ['{n}', 1000]] };
+  return { for: 'co', s: null, n: suggestAdd(short), chips: [['{n}', 500], ['{n}', 1000]] };
 }
 const openInlineTopup = t => { if (S.me) nav.open({ k: 'qtop', id: navId(), ...t }); };
 // Both sheets have closed and the money is confirmed: select Wallet and save it, on the same screen.
@@ -1372,13 +1374,13 @@ function walletNotice() {
   const box = (msg, buttons) => `<section class="dnotice" role="status"><p>${msg}</p><div class="row">${buttons}</div></section>`;
   const short = S.orders.find(walletShort);
   if (short) return shortCanTopUp(short)
-    ? box(DONE_SHORT, `<button class="btn sm" data-a="walletTopup" data-n="${Math.max(1, short.total - Math.max(0, S.me.available ?? 0))}">Add money</button>`)
+    ? box(DONE_SHORT, `<button class="btn sm" data-a="walletTopup" data-n="${suggestAdd(short.total - Math.max(0, S.me.available ?? 0))}">Add money</button>`)
     : box(shortText(short), '');
   const plans = S.subs.filter(s => s.pay_method === 'wallet' && s.next_delivery);
   if (plans.length) {
     const per = plans.reduce((t, s) => t + s.per_delivery, 0), have = Math.max(0, S.me.available ?? 0), n = Math.floor(have / per);
     if (n >= 3) return '';
-    const need = 3 * per - have;
+    const need = suggestAdd(3 * per - have);
     return box(n ? `Your wallet covers ${n} more deliver${n === 1 ? 'y' : 'ies'}. Add money or switch to pay on delivery.` : 'Your wallet does not cover your next delivery. Add money or switch to pay on delivery.',
       `<button class="btn sm" data-a="walletTopup" data-n="${need}">Add ${inr(need)}</button><button class="btn ghost sm" data-a="switchcod" data-s="${plans.map(s => s.id).join(',')}">Switch to pay on delivery</button>`);
   }
@@ -1583,7 +1585,7 @@ function termsView() {
     <div class="sec">Order cutoff</div><p class="muted">Orders, skips, pauses and changes are accepted until the cutoff shown for each delivery day (${cutoffClock()} the day before delivery). After that, preparation has started.</p>
     <div class="sec">Cancellation and refunds</div><p class="muted">${COPY.terms}</p>
     <div class="sec">Payments</div><p class="muted">Pay by UPI or online, pay on delivery, or use the optional Navera Wallet. You never need to add money to the wallet to place an order.</p>
-    <div class="sec">${PLAN_NAME}</div><p class="muted">${pct ? `Weekly plans save ${pct}% on every delivery. ` : ''}You can skip, pause or cancel any time before the cutoff. A delivery that is already being prepared will still arrive.</p>
+    <div class="sec">${PLAN_NAME}</div><p class="muted">${pct ? `Weekly plans save ${pct}% on every delivery. ` : ''}You can skip, pause or cancel before each order cutoff. A delivery that is already being prepared will still arrive.</p>
     <p class="muted" style="margin-top:14px">For our full terms of use and privacy policy, please <a href="${waLink('Hi Navera, please share your terms and privacy policy.')}" target="_blank" rel="noopener">message us</a>.</p>
   </div></section></div>`;
 }
@@ -2109,7 +2111,7 @@ const act = {
   },
   // Every top-up entry point (wallet notices on Home and Deliveries, checkout, a plan the wallet cannot cover) opens the
   // same Add money screen with the amount filled in. Back, or Done once the money is added, returns to where it was opened.
-  walletTopup(d) { if (S.me && Number(d.n) > 0) nav.open({ k: 'topup', n: Math.ceil(Number(d.n)), id: navId() }); },
+  walletTopup(d) { if (S.me && Number(d.n) > 0) nav.open({ k: 'topup', n: suggestAdd(d.n), id: navId() }); },
   changeday(d) { S.changeDay = d.s; render(); document.querySelector('.dnotice.moved .chip')?.focus(); },
   dayreq() { if (S.me?.community_id) nav.open({ k: 'dayreq' }); },
   delacct() { if (S.me) nav.open({ k: 'delacct' }); },
@@ -2250,7 +2252,7 @@ const act = {
       toast(from ? `Saved. Applies from ${DS(from)}.` : 'Saved');
     } catch (e) { // a wallet plan the wallet would no longer cover: offer to add the difference (or switch below to pay on delivery)
       S.manageBusy = false; await refresh().catch(() => {}); render();
-      const need = e.status === 402 ? next - (S.me.available ?? 0) : 0;
+      const need = e.status === 402 ? next - (S.me.available ?? 0) : 0; // walletTopup rounds it up
       toast(e.message, need > 0 && next > per ? { label: 'Add money', run: () => act.walletTopup({ n: need }) } : null);
     }
   },

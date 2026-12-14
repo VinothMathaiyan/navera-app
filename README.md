@@ -114,10 +114,12 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
 ## Pre-launch UX fixes (December 2026)
 - **Home** weekly card: *Skip or pause before the order cutoff.* (the *Save X%* part shows only when a discount is set).
 - **Checkout, Every week**: when the first delivery costs more than the weekly amount (ghee added once), one line above the main button says *First delivery ₹… · then ₹… every <weekday>*, from the packs' own weekly prices (`weekly_price` in Supabase mode).
-- **Checkout, Pay from wallet** selected: *₹… is set aside now and taken from your wallet after delivery. Cancel before the cutoff and it's freed up again.* A weekly delivery is set aside at its cutoff, not at checkout, so a new plan says that instead (and what the once-only ghee holds now).
+- **Checkout, Pay from wallet** selected: *₹… is set aside now and taken from your wallet after delivery. Cancel before the cutoff and it's freed up again.* For a weekly plan: *Each delivery is paid from your wallet after it arrives. Skip before the cutoff and nothing is taken.*, after *₹… for the ghee is set aside now.* when ghee comes with the first delivery.
 - **Deliveries**: Skip on a weekly delivery whose date also has a one-time order first asks *Skip <date>'s paneer? Your one-time order (…, ₹…) is still coming that day.* with *Skip paneer only* and *Go back*. The Undo toast follows the skip as before.
 - **Manage** (weekly plan): + and − change a draft only. *New weekly amount ₹… (was ₹…), from <date>* with **Save changes** (one save call per changed plan) and **Undo changes**. Closing Manage drops unsaved changes.
 - **Bottom nav**: the Wallet badge is hidden while the balance is ₹0 and the customer has never had anything in the wallet (`/me` returns `wallet_history`: any wallet transaction or top-up attempt).
+- Skipping, pausing and cancelling are always worded as *before each order cutoff*, never *any time* (the plan-started screen included).
+- Every amount the app suggests adding (*Add ₹…* on wallet notices and checkout, the Add money prefill and its *1 delivery / 3 deliveries* chips) is at least the top-up minimum (`wallet_topup_min`, ₹50; local `/api/catalog` now returns `wallet.min`) and rounded up to the next ₹10.
 - Browser check: `node qa/check-ux-prelaunch.mjs` (local mode, desktop Chrome). Screenshots in `qa/ux-prelaunch/`.
 
 ## Build the Android app
