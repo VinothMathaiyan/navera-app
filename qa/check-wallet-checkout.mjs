@@ -117,7 +117,7 @@ try {
   };
 
   await wallet();
-  assert.equal(await evaluate(q('#wallet-balance')+'.textContent'),'₹0');assert.equal(await evaluate('!!document.querySelector(".wallet-link,.wallet-reserved,.wallet-available,.wallet-low")'),false);
+  assert.equal(await evaluate(q('#wallet-balance')+'.textContent'),'₹0');assert.equal(await evaluate('!!document.querySelector(".wallet-link,.wallet-totals,.wallet-held-note,.wallet-low")'),false);
   assert.equal(await evaluate('getComputedStyle(document.getElementById("wallet-balance")).fontVariantNumeric'),'lining-nums tabular-nums');
   await topup('Success');await tab('shop'); // Wallet is a tab: no Back arrow
   await checkout(1);assert.ok(await evaluate(q("[data-p=cod]")+'.getAttribute("aria-pressed")==="true"'));
@@ -127,11 +127,11 @@ try {
   const orderTitle='Order #'+first;
   assert.match(await evaluate(q('.done-next')+'.textContent'),/^Delivery on /);
   await tap(a('donego'));await wallet();
-  assert.ok((await evaluate(q('.wallet-reserved')+'.textContent')).includes('₹165 reserved for upcoming wallet orders'));
-  assert.equal(await evaluate(q('.wallet-available')+'.textContent'),'₹335 available for new orders');
+  assert.equal(await evaluate(q('#wallet-balance')+'.textContent'),'₹335','leads with what is available');
+  assert.equal(await evaluate(q('.wallet-totals')+'.textContent'),'Total ₹500 · Held for upcoming orders ₹165');
+  assert.equal(await evaluate(q('.wallet-held-note')+'.textContent'),'Held money is taken when the order is delivered.');
+  assert.equal(await evaluate(`document.querySelector('nav.bottom-nav [data-t="wallet"] .tab-badge')?.textContent`),'₹335','the badge shows what is available');
   await shot('02-reserved-and-available');
-  assert.ok(await evaluate(q('#wallet-reserved-info')+'.hidden'));
-  await tap('.wallet-info');assert.ok(await evaluate('!'+q('#wallet-reserved-info')+'.hidden && '+q('.wallet-info')+'.getAttribute("aria-expanded")==="true"'));
   await tab('shop');await checkout(2);
   // the Wallet option is never disabled: short, it offers to add money in place
   assert.equal(await evaluate(q(walletOpt)+'.disabled'),false);assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet₹335 · Tap to add money');

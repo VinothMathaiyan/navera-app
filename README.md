@@ -121,6 +121,8 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
 - Skipping, pausing and cancelling are always worded as *before each order cutoff*, never *any time* (the plan-started screen included).
 - Every amount the app suggests adding (*Add ₹…* on wallet notices and checkout, the Add money prefill and its *1 delivery / 3 deliveries* chips) is at least the top-up minimum (`wallet_topup_min`, ₹50; local `/api/catalog` now returns `wallet.min`) and rounded up to the next ₹10.
 - **Cancel plan** (Manage > Need a break) asks in the app's own sheet, never the browser's `confirm()`: *Cancel your weekly plan? All upcoming deliveries will stop.* (plus *Your delivery on … is already being prepared and will still arrive.* when one is), with **Keep my plan** and **Cancel plan**. Android Back, Escape and a tap outside keep the plan. The owner dashboard's *Mark whole batch as made* asks in the page too; the app has no `confirm()` or `alert()` left.
+- **Wallet shows what is available**: the bottom-nav badge and the top of the Wallet screen show *Available ₹X* (balance minus money held for orders not delivered yet). When something is held, underneath: *Total ₹Y · Held for upcoming orders ₹Z* and *Held money is taken when the order is delivered.* The badge still hides at ₹0 with no wallet history.
+- **Checkout's default payment**: *Pay from wallet* when the customer's weekly plan pays from the wallet and what is available covers this checkout (it follows the cart until the customer picks); otherwise *Pay on delivery*. Wallet is never chosen by default when it does not cover the order.
 - Browser check: `node qa/check-ux-prelaunch.mjs` (local mode, desktop Chrome). Screenshots in `qa/ux-prelaunch/`.
 
 ## Build the Android app

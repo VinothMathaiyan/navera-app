@@ -178,28 +178,19 @@ try {
     await back(); await until('S.sub===null');
   }
 
-  // 4. Wallet: the reserved amount on one line, the explanation only after tapping (i).
-  await evaluate("nav.open({k:'sub',s:'wallet'})"); await until('!!' + q('.wallet-line'));
+  // 4. Wallet: leads with Available; the total and the held amount underneath (only when something is held), one line on when it is taken
+  await evaluate("nav.open({k:'sub',s:'wallet'})"); await until('!!' + q('.wallet-totals'));
   await headingsNormal('Wallet');
-  const line = await evaluate(`(()=>{const l=${q('.wallet-line')},s=l.querySelector('span'),r=s.getClientRects();
-    return {text:s.textContent, widths:[s.scrollWidth,s.clientWidth], oneLine:s.scrollWidth<=s.clientWidth && l.getBoundingClientRect().height<=46, hidden:${q('#wallet-reserved-info')}.hidden}})()`);
-  assert.equal(line.text, '₹165 reserved for upcoming wallet orders');
-  assert.ok(line.oneLine, 'reserved line fits on one line ' + JSON.stringify(line)); assert.ok(line.hidden, 'explanation starts hidden');
-  await shot('05a-wallet-reserved-info-closed', '.wallet-balance');
-  // narrower than 360px: the line wraps to two lines instead of ending in "…"
+  const held = await api('/wallet/summary'), rs = n => '₹' + n.toLocaleString('en-IN');
+  assert.ok(held.reserved > 0, 'the wallet order holds money');
+  assert.equal(await evaluate(`${q('.wallet-balance')}.innerText.replace(/\\s+/g,' ').trim()`),
+    `Available ${rs(held.available)} Total ${rs(held.balance)} · Held for upcoming orders ${rs(held.reserved)} Held money is taken when the order is delivered.`);
+  assert.equal(await evaluate('!!' + q('.wallet-info')), false, 'no (i) to tap: the line says it');
+  await shot('05-wallet-available-and-held', '.wallet-balance');
+  // narrower than 360px: nothing is cut off or pushes the page sideways
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 2, mobile: true }); await sleep(200);
-  // lines are counted from the text's own boxes: one distinct line top per rendered line
-  const narrow = await evaluate(`(()=>{const s=${q('.wallet-line span')},cs=getComputedStyle(s),r=document.createRange();r.selectNodeContents(s);
-    const tops=new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top)));
-    return {full:s.scrollWidth<=s.clientWidth, wrap:cs.whiteSpace, lines:tops.size, page:document.documentElement.scrollWidth}})()`);
-  assert.ok(narrow.full && narrow.wrap === 'normal' && narrow.page <= 320, 'reserved line fits at 320px ' + JSON.stringify(narrow));
-  assert.equal(narrow.lines, 2, 'reserved line wraps to exactly two lines at 320px ' + JSON.stringify(narrow));
+  assert.ok(await evaluate(`document.documentElement.scrollWidth<=320 && [...document.querySelectorAll('.wallet-balance p')].every(p=>p.scrollWidth<=p.clientWidth)`), 'fits at 320px');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true }); await sleep(200);
-  await tap('.wallet-info');
-  await until('!' + q('#wallet-reserved-info') + '.hidden && ' + q('.wallet-info') + '.getAttribute("aria-expanded")==="true"');
-  assert.equal(await evaluate('document.activeElement.className'), 'wallet-info');
-  await shot('05b-wallet-reserved-info-open', '.wallet-balance');
-  await tap('.wallet-info'); await until(q('#wallet-reserved-info') + '.hidden');
   assert.ok(await inputsAt16('Wallet') >= 1);
   await back(); await until('S.sub===null && S.tab==="account"');
 

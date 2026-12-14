@@ -124,7 +124,7 @@ try {
   await until(`document.querySelector('nav.bottom-nav [data-t="wallet"] .tab-badge')?.textContent==='₹500'`);
   await tap('dialog [data-a="walletClose"]'); await until('!S.wallet.flow && !NAV.busy');
   assert.equal(await evaluate('[S.tab, history.state.d].join()'), 'wallet,0');
-  assert.equal(await evaluate(`document.querySelector('nav.bottom-nav [data-t="wallet"]').getAttribute('aria-label')`), 'Wallet, balance ₹500');
+  assert.equal(await evaluate(`document.querySelector('nav.bottom-nav [data-t="wallet"]').getAttribute('aria-label')`), 'Wallet, ₹500 available');
   await shot('02-wallet-tab-badge-after-top-up');
   // the Account page has no Wallet row any more
   await tabTo('account'); assert.equal(await evaluate('!!' + q('[data-a="goto"][data-s="wallet"]')), false);

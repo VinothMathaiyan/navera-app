@@ -154,7 +154,7 @@ try {
   await shot('07-plan-started', null);
   assert.doesNotMatch(await evaluate('document.documentElement.outerHTML'), /any ?time in Deliveries/);
   await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !topScreen()'); await settle();
-  assert.equal(await badge(), '₹1,000');
+  assert.equal(await badge(), '₹650', '₹1,000 with ₹350 held for the ghee: the badge shows what is available');
   console.log('Pay from wallet: set-aside note under it; Wallet badge shows once there is money');
 
   // 6. ₹0 but the customer has wallet history (a failed top-up): the badge shows ₹0
@@ -163,7 +163,7 @@ try {
   const t = await api('/wallet/topups', { amount: 500, idempotency_key: 'uxp-failed-0001' });
   await api(`/wallet/topups/${t.id}/test-confirm`, { outcome: 'Failed' });
   await cdp('Page.reload'); await until('typeof S!=="undefined" && S.me?.phone==="9876530002" && !S.loading'); await settle();
-  assert.equal(await evaluate('S.me.wallet_history'), true); assert.equal(await badge(), '₹0'); assert.equal(await walletLabel(), 'Wallet, balance ₹0');
+  assert.equal(await evaluate('S.me.wallet_history'), true); assert.equal(await badge(), '₹0'); assert.equal(await walletLabel(), 'Wallet, ₹0 available');
   console.log('Wallet badge: ₹0 shows once the customer has wallet history');
 
   // (follow-up) "Add ₹X" is never below the top-up minimum (₹50) and is rounded up to ₹10: a wallet plan ₹41 short of 3 deliveries
@@ -275,6 +275,39 @@ try {
   assert.equal((await api('/subs')).length, 0);
   assert.equal(await evaluate('!!' + q('.plan-card')), false);
   console.log('Cancel plan: own sheet; Keep my plan, tap outside, Android Back and Escape keep it; Cancel plan closes both sheets');
+
+  // Wallet: the badge and the Wallet screen lead with what is AVAILABLE (balance minus money held for undelivered orders)
+  await signIn('9876530005', 'Ezhil');
+  await api('/admin/wallet', { phone: '9876530005', amount: 500 }, 'POST', true);
+  const wPlan = await api('/subs', { date: sat, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'wallet' });
+  await api('/orders', { date: slots[1].date, items: [{ variant_id: 1, qty: 1 }], pay: 'wallet', client_ref: 'uxp-held-1' }); // ₹165 held
+  await reload();
+  assert.deepEqual(await evaluate('[S.me.balance,S.me.reserved,S.me.available]'), [500, 165, 335]);
+  assert.equal(await badge(), '₹335', 'the badge shows what is available'); assert.equal(await walletLabel(), 'Wallet, ₹335 available');
+  await tap('nav.bottom-nav [data-t="wallet"]'); await until('S.tab==="wallet" && !!S.wallet && !S.wallet.loading && !!' + q('#wallet-balance')); await settle();
+  assert.equal(await text('.wallet-balance'), 'Available ₹335 Total ₹500 · Held for upcoming orders ₹165 Held money is taken when the order is delivered.');
+  await shot('11-wallet-available-and-held', null);
+  console.log('Wallet: badge ₹335 available; the Wallet screen leads with Available, then Total and Held');
+
+  // Checkout: the plan pays from the wallet, so Wallet is the default when what is available covers the order; never when it does not
+  const coPay = () => evaluate('[S.co.pay, document.querySelector("[data-a=pay][aria-pressed=true]")?.dataset.p].join()');
+  await addToCart(1); await checkout();
+  assert.equal(await coPay(), 'wallet,wallet', '₹165 order, ₹335 available: Pay from wallet');
+  await shot('12-checkout-wallet-default', '[data-a="pay"][data-p="wallet"]');
+  await tap('.citem .step [data-a="qty"][data-id="1"][data-d="1"]'); await tap('.citem .step [data-a="qty"][data-id="1"][data-d="1"]'); await settle();
+  assert.equal(await coPay(), 'cod,cod', '₹495 order, ₹335 available: Pay on delivery');
+  await tap('.citem .step [data-a="qty"][data-id="1"][data-d="-1"]'); await tap('.citem .step [data-a="qty"][data-id="1"][data-d="-1"]'); await settle();
+  assert.equal(await coPay(), 'wallet,wallet', 'covered again: back to the default');
+  await tap('[data-a="pay"][data-p="cod"]'); await until('S.co.pay==="cod"'); await settle();
+  await tap('.citem .step [data-a="qty"][data-id="1"][data-d="1"]'); await tap('.citem .step [data-a="qty"][data-id="1"][data-d="-1"]'); await settle();
+  assert.equal(await coPay(), 'cod,cod', 'a choice the customer made is kept');
+  await evaluate('history.back()'); await until('!S.sheet && !NAV.busy'); await settle();
+  // a plan that pays on delivery: checkout starts on Pay on delivery even though the wallet covers it
+  await api(`/subs/${wPlan.id}`, { pay: 'cod' }, 'PUT');
+  await evaluate('S.co.picked=false'); await reload(); await checkout();
+  assert.equal(await coPay(), 'cod,cod', 'plan pays on delivery: Pay on delivery');
+  await evaluate('history.back()'); await until('!S.sheet && !NAV.busy'); await evaluate('S.cart={};saveCart();render()'); await settle();
+  console.log('Checkout default: Wallet only when the plan pays from it and it covers the order');
 
   // Owner dashboard: "Mark whole batch as made" asks in the page, not with confirm()
   await evaluate('localStorage.nv_admin=' + JSON.stringify(process.env.ADMIN_KEY));
