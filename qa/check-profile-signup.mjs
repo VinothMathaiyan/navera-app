@@ -188,6 +188,21 @@ try {
   await tap('nav.bottom-nav [data-t="shop"]'); await until('S.tab==="shop"'); await settle();
   assert.match(await text('.locline'), /^Delivering to your address · we'll confirm on WhatsApp · Change$/, 'never the typed name or address');
   await shot('03c-home-delivering-to-other', null);
+  // the product page: the catalog's days for the customer's area, without naming "Other"; paneer from free-roaming cow milk
+  const product = async kind => { await tap(`button.pimg[data-kind="${kind}"]`); await until('!!' + q('.calm-badges')); await settle(); const t = await text(); await back(); await until('S.prodInfo===null && !NAV.busy'); return t; };
+  const otherDays = await evaluate(`deliveryDays(${otherId})`);
+  assert.ok(otherDays, 'the catalog has days for Other');
+  const paneerPage = await product('paneer');
+  assert.ok(paneerPage.includes(` the day before your delivery day. Delivery days: ${otherDays}.`), 'Other: "Delivery days: …" from the catalog');
+  assert.doesNotMatch(paneerPage, /Delivery days for Other/);
+  for (const t of ['We make your paneer only after you order, from fresh free-roaming cow milk and lemon juice.', 'Free-roaming cow milk + lemon',
+    'Free-roaming cow milk and lemon juice', 'Fresh milk from free-roaming cows is curdled with lemon juice, gently pressed and vacuum-sealed.'])
+    assert.ok(paneerPage.includes(t), 'paneer wording: ' + t);
+  assert.doesNotMatch(paneerPage, /Cow milk and lemon only|from fresh cow milk|Fresh cow milk is curdled/);
+  await tap('button.pimg[data-kind="paneer"]'); await until('!!' + q('.calm-badges')); await shot('03d-product-paneer-wording-and-days', '.calm-badges');
+  await back(); await until('S.prodInfo===null && !NAV.busy');
+  const gheePage = await product('ghee');
+  assert.ok(gheePage.includes('Our ghee is made in small batches from cow milk.') && gheePage.includes('Made from cow milk') && !/free-roaming/i.test(gheePage), 'ghee unchanged');
   await tap('nav.bottom-nav [data-t="account"]'); await until('S.tab==="account" && !topScreen()'); await settle();
   assert.equal(await text('[data-s="addresses"] .mhelp'), LINE);
   await tap('[data-a="goto"][data-s="addresses"]'); await until('S.sub==="addresses"'); await settle();
@@ -218,6 +233,9 @@ try {
   assert.equal(await evaluate('document.getElementById("toast").textContent'), 'Profile updated', 'saved, a short toast, and back on Account');
   assert.deepEqual(row(phone), { community_id: airview, flat: null, other_area_name: null, address_line: null, area: 'Airview' }, 'no flat needed');
   assert.equal(await text('[data-s="addresses"] .mhelp'), 'Airview', 'no stray comma');
+  await tap('nav.bottom-nav [data-t="shop"]'); await until('S.tab==="shop" && !NAV.busy'); await settle();
+  assert.ok((await product('paneer')).includes(` Delivery days for Airview: ${await evaluate(`deliveryDays(${airview})`)}.`), 'a listed apartment is named');
+  await tap('nav.bottom-nav [data-t="account"]'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
   // nothing changed: Update just goes back, with no call
   await evaluate(`window.__puts=0;if(!window.__spy){window.__spy=1;const f=window.fetch;window.fetch=(u,o)=>{if(String(u).endsWith('/api/me')&&o?.method==='PUT')window.__puts++;return f(u,o)}}`);
   await tap('.vp[data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#pflat')); await settle();
