@@ -136,6 +136,10 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--nv-green-700);bo
 #toast{position:fixed;bottom:calc(144px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--nv-text);color:#fff;padding:10px 16px;border-radius:var(--r-btn);font-size:13.5px;font-weight:500;z-index:9;display:none;max-width:420px;text-align:center;box-shadow:var(--shadow)}
 .login label{display:block;font-weight:600;margin-top:12px}
 .login #resend{min-height:44px;margin-top:8px}
+.login .otp-note{margin:-2px 0 10px;font-size:13px;color:var(--muted)}
+.login .otp-help{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.login .otp-help a{color:var(--nv-green-700);font-weight:600}
+.login .otp-help[hidden]{display:none}
 .login{padding:14px 20px 56px}
 .err{color:var(--nv-danger);font-size:13px;margin-top:6px}
 .test{background:#f7ecd0;color:#6d4c00;border-radius:var(--r-btn);padding:10px 12px;font-size:13px;margin:8px 0}
@@ -826,12 +830,18 @@ function loginView() {
   ${S.step === 1 ? `<p class="muted">Fresh paneer and ghee at your door. Sign in with your mobile number.</p>
     <label for="phone">Mobile number</label>
     <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210" value="${esc(S.phone)}">
-    <button class="btn full" style="margin-top:8px" data-a="otp">Send code</button>`
+    <button class="btn full" style="margin-top:8px" data-a="otp">Send code</button>
+    <div class="err" id="err" role="alert"></div>
+    <p class="otp-help" id="otp-help"${S.otpFailed ? '' : ' hidden'}>${otpHelp()}</p>`
   : S.step === 3 ? signupForm()
-  : `<p class="muted">Enter the 6-digit code for +91 ${esc(S.phone)}.</p>
+  : `${otpChannel() === 'whatsapp'
+      ? `<p class="muted" id="otp-sent">We've sent a 6-digit code to your WhatsApp on the number ending in ${esc(String(S.phone).slice(-4))}.</p>
+    <p class="otp-note">The code comes from our Navera verification number, not our support chat.</p>`
+      : `<p class="muted" id="otp-sent">Enter the 6-digit code for +91 ${esc(S.phone)}.</p>`}
     ${S.devCode ? `<div class="test">Test mode: your code is <b>${S.devCode}</b></div>` : ''}
     <label for="code">Verification code</label>
     <input id="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="6 digits">
+    <p class="otp-help">${otpHelp()}</p>
     <button type="button" class="btn ghost" id="resend" data-a="resend">Resend code</button>
     <button class="btn full" style="margin-top:8px" data-a="login">Continue</button>
     <p style="text-align:center;margin-top:14px"><a href="#" data-a="back" class="muted">Change number</a></p>`}
@@ -839,8 +849,12 @@ function loginView() {
     ? `<p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" data-to="shop" class="muted">Back to shop. Your cart is saved.</a></p>
     <p style="text-align:center;margin-top:4px"><a href="${waLink(waOrderText())}" target="_blank" rel="noopener" class="lnk-sm">Order on WhatsApp instead</a></p>`
     : `<p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" class="muted">Continue browsing without signing in</a></p>`}
-  <div class="err" id="err" role="alert"></div></div>`;
+  ${S.step === 1 ? '' : '<div class="err" id="err" role="alert"></div>'}</div>`; // the phone screen has its own, under Send code
 }
+
+// Sign-in codes come by SMS or WhatsApp (public/config.js, OTP_CHANNEL); only the code screen's words differ
+const otpChannel = () => window.NAVERA_CONFIG?.OTP_CHANNEL === 'whatsapp' ? 'whatsapp' : 'sms';
+const otpHelp = () => `Didn't get the code? <a href="${waLink("Hi, I didn't get my Navera login code.")}" target="_blank" rel="noopener">WhatsApp us</a>`;
 
 // After the code is checked, a new customer gets this screen on its own: no number, code or Resend
 function signupForm() {
@@ -2050,6 +2064,7 @@ async function updateCheckoutFunds(paymentBeforeTopup = null) {
     if (changed || S.co.pay !== previousPay) render();
   } catch { /* Placement checks available funds again on the server. */ }
 }
+const RESEND_SECONDS = 60; // the same for SMS and WhatsApp
 let resendAfter = 0;
 function updateResend() {
   clearTimeout(updateResend.timer);
@@ -2057,7 +2072,7 @@ function updateResend() {
   if (!button) return;
   const seconds = Math.ceil((resendAfter - performance.now()) / 1000);
   button.disabled = seconds > 0;
-  button.textContent = seconds > 0 ? `Resend in ${seconds}s` : 'Resend code';
+  button.textContent = seconds > 0 ? `Resend code in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'Resend code';
   if (seconds > 0) updateResend.timer = setTimeout(updateResend, 500);
 }
 let smsController;
@@ -2082,29 +2097,34 @@ const act = {
     stopSmsAutofill();
     const controller = new AbortController();
     smsController = controller;
-    const autofill = S.cat.sms_autofill && window.isSecureContext && 'OTPCredential' in window
+    const autofill = otpChannel() === 'sms' && S.cat.sms_autofill && window.isSecureContext && 'OTPCredential' in window
       ? navigator.credentials.get({ otp: { transport: ['sms'] }, signal: controller.signal }).catch(() => null)
       : null;
     try {
-      const r = await api('/otp', 'POST', { phone });
+      const r = await api('/otp', 'POST', { phone }); // throws on any error: the code screen opens only after a sent code
       if (controller.signal.aborted) return;
       S.phone = r.phone;
       S.devCode = r.dev_code || '';
-      resendAfter = performance.now() + r.resend_seconds * 1000;
+      S.otpFailed = false;
+      resendAfter = performance.now() + Math.max(RESEND_SECONDS, r.resend_seconds || 0) * 1000;
       S.step = 2;
       render();
+      toast('Code sent');
       const field = document.getElementById('code');
       field.focus();
       const credential = await autofill;
       if (credential && !controller.signal.aborted && field.isConnected && !field.value) field.value = credential.code;
     } catch (e) {
-      if (!controller.signal.aborted) { stopSmsAutofill(); fail(e); }
+      if (!controller.signal.aborted) {
+        stopSmsAutofill(); fail(e); // the phone screen stays, with the reason and the WhatsApp help link
+        if (S.step === 1) { S.otpFailed = true; document.getElementById('otp-help')?.removeAttribute('hidden'); }
+      }
     } finally {
       if (button.isConnected) button.disabled = false;
     }
   },
   resend() { if (performance.now() >= resendAfter) return act.otp(); },
-  back() { stopSmsAutofill(); S.step = 1; render(); },
+  back() { stopSmsAutofill(); S.step = 1; S.otpFailed = false; render(); },
   async login() {
     const button = document.querySelector('[data-a="login"]');
     if (!button || button.disabled) return;

@@ -86,11 +86,23 @@
   const normPhone = v => /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/.exec(String(v ?? '').trim().replace(/[\s()-]/g, ''))?.[1] ?? null;
   async function otp(b) {
     const phone = normPhone(b.phone) || fail('Enter a valid 10-digit mobile number');
-    const { error } = await sb.auth.signInWithOtp({ phone: '+91' + phone });
-    if (error) raise(error);
+    const { error } = await sb.auth.signInWithOtp({ phone: '+91' + phone }); // SMS or WhatsApp: Supabase's send hook decides
+    if (error) sendFailed(error); // no code was sent: the app stays on the phone screen
     return { ok: true, phone, resend_seconds: 60 }; // Supabase's minimum time between two codes for one number
   }
-  const WRONG_CODE = "That code didn't work. Check it, or tap Resend for a new one.";
+  // Supabase's reason a code was not sent, in plain words. Readable messages are shown as they are.
+  function sendFailed(error) {
+    const code = error.code || '', message = error.message || '';
+    if (code === 'over_sms_send_rate_limit' || /only request this after/i.test(message)) {
+      const s = /after (\d+) seconds?/i.exec(message)?.[1];
+      fail(s ? `Please wait ${s} seconds before asking for another code.` : 'Please wait a minute before asking for another code.', 429);
+    }
+    if (code === 'over_request_rate_limit' || error.status === 429) fail('Too many codes asked for. Please try again in a few minutes.', 429);
+    if (/^(sms_send_failed|hook_|unexpected_failure|phone_provider_disabled)/.test(code) || /provider|hook|twilio|messagebird|vonage|status code|internal|unexpected/i.test(message))
+      fail("We couldn't send the code right now. Please try again in a few minutes.", error.status || 502);
+    raise(error);
+  }
+  const WRONG_CODE = "That code didn't work or has expired. Please try again or tap Resend.";
   let verified = null; // the number whose code was checked in this visit; only the new-customer form that follows reuses its session
   async function login(b) {
     const phone = normPhone(b.phone) || fail('Enter a valid 10-digit mobile number');
