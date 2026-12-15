@@ -91,7 +91,7 @@ function batchView(p) {
 function deliverView(rows) {
   const groups = {}; rows.forEach(r => (groups[r.community] ||= []).push(r));
   return dateBar() + `<div class="row"><button class="btn g" onclick="print()">Print list</button><span class="muted">${rows.length} deliveries · to collect ${inr(rows.filter(r => !r.paid).reduce((s, r) => s + r.total, 0))}</span></div>`
-    + (Object.entries(groups).map(([c, os]) => `<h3>${esc(c)} <span class="muted">(${os.length})</span></h3>` + os.map(o => `<div class="card"><div class="row sp"><b>${o.address ? esc(o.address) : esc(o.flat)} · ${esc(o.name)}</b>
+    + (Object.entries(groups).map(([c, os]) => `<h3>${esc(c)} <span class="muted">(${os.length})</span></h3>` + os.map(o => `<div class="card"><div class="row sp"><b>${[o.address || o.flat, o.name].filter(Boolean).map(esc).join(' · ')}</b>
       <span class="badge ${o.status === 'delivered' ? '' : 'o'}">${{ placed: 'Confirmed', sourced: 'Milk sourced', made: 'Made', out: 'Out for delivery', delivered: 'Delivered' }[o.status] || o.status}</span></div>
       <div style="margin:4px 0">${esc(o.items)}</div>
       <div class="row sp"><span>${o.paid ? '<span class="badge">Paid</span>' : `<span class="badge r">Collect ${inr(o.total)}</span>`} <span class="muted">#${o.id}</span></span>
@@ -104,7 +104,7 @@ const msgsView = ms => `<p class="muted" style="margin:8px 0">Tap Send to open W
     <div class="row"><a class="btn" href="${m.link}" target="_blank">Send on WhatsApp</a><button class="btn g" data-a="sent" data-id="${m.id}">Done</button></div></div>`).join('') || '<div class="card muted">All caught up. No messages waiting.</div>');
 
 const duesView = ds => `<div class="card"><b>To collect: ${inr(ds.reduce((s, d) => s + d.total, 0))}</b><div class="muted">Delivered, not yet paid</div></div>`
-  + (ds.map(d => `<div class="card"><div class="row sp"><b>${esc(d.flat)} · ${esc(d.name)}</b><b>${inr(d.total)}</b></div><div class="muted">#${d.id} · ${D(d.date)}</div>
+  + (ds.map(d => `<div class="card"><div class="row sp"><b>${[d.flat, d.name].filter(Boolean).map(esc).join(' · ')}</b><b>${inr(d.total)}</b></div><div class="muted">#${d.id} · ${D(d.date)}</div>
     <div class="row" style="margin-top:8px"><button class="btn" data-a="paid" data-id="${d.id}">Mark paid</button><a class="btn g" href="https://wa.me/91${d.phone}?text=${encodeURIComponent('Hi ' + d.name + ', a gentle reminder for Navera Fresh order #' + d.id + ' (' + inr(d.total) + '). You can pay by UPI. Thank you!')}" target="_blank">Remind</a></div></div>`).join('') || '<div class="card muted">Nobody owes anything.</div>');
 
 const trustView = d => `<div class="card"><b>Farm story</b><p class="muted">Shown on the customer app's "Our farm" page. Only write what is true and certified.</p>

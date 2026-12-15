@@ -64,7 +64,7 @@ for (const [t, c, d] of [
   ['subs', 'moved_from', 'int'], ['subs', 'moved_until', 'text'],
   ['subs', 'moved_reason', 'text'], // 'stopped' (the apartment stopped the day) or 'apartment' (the customer changed apartment)
   ['day_requests', 'order_id', 'int'], // for a one-time order already placed on a day that stopped
-  // the area named "Other": the customer's own apartment name (optional) and full address; each order keeps the address it went to
+  // the area named "Other": the customer's own apartment name and address (both optional); each order keeps the address it went to
   ['users', 'other_area_name', 'text'], ['users', 'address_line', 'text'], ['orders', 'delivery_address', 'text']
 ]) { try { db.exec(`alter table ${t} add column ${c} ${d}`); } catch { /* already there */ } }
 
@@ -92,6 +92,7 @@ const safeEq = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(String(b)
 
 const DEFAULTS = { yield_kg_per_litre: 0.16, buffer_pct: 5, cutoff_hour: 18, sub_discount_pct: 5, referral_bonus: 50, reminder_hours: 24 };
 for (const [k, v] of Object.entries(DEFAULTS)) run('insert or ignore into settings values(?,?)', k, v);
+run('insert or ignore into settings values(?,?)', 'whatsapp_number', '916385911104'); // text, unlike the numbers above: read on its own
 const setting = k => Number(one('select value from settings where key=?', k).value);
 const content = k => one('select value from content where key=?', k)?.value || '';
 const OLD_STORY = `From our village to your kitchen, we bring dairy the way it was always meant to be — pure, fresh, and honest.\n\nWe source milk directly from partner farmers in and around our village, ensuring complete transparency and fair support for local livelihoods. Every pack of paneer is made to order — we collect milk only after your order is placed and begin preparing your paneer within an hour of sourcing the milk, using just pure milk and lemon, with no preservatives or shortcuts.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness, and nutrition.\n\nAt Navera Fresh, freshness isn’t a promise — it’s our process.`;
@@ -114,7 +115,7 @@ if (!one('select 1 from products')) {
   for (const [p, l, pr, g] of [[1, '200 g', 165, 200], [1, '500 g', 400, 500], [2, '250 ml', 350, null], [2, '500 ml', 680, null]])
     run('insert into variants(product_id,label,price,grams) values(?,?,?,?)', p, l, pr, g);
 }
-// the area for apartments not on the list (as in Supabase): never listed in the app, it asks for a full address
+// the area for apartments not on the list (as in Supabase): never listed in the app; its name and address are optional
 if (!one("select 1 from communities where lower(trim(name))='other'")) run('insert into communities(name, days) values(?,?)', 'Other', '6,0,1');
 // the paneer description still on the earlier default gets the current wording; one the owner edited is left alone
 run('update products set descr=? where descr=?', 'Milk and lemon, nothing else. Prepared after your order.', 'Milk and lemon, nothing else. Made after you order.');
@@ -369,25 +370,23 @@ function normPhone(value) {
   const compact = String(value ?? '').trim().replace(/[\s()-]/g, '');
   return /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/.exec(compact)?.[1] ?? null;
 }
-// "Other" (an apartment not listed): a full address of 10+ characters, the flat optional; any other area: the flat
+// Only the apartment choice is needed (a listed one or "Other"), as in Supabase: the flat, the Other apartment name and
+// the full address are all optional. Each order keeps its address; an Other customer who left everything blank is confirmed on WhatsApp.
 const isOtherArea = id => !!id && /^\s*other\s*$/i.test(one('select name from communities where id=?', id)?.name || '');
-const ready = u => { if (!u.community_id || (isOtherArea(u.community_id) ? String(u.address_line || '').trim().length < 10 : !u.flat)) bad('Add your delivery address first (Account tab)'); };
+const ready = u => { if (!u.community_id) bad('Add your delivery address first (Account tab)'); };
 function addressOf(u) {
   if (!u.community_id) return null;
-  const parts = isOtherArea(u.community_id) ? [u.other_area_name, u.address_line] : [one('select name from communities where id=?', u.community_id)?.name];
-  return [...parts, u.flat && (isOtherArea(u.community_id) ? 'Flat ' + u.flat : u.flat)].filter(Boolean).join(', ');
+  const other = isOtherArea(u.community_id), t = v => String(v || '').trim(), flat = t(u.flat);
+  const parts = other ? [t(u.other_area_name), t(u.address_line), flat && 'Flat ' + flat] : [one('select name from communities where id=?', u.community_id)?.name, flat];
+  return parts.filter(Boolean).join(', ') || (other ? 'Other: address to be confirmed on WhatsApp' : null);
 }
-// the address fields as the app sends them, checked as the database does; undefined fields keep what is saved
+// the address fields as the app sends them; undefined fields keep what is saved, and empty ones are stored as empty
 function addressFields(b, u = {}) {
   const community = b.community_id === undefined ? u.community_id : Number(b.community_id);
   if (b.community_id !== undefined && !one('select 1 from communities where id=? and active=1', community)) bad('Unknown community');
   const other = isOtherArea(community), flat = b.flat === undefined ? u.flat : String(b.flat || '').trim();
-  const address = other ? String(b.address === undefined ? u.address_line || '' : b.address || '').trim() : null;
+  const address = other ? String(b.address === undefined ? u.address_line || '' : b.address || '').trim() || null : null;
   const otherName = other ? String(b.other_area_name === undefined ? u.other_area_name || '' : b.other_area_name || '').trim() || null : null;
-  if (b.community_id !== undefined || b.flat !== undefined || b.address !== undefined) {
-    if (other && address.length < 10) bad('Enter your full address (at least 10 characters)');
-    if (!other && community && !flat) bad('Enter your flat number');
-  }
   return { community_id: community || null, flat: flat || null, address_line: address, other_area_name: otherName };
 }
 
@@ -413,6 +412,7 @@ async function sendOtp(phone, code) {
 R('GET', '/api/catalog', null, () => ({
   dev: DEV, sms_autofill: smsOn, pay_mode: rzpOn ? 'razorpay' : DEV ? 'test' : 'off', sub_discount_pct: setting('sub_discount_pct'), referral_bonus: setting('referral_bonus'),
   wallet: { min: setting('wallet_topup_min'), max: setting('wallet_topup_max') }, // the app never suggests adding less than min
+  whatsapp_number: one("select value from settings where key='whatsapp_number'")?.value || '', // the business number (the address help line)
   cutoff_hour: setting('cutoff_hour'), // IST hour on the day before delivery; the app words its delivery promises from this
   products: q('select * from products').map(p => ({ ...p, variants: q('select id,label,price from variants where product_id=? and active=1', p.id) })),
   communities: q('select id,name,days from communities where active=1 order by name'),
@@ -829,11 +829,12 @@ R('GET', '/api/admin/production', 'admin', c => production(c.q.get('date') || ba
 R('GET', '/api/admin/delivery', 'admin', c => {
   const date = c.q.get('date') || bad('date required');
   materialise(date);
-  // an "Other" customer: the order's own delivery address (their apartment name, full address and flat), so the driver can find them
-  return q(`select o.id, o.total, o.pay_method, o.paid, o.status, u.name, u.phone, u.flat, coalesce(c.name,'(no community)') community,
-      case when lower(trim(c.name))='other' then coalesce(o.delivery_address, trim(coalesce(u.other_area_name || ', ', '') || coalesce(u.address_line, ''))) end address
+  // an "Other" customer: the order's own delivery address (or, for an older order, the customer's), so the driver can find them
+  return q(`select o.id, o.total, o.pay_method, o.paid, o.status, o.delivery_address, u.id uid, u.name, u.phone, u.flat, coalesce(c.name,'(no community)') community,
+      lower(trim(c.name))='other' other
     from orders o join users u on u.id=o.user_id left join communities c on c.id=u.community_id
-    where o.date=? and o.status!='cancelled' order by c.name, u.flat`, date).map(o => ({ ...o, items: itemsText(o.id) }));
+    where o.date=? and o.status!='cancelled' order by c.name, u.flat`, date).map(({ delivery_address, uid, other, ...o }) => ({ ...o,
+      address: other ? delivery_address || addressOf(one('select * from users where id=?', uid)) : null, items: itemsText(o.id) }));
 });
 R('POST', '/api/admin/orders/(\\d+)', 'admin', c => {
   const o = one('select o.*, u.phone, u.name from orders o join users u on u.id=o.user_id where o.id=?', c.m[1]) || bad('Not found', 404);

@@ -66,6 +66,7 @@
     return {
       source: 'supabase', dev: false, sms_autofill: false, pay_mode: 'off', sub_discount_pct: 0, referral_bonus: 0,
       cutoff_hour: h + (m || 0) / 60, accepting_orders: cat.accepting_orders !== false, wallet: cat.wallet,
+      whatsapp_number: cat.whatsapp_number || '', // the business number from settings (the address help line)
       products: Object.values(groups),
       communities: cat.areas.map(a => ({ id: num(a.id), name: a.name, days: (a.delivery_days || []).join(',') })),
     };
@@ -109,18 +110,16 @@
       if (String(b.name).trim().length < 2) fail('Tell us your name');
       if (!uuid(b.community_id)) fail('Choose your apartment');
       if (!cat) await catalog();
-      const other = isOther(b.community_id);
-      if (other && String(b.address || '').trim().length < 10) fail('Enter your full address (at least 10 characters)');
-      if (!other && !String(b.flat || '').trim()) fail('Enter your flat number');
+      const other = isOther(b.community_id); // only the apartment choice is needed: the flat and the Other details are optional
       // a wrong referral code: the database's message ("That referral code was not found."), shown as it is
       args = { p_name: String(b.name).trim(), p_area_id: uuid(b.community_id), p_flat: String(b.flat || '').trim() || null, p_referral_code: String(b.ref || '').trim().toUpperCase() || null,
-        ...(other ? { p_other_area_name: String(b.other_area_name || '').trim() || null, p_address: String(b.address).trim() } : {}) };
+        ...(other ? { p_other_area_name: String(b.other_area_name || '').trim() || null, p_address: String(b.address || '').trim() || null } : {}) };
     }
     const r = await rpc('app_link_account', args);
     if (r.needs_profile) return { needs_name: true };
     return { token: 'supabase' };
   }
-  // the area named "Other": a customer whose apartment is not listed, delivered to a full address
+  // the area named "Other": a customer whose apartment is not listed (their apartment name and address are optional)
   const isOther = cid => { const id = uuid(cid); return !!id && /^\s*other\s*$/i.test(cat?.areas.find(a => a.id === id)?.name || ''); };
   const hasSession = async () => !!(await sb.auth.getSession()).data.session;
   // scope 'local' clears the session saved on this phone without asking the server, so it works offline too
@@ -148,7 +147,6 @@
     // the Other fields are always sent: the database clears them when they are left out (and for a listed apartment)
     if (!cat) await catalog();
     const area = (b.community_id && uuid(b.community_id)) || c.delivery_area_id;
-    if (b.community_id && isOther(area) && String(pick(b.address, c.address_line) || '').trim().length < 10) fail('Enter your full address (at least 10 characters)');
     await rpc('app_update_profile', {
       p_name: pick(b.name, c.name), p_area_id: area, p_flat: pick(b.flat, c.flat),
       p_other_area_name: String(pick(b.other_area_name, c.other_area_name) || '').trim() || null, p_address: String(pick(b.address, c.address_line) || '').trim() || null,

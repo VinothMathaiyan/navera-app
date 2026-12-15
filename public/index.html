@@ -278,6 +278,10 @@ a.mrow{text-decoration:none}
 .area-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:4px 0;list-style:none;max-height:260px;overflow:auto;background:#fff;border:1px solid var(--nv-border);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .area-list li{min-height:44px;display:flex;align-items:center;padding:8px 14px;font-size:15.5px;cursor:pointer}
 .area-list li[aria-selected="true"],.area-list li:hover{background:var(--nv-green-50,#EAF2EC)}
+.area-help{margin:10px 0 0;font-size:13.5px;line-height:1.45;color:var(--nv-text-muted)}
+.area-help a{color:var(--nv-green-700);font-weight:600;padding:10px 0} /* a 44 px tap area without spreading the lines */
+.area-field+div .area-help{margin-left:16px;margin-right:16px}
+#signup-name .area-field+div .area-help{margin-left:0;margin-right:0}
 .area-list .area-other{border-top:1px solid var(--nv-border);color:var(--nv-green-700);font-weight:600}
 #signup-name .field{margin:0}
 #signup-name .field>label{font-size:inherit;font-weight:600;color:inherit}
@@ -511,7 +515,7 @@ const community = id => S.cat?.communities.find(c => c.id === id);
 const cleanName = n => String(n || '').replace(/Villupuram/gi, 'Viluppuram');
 const deliveryDays = id => (community(id)?.days || '').split(',').filter(Boolean).map(d => DAY_NAMES[+d]).join(', ');
 // the community a signed-out visitor picked on Home; used to prefill the address after sign-in
-// ---- apartments: the area named "Other" is never listed; it is "Other: my apartment isn't listed", with a full address ----
+// ---- apartments: the area named "Other" is never listed; it is "Other: my apartment isn't listed" ----
 const OTHER_RE = /^\s*other\s*$/i;
 const otherArea = () => S.cat.communities.find(c => OTHER_RE.test(c.name));
 const isOtherArea = id => !!id && otherArea()?.id === Number(id);
@@ -522,10 +526,21 @@ function areaMatches(q) {
   return listedAreas().filter(c => { const parts = cleanName(c.name).toLowerCase().split(/[^a-z0-9]+/);
     return words.every(w => parts.some(p => p.startsWith(w))); });
 }
-// the customer's address as one line, and whether it is enough to deliver to (Other: the full address; listed: the flat)
-const placeName = m => isOtherArea(m.community_id) ? [m.other_area_name, m.address_line].filter(Boolean).join(', ') : cleanName(community(m.community_id)?.name || '');
-const addrLine = m => placeName(m) + (m.flat ? ', ' + (isOtherArea(m.community_id) ? 'Flat ' : '') + m.flat : '');
-const addrComplete = m => !!m.community_id && (isOtherArea(m.community_id) ? (m.address_line || '').trim().length >= 10 : !!(m.flat || '').trim());
+// The customer's address as one line. Only the apartment choice is needed: the flat, the Other apartment name and the full
+// address are all optional, and empty parts are left out. An Other customer who left everything blank is confirmed on WhatsApp.
+const ADDR_TBC = 'Other: address to be confirmed on WhatsApp';
+const tidy = v => String(v || '').trim();
+const addrLine = m => {
+  const other = isOtherArea(m.community_id), flat = tidy(m.flat);
+  const parts = other ? [tidy(m.other_area_name), tidy(m.address_line), flat && 'Flat ' + flat] : [cleanName(community(m.community_id)?.name || ''), flat];
+  return parts.filter(Boolean).join(', ') || (other ? ADDR_TBC : '');
+};
+// the place on its own (Home's "Delivering to"): a listed apartment's name, or an Other customer's own name or address
+const placeName = m => isOtherArea(m.community_id) ? (tidy(m.other_area_name) || tidy(m.address_line) || 'your address') : cleanName(community(m.community_id)?.name || '');
+const addrComplete = m => !!m.community_id;
+// "Message us on WhatsApp" under the address fields: the business number from settings, with the start of a message
+const waBusiness = () => String(S.cat?.whatsapp_number || '').replace(/\D/g, '') || WA_NUM;
+const addrHelp = () => `<p class="area-help">Not sure what to fill in? <a href="https://wa.me/${waBusiness()}?text=${encodeURIComponent("Hi, I'm signing up on the Navera app. Here's my delivery address: ")}" target="_blank" rel="noopener">Message us on WhatsApp</a> and we'll note your address.</p>`;
 const guestComm = () => { const id = Number(localStorage.nv_comm); return community(id) ? id : null; };
 const myComm = () => S.me?.community_id || guestComm();
 // Refund wording lives here so it is easy to change. Rule (owner, 9 Dec 2026): a paid online order that is cancelled
@@ -785,7 +800,7 @@ function cartSplit() {
   return { weekly, once, weeklyTotal: sum(weekly), weeklyPrice: sum(weekly, 'weekly_price'), onceTotal: sum(once) };
 }
 const cartCount = () => cartItems().reduce((s, i) => s + i.qty, 0);
-const commName = () => isOtherArea(ME().community_id) ? (ME().other_area_name || ME().address_line || '') : (S.cat.communities.find(c => c.id === ME().community_id)?.name || '').replace(/Villupuram/gi, 'Viluppuram');
+const commName = () => isOtherArea(ME().community_id) ? placeName(ME()) : (S.cat.communities.find(c => c.id === ME().community_id)?.name || '').replace(/Villupuram/gi, 'Viluppuram');
 
 function wordmark() {
   return `<div class="logo"><img src="/navera-fresh-paneer.webp" alt="Navera Fresh Paneer"><small>Prepared after your order</small></div>`;
@@ -826,7 +841,7 @@ function signupForm() {
     <button class="btn full" style="margin-top:12px" data-a="login">Continue</button>`;
 }
 // Apartment search, shared by the sign-up screen ('s') and Edit profile ('p'): type to list matching communities,
-// always ending with "Other: my apartment isn't listed"; Other asks for a name (optional), the full address and a flat.
+// always ending with "Other: my apartment isn't listed"; Other asks for a name and the full address. Every detail is optional.
 const OTHER_LABEL = "Other: my apartment isn't listed";
 function apInit(m) { // S.ap holds the choice and the typed text, so a redraw keeps them
   const other = isOtherArea(m?.community_id);
@@ -843,15 +858,14 @@ function areaField(p) {
 }
 function areaMore(p) {
   const a = S.ap;
+  const flat = `<div class="field"><label for="${p}flat" class="sr-only">Flat / house no. (optional)</label>
+      <input id="${p}flat" data-ap="flat" maxlength="30" autocomplete="address-line2" placeholder="Flat / house no. (optional)" value="${esc(a.flat)}"></div>`;
   if (isOtherArea(a.id)) return `<div class="field"><label for="${p}oname">Apartment / community name (optional)</label>
       <input id="${p}oname" data-ap="oname" maxlength="80" autocomplete="off" value="${esc(a.oname)}"></div>
-    <div class="field"><label for="${p}addr">Full address</label>
-      <textarea id="${p}addr" data-ap="addr" rows="3" maxlength="300" autocomplete="street-address" aria-describedby="${p}addr-hint" placeholder="Door no, street, area, pincode">${esc(a.addr)}</textarea>
-      <p id="${p}addr-hint" class="pill-note">At least 10 characters.</p></div>
-    <div class="field"><label for="${p}flat">Flat / house no. (optional)</label>
-      <input id="${p}flat" data-ap="flat" maxlength="30" autocomplete="address-line2" value="${esc(a.flat)}"></div>`;
-  return `<div class="field"><label for="${p}flat">Flat number</label>
-    <input id="${p}flat" data-ap="flat" maxlength="30" autocomplete="address-line2" placeholder="e.g. B-204" value="${esc(a.flat)}"></div>`;
+    <div class="field"><label for="${p}addr">Full address (optional)</label>
+      <textarea id="${p}addr" data-ap="addr" rows="3" maxlength="300" autocomplete="street-address" placeholder="Door no, street, area, pincode">${esc(a.addr)}</textarea></div>
+    ${flat}${addrHelp()}`;
+  return flat + addrHelp();
 }
 function areaList(input) { // redraws only the list, in place, so typing keeps focus and the cursor
   const p = input.id[0], list = document.getElementById(p + 'area-list'), a = S.ap;
@@ -862,11 +876,9 @@ function areaList(input) { // redraws only the list, in place, so typing keeps f
   if (a.open && a.active >= 0) input.setAttribute('aria-activedescendant', `${p}area-o${a.active}`); else input.removeAttribute('aria-activedescendant');
   return items;
 }
-function areaBody(p) { // what /login and /me get; the checks here match the database's
+function areaBody(p) { // what /login and /me get: only the apartment choice is needed, as in the database
   const a = S.ap, other = isOtherArea(a.id);
   if (!a.id) throw new Error('Choose your apartment from the list');
-  if (other && a.addr.trim().length < 10) throw new Error('Enter your full address (at least 10 characters)');
-  if (!other && !a.flat.trim()) throw new Error('Enter your flat number');
   return { community_id: a.id, flat: a.flat.trim(), other_area_name: other ? a.oname.trim() : '', address: other ? a.addr.trim() : '' };
 }
 // the cart as a WhatsApp order: the items with quantities, and the apartment if one was chosen
@@ -1144,9 +1156,9 @@ function checkoutPage() {
     <div class="ccard"><h3>${plan ? 'Starts' : repeat ? 'First delivery' : 'Delivery date'}</h3>${dateCard}${cutoffNote}</div>
 
     ${guest ? '' : `<div class="ccard"><h3>Delivery address</h3>
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b>${esc(placeName(me))}</b><div class="muted">${me.flat ? (isOtherArea(me.community_id) ? 'Flat / house ' : 'Flat ') + esc(me.flat) : ''}</div></div>
-      <a href="#" data-a="goto" data-t="account" data-s="profile" style="white-space:nowrap;flex:none">${noAddr ? (isOtherArea(me.community_id) ? 'Add address' : 'Add flat number') : 'Change ›'}</a></div>
-      ${noAddr ? `<div class="err">${isOtherArea(me.community_id) ? 'Add your full address' : 'Add your flat number'} so we can deliver.</div>` : ''}</div>`}
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">${addrBlock(me)}
+      <a href="#" data-a="goto" data-t="account" data-s="profile" style="white-space:nowrap;flex:none">${noAddr ? 'Add address' : 'Change ›'}</a></div>
+      ${noAddr ? '<div class="err">Choose your apartment so we can deliver.</div>' : ''}</div>`}
 
     <div class="ccard"><h3>Payment method</h3>${payCard}</div>
 
@@ -1715,11 +1727,17 @@ function notifView() {
   </div></section></div>`;
 }
 
+// the address as a title and, for a listed apartment, its flat underneath; nothing is shown for a part left empty
+function addrBlock(m) {
+  if (isOtherArea(m.community_id)) return `<div><b>${esc(addrLine(m))}</b></div>`;
+  const flat = tidy(m.flat);
+  return `<div><b>${esc(cleanName(community(m.community_id)?.name || ''))}</b>${flat ? `<div class="muted">Flat ${esc(flat)}</div>` : ''}</div>`;
+}
 function addressesView() {
   const m = S.me;
   return `<div style="padding-top:16px"><section class="card"><div class="pb">
     <div style="display:flex;gap:12px;align-items:flex-start"><span class="icon-circle">${ICO['map-pin'](20)}</span>
-      <div style="flex:1"><b>${m.community_id ? esc(placeName(m)) : 'No address saved yet'}</b><div class="muted">${m.flat ? (isOtherArea(m.community_id) ? 'Flat / house ' : 'Flat ') + esc(m.flat) : ''}</div>
+      <div style="flex:1">${m.community_id ? addrBlock(m) : '<b>No address saved yet</b>'}
       <div class="pill-note" style="margin-top:4px">Used automatically at checkout.</div></div></div>
     <button class="btn full ghost" style="margin-top:14px" data-a="goto" data-t="account" data-s="profile">${m.community_id ? 'Edit address' : 'Add address'}</button>
   </div></section></div>`;
@@ -2168,7 +2186,7 @@ const act = {
   async place() {
     if (S.busy) return;
     if (!S.me) { S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return nav.open({ k: 'login', from: 'co' }); }
-    if (!addrComplete(S.me)) { nav.open({ k: 'sub', s: 'profile' }); return toast(isOtherArea(S.me.community_id) ? 'Add your full address to place an order' : 'Add your flat number to place an order'); } // Back returns to checkout
+    if (!addrComplete(S.me)) { nav.open({ k: 'sub', s: 'profile' }); return toast('Choose your apartment to place an order'); } // Back returns to checkout
     S.busy = true; render();
     try {
       const sub = weeklyOn(), items = cartItems(), split = cartSplit(), plan = sub ? myPlan() : null;
