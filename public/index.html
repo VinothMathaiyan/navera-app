@@ -321,8 +321,8 @@ a.mrow{text-decoration:none}
 .trustline{display:flex;gap:8px;justify-content:center;align-items:center;font-size:13px;color:var(--nv-text-muted);margin:6px 16px 0;flex-wrap:wrap}
 .trustline a{color:var(--nv-green-700);font-weight:600;text-decoration:none}
 .trustline svg{color:var(--nv-green-700)}
-.calm-badges{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-wrap:wrap;gap:6px}
-.calm-badges li{display:inline-flex;align-items:center;gap:4px;background:var(--nv-green-100);color:var(--nv-green-900);border-radius:var(--r-pill);padding:5px 9px 5px 8px;font-size:12.5px;font-weight:500;white-space:nowrap}
+.calm-badges{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-wrap:wrap;gap:5px}
+.calm-badges li{display:inline-flex;align-items:center;gap:4px;background:var(--nv-green-100);color:var(--nv-green-900);border-radius:var(--r-pill);padding:5px 8px 5px 7px;font-size:12.5px;font-weight:500;white-space:nowrap}
 .calm-badges svg{flex:none;color:var(--nv-green-700)}
 .plan-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 4px}
 .plan-actions .btn{height:48px;padding:0 10px}
@@ -520,6 +520,9 @@ const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const community = id => S.cat?.communities.find(c => c.id === id);
 const cleanName = n => String(n || '').replace(/Villupuram/gi, 'Viluppuram');
 const deliveryDays = id => (community(id)?.days || '').split(',').filter(Boolean).map(d => DAY_NAMES[+d]).join(', ');
+// " Delivery days for Casagrand Irene: Sun, Mon, …." from the catalog, for the customer's area; an Other customer's area is not named
+const daysNote = id => { const d = id && deliveryDays(id); if (!d) return '';
+  return isOtherArea(id) ? ` Delivery days: ${esc(d)}.` : ` Delivery days for ${esc(cleanName(community(id).name))}: ${esc(d)}.`; };
 // the community a signed-out visitor picked on Home; used to prefill the address after sign-in
 // ---- apartments: the area named "Other" is never listed; it is "Other: my apartment isn't listed" ----
 const OTHER_RE = /^\s*other\s*$/i;
@@ -1229,12 +1232,12 @@ function productDetailPage() {
         <h2 style="margin-bottom:6px;">${isPaneer ? 'Fresh cow paneer' : 'Pure cow ghee'}</h2>
         <p style="font-size:14px;color:var(--nv-text-muted);line-height:1.5;margin-bottom:12px;">
           ${isPaneer
-            ? 'We make your paneer only after you order, from fresh cow milk and lemon juice.'
+            ? 'We make your paneer only after you order, from fresh free-roaming cow milk and lemon juice.'
             : 'Our ghee is made in small batches from cow milk.'}
         </p>
         <ul class="calm-badges" aria-label="${isPaneer ? 'About our paneer' : 'About our ghee'}">
           ${(isPaneer
-            ? [['droplet', 'Cow milk and lemon only'], ['leaf', 'No preservatives'], ['sparkles', 'Prepared after your order']]
+            ? [['droplet', 'Free-roaming cow milk + lemon'], ['leaf', 'No preservatives'], ['sparkles', 'Prepared after your order']]
             : [['droplet', 'Made from cow milk'], ['leaf', 'No preservatives'], ['sparkles', 'Small batches']])
             .map(([ic, t]) => `<li>${ICO[ic](14)}<span>${t}</span></li>`).join('')}
         </ul>
@@ -1242,7 +1245,7 @@ function productDetailPage() {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:16px;">
           <div style="background:var(--nv-card);border:1px solid var(--nv-border);border-radius:var(--r-card);padding:12px;">
             <span class="badge" style="margin-bottom:8px;display:inline-block;">Ingredients</span>
-            <div style="font-size:13.5px;font-weight:600;">${isPaneer ? 'Cow milk and lemon juice' : 'Cow milk fat'}</div>
+            <div style="font-size:13.5px;font-weight:600;">${isPaneer ? 'Free-roaming cow milk and lemon juice' : 'Cow milk fat'}</div>
             <div class="muted" style="margin-top:8px;">
               ${isPaneer ? esc(PANEER_SHELF) : 'Best within 6 months.<br>Store in a cool, dry place.'}
             </div>
@@ -1259,10 +1262,10 @@ function productDetailPage() {
         <h3 style="margin-bottom:6px;">How it is made</h3>
         <p style="font-size:13.5px;color:var(--nv-text-muted);line-height:1.55;">
           ${isPaneer
-            ? 'Your paneer is made to order, never stocked ahead. Fresh cow milk is curdled with lemon juice, gently pressed and vacuum-sealed.'
+            ? 'Your paneer is made to order, never stocked ahead. Fresh milk from free-roaming cows is curdled with lemon juice, gently pressed and vacuum-sealed.'
             : 'Cow milk is churned to separate the cream, which is slowly simmered until the ghee turns golden.'}
         </p>
-        ${isPaneer ? `<p style="font-size:13.5px;color:var(--nv-text);line-height:1.55;margin-top:8px;">${cutoffRule()}${myComm() && deliveryDays(myComm()) ? ` Delivery days for ${esc(cleanName(community(myComm()).name))}: ${esc(deliveryDays(myComm()))}.` : ''}</p>` : ''}
+        ${isPaneer ? `<p style="font-size:13.5px;color:var(--nv-text);line-height:1.55;margin-top:8px;">${cutoffRule()}${daysNote(myComm())}</p>` : ''}
       </div>
     </div>
   `;
@@ -1325,7 +1328,7 @@ function movedNotice(g) {
   const s0 = g[0], ids = g.map(s => s.id).join(','), cur = new Date(s0.start_date).getUTCDay();
   const next = g.map(s => s.next_delivery).filter(Boolean).sort()[0];
   const open = S.changeDay === ids;
-  const why = s0.moved_reason === 'apartment' ? `${DAY_LONG[s0.moved_from]} isn't a delivery day for ${esc(commName())}.` : `${DAY_LONG[s0.moved_from]} deliveries have stopped for your apartment.`;
+  const why = s0.moved_reason === 'apartment' ? `${DAY_LONG[s0.moved_from]} isn't a delivery day for ${isOtherArea(ME().community_id) ? 'your address' : esc(commName())}.` : `${DAY_LONG[s0.moved_from]} deliveries have stopped for your apartment.`;
   return `<section class="dnotice moved" role="status"><p>${why} ${next ? `Your next delivery is ${DL(next)}.` : `Your plan now comes on ${DAY_LONG[cur]}s.`}</p>
     ${open ? `<div class="sec" style="margin-top:10px">Deliver my weekly plan on</div><div class="row">${weekdayChips().map(d => `<button type="button" class="chip ${d === cur ? 'on' : ''}" aria-pressed="${d === cur}" data-a="planday" data-s="${ids}" data-day="${d}">${DAY_LONG[d]}s</button>`).join('')}</div>${dayReqLink()}`
       : `<div class="row"><button type="button" class="btn ghost sm" data-a="changeday" data-s="${ids}" aria-expanded="false">Change day</button></div>`}</section>`;
@@ -1676,12 +1679,12 @@ function farmView() {
       <div class="sec">How your paneer is made</div>
       <div class="timeline">
         <div class="tstep"><b>1.</b> You place your order.</div>
-        <div class="tstep"><b>2.</b> We source fresh cow's milk.</div>
+        <div class="tstep"><b>2.</b> We source fresh milk from free-roaming cows.</div>
         <div class="tstep"><b>3.</b> Preparation begins within an hour, naturally curdled using lemon.</div>
         <div class="tstep"><b>4.</b> Small-batch preparation: carefully pressed, cut and packed.</div>
         <div class="tstep"><b>5.</b> Delivered fresh to your door on your community's delivery day.</div>
       </div>
-      <p class="muted" style="margin-top:8px">${cutoffRule()}${myComm() && deliveryDays(myComm()) ? ` Delivery days for ${esc(cleanName(community(myComm()).name))}: ${esc(deliveryDays(myComm()))}.` : ''}</p>
+      <p class="muted" style="margin-top:8px">${cutoffRule()}${daysNote(myComm())}</p>
       <p class="muted" style="margin-top:8px">You get a message at each step.</p>
 
       <div class="sec" style="margin-top:18px">Our promise</div>
@@ -1709,7 +1712,7 @@ function fssaiView() {
     <div class="sec" style="margin-top:16px">Food safety at Navera Fresh</div>
     <div class="kv fkv"><span>Paneer</span><span>Made to order. ${esc(PANEER_SHELF)}</span></div>
     <div class="kv fkv"><span>Ghee</span><span>Best within 6 months, store in a cool, dry place.</span></div>
-    <div class="kv fkv"><span>Ingredients</span><span>Paneer: cow milk and lemon. Ghee: pure cow milk fat.</span></div>
+    <div class="kv fkv"><span>Ingredients</span><span>Paneer: free-roaming cow milk and lemon. Ghee: pure cow milk fat.</span></div>
     <div class="kv fkv"><span>Added</span><span>No preservatives, starch or artificial ingredients.</span></div>
     <p style="margin-top:12px"><a href="#" data-a="goto" data-t="account" data-s="farm">How your paneer is made ›</a></p>
   </div></section></div>`;
