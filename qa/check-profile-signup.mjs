@@ -155,16 +155,29 @@ try {
     'https://wa.me/916385911104', "Hi, I'm signing up on the Navera app. Here's my delivery address: ", '_blank'], 'the help line opens WhatsApp to the business number from settings');
   await shot('02b-listed-flat-optional-help', null);
   await type('#name', 'Nila');
-  // nothing matches: only Other, which keeps what was typed as the apartment name
+  // a match, but they pick Other: "Do you live in Casagrand Irene?"; typing in the Other fields hides it
+  await type('#sarea', 'irene'); await tap('#sarea-list .area-other'); await until('!!' + q('#saddr'));
+  assert.equal(await evaluate(q('#soname') + '.value'), '', 'not prefilled with the search text');
+  assert.equal(await text('#sarea-suggest'), 'Do you live in Casagrand Irene? Yes, choose Casagrand Irene');
+  await shot('03a-other-do-you-live-in', null);
+  await type('#soname', 'Ir'); assert.equal(await evaluate('!!' + q('#sarea-suggest')), false, 'gone once they type');
+  await type('#soname', '');
+  // picked again: the button chooses that apartment instead
+  await tap('#sarea'); await type('#sarea', 'irene'); await tap('#sarea-list .area-other'); await until('!!' + q('#sarea-suggest'));
+  await tap('#sarea-suggest button'); await until('!!' + q('#sflat') + ' && !' + q('#saddr'));
+  assert.deepEqual(await evaluate(`[${q('#sarea')}.value, !!${q('#sarea-suggest')}, document.activeElement.id]`), ['Casagrand Irene', false, 'sflat']);
+  // nothing matches: only Other, and no "Do you live in" line; the apartment name starts empty
   await type('#sarea', 'Green Meadows'); assert.deepEqual(await items('s'), [OTHER]);
   await tap('#sarea-list .area-other'); await until('!!' + q('#saddr'));
+  assert.equal(await evaluate('!!' + q('#sarea-suggest')), false);
   const fields = await evaluate(`[...document.querySelectorAll('#sarea-more label')].map(l=>l.textContent)`);
   assert.deepEqual(fields, ['Apartment / community name (optional)', 'Full address (optional)', 'Flat / house no. (optional)']);
   assert.ok(await evaluate('!!' + q('#sarea-more .area-help a[href^="https://wa.me/"]')), 'the help line under the Other fields too');
   assert.doesNotMatch(await text('#sarea-more'), /10 characters/, 'no minimum length');
   assert.deepEqual(await evaluate(`[${q('#soname')}.value, ${q('#saddr')}.tagName, ${q('#saddr')}.placeholder, ${q('#sarea')}.value, document.activeElement.id]`),
-    ['Green Meadows', 'TEXTAREA', 'Door no, street, area, pincode', OTHER, 'saddr']);
-  await type('#saddr', ADDR);
+    ['', 'TEXTAREA', 'Door no, street, area, pincode', OTHER, 'saddr']);
+  assert.equal(await evaluate(q('#soname') + '.placeholder'), 'Apartment / community name (optional)');
+  await type('#soname', 'Green Meadows'); await type('#saddr', ADDR);
   await shot('03-other-address-fields', null);
   await tap('[data-a="login"]'); await until(`S.me?.phone==="${phone}" && !S.loading && !S.loginOpen && !NAV.busy`); await settle();
   assert.deepEqual(row(phone), { community_id: otherId, flat: null, other_area_name: 'Green Meadows', address_line: ADDR, area: 'Other' }, 'stored in SQLite as Other, flat optional');
@@ -173,7 +186,8 @@ try {
   // 3. The address everywhere: Home, Account, Saved addresses, checkout, the order and its detail
   const LINE = 'Green Meadows, ' + ADDR;
   await tap('nav.bottom-nav [data-t="shop"]'); await until('S.tab==="shop"'); await settle();
-  assert.match(await text('.locline'), /^Delivering to Green Meadows · Change$/);
+  assert.match(await text('.locline'), /^Delivering to your address · we'll confirm on WhatsApp · Change$/, 'never the typed name or address');
+  await shot('03c-home-delivering-to-other', null);
   await tap('nav.bottom-nav [data-t="account"]'); await until('S.tab==="account" && !topScreen()'); await settle();
   assert.equal(await text('[data-s="addresses"] .mhelp'), LINE);
   await tap('[data-a="goto"][data-s="addresses"]'); await until('S.sub==="addresses"'); await settle();
@@ -199,21 +213,35 @@ try {
   await tap('#parea'); await type('#parea', 'airview'); assert.deepEqual(await items('p'), ['Airview', OTHER]);
   await tap('#parea-list li[data-id]'); await until('!!' + q('#pflat') + ' && !' + q('#paddr'));
   const airview = db.prepare("select id from communities where name='Airview'").get().id;
-  await tap('#upd'); await until(`S.me.community_id===${airview}`); await settle();
+  assert.equal(await evaluate(q('#upd') + '.disabled'), false, 'Update is never greyed out');
+  await tap('#upd'); await until(`S.me.community_id===${airview} && S.sub===null && !NAV.busy`); await settle();
+  assert.equal(await evaluate('document.getElementById("toast").textContent'), 'Profile updated', 'saved, a short toast, and back on Account');
   assert.deepEqual(row(phone), { community_id: airview, flat: null, other_area_name: null, address_line: null, area: 'Airview' }, 'no flat needed');
-  await back(); await until('S.sub===null');
   assert.equal(await text('[data-s="addresses"] .mhelp'), 'Airview', 'no stray comma');
-  await tap('.vp[data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#pflat'));
-  await type('#pflat', 'A-12'); await tap('#upd'); await until('S.me.flat==="A-12"'); await settle(); await back(); await until('S.sub===null');
+  // nothing changed: Update just goes back, with no call
+  await evaluate(`window.__puts=0;if(!window.__spy){window.__spy=1;const f=window.fetch;window.fetch=(u,o)=>{if(String(u).endsWith('/api/me')&&o?.method==='PUT')window.__puts++;return f(u,o)}}`);
+  await tap('.vp[data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#pflat')); await settle();
+  assert.equal(await evaluate(q('#upd') + '.disabled'), false); await shot('06a-edit-profile-update-enabled', '#upd');
+  await tap('#upd'); await until('S.sub===null && !NAV.busy'); await settle();
+  assert.equal(await evaluate('window.__puts'), 0, 'no API call when nothing changed');
+  // an error: stays on the screen with the message
+  await tap('.vp[data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#pflat')); await settle();
+  await type('#pname', ''); await tap('#upd'); await until(`document.getElementById("err").textContent==="Enter your name"`);
+  assert.equal(await evaluate('S.sub'), 'profile', 'stays on Edit Profile');
+  await type('#pname', 'Nila'); await type('#pflat', 'A-12'); await tap('#upd'); await until('S.me.flat==="A-12" && S.sub===null && !NAV.busy'); await settle();
+  assert.equal(await evaluate('window.__puts'), 2, 'the refused save and the real one were calls (the count works)');
   assert.equal(await text('[data-s="addresses"] .mhelp'), 'Airview, A-12');
   // Saved addresses > Edit address: the same box, back to Other with a flat
   await tap('[data-a="goto"][data-s="addresses"]'); await until('S.sub==="addresses"'); await tap('[data-a="goto"][data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#parea'));
   await tap('#parea'); await type('#parea', 'Lake Homes'); await tap('#parea-list .area-other'); await until('!!' + q('#paddr'));
-  assert.equal(await evaluate(q('#poname') + '.value'), 'Lake Homes');
-  await type('#paddr', ADDR); await type('#pflat', '3B'); await shot('06-edit-profile-other', '.area-field', 'start');
-  await tap('#upd'); await until('S.me.other_area_name==="Lake Homes"'); await settle(); await back(); await back(); await until('S.sub===null');
+  assert.equal(await evaluate(q('#poname') + '.value'), '', 'not prefilled');
+  await type('#poname', 'Lake Homes'); await type('#paddr', ADDR); await type('#pflat', '3B'); await shot('06-edit-profile-other', '.area-field', 'start');
+  // from Saved addresses, Update goes back to Saved addresses
+  await tap('#upd'); await until('S.me.other_area_name==="Lake Homes" && S.sub==="addresses" && !NAV.busy'); await settle();
+  assert.match(await text(), new RegExp(`Lake Homes, ${ADDR}, Flat 3B`));
+  await back(); await until('S.sub===null');
   assert.equal(await text('[data-s="addresses"] .mhelp'), `Lake Homes, ${ADDR}, Flat 3B`);
-  console.log('Edit profile: Other > Airview (no flat, then A-12; Other fields cleared) > Other with a flat');
+  console.log('Edit profile: Update always enabled; saves, "Profile updated" and back (to Account or Saved addresses); unchanged: back with no call; an error stays');
 
   // 5. Only the apartment choice is needed: Other with everything blank, and a listed apartment without a flat
   const asCustomer = async (phone, body) => {
