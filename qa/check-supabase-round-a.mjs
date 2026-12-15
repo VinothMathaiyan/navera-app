@@ -145,12 +145,12 @@ try {
     await until('S.loginOpen'); await settle();
     await type('#phone', phone); await tap('[data-a="otp"]');
     await until('S.step===2 && !!' + q('#code')); await settle();
-    assert.match(await text('#resend'), /^Resend in (59|60)s$/, 'the 60-second resend timer (Supabase\'s minimum)');
+    assert.match(await text('#resend'), /^Resend code in (0:59|1:00)$/, 'the 60-second resend timer (Supabase\'s minimum)');
     assert.equal(await evaluate('S.devCode'), '', 'no code shown on screen');
     await shot(`${from}-03-enter-code`);
     if (wrongCode) { // a wrong code: our own words, not the auth service's
       await type('#code', '000000'); await tap('[data-a="login"]');
-      await until(`document.getElementById("err").textContent===${JSON.stringify("That code didn't work. Check it, or tap Resend for a new one.")}`);
+      await until(`document.getElementById("err").textContent===${JSON.stringify("That code didn't work or has expired. Please try again or tap Resend.")}`);
       assert.equal(await evaluate('!!S.me || !S.loginOpen'), false, 'still on the sign-in screen');
       await shot(`${from}-03b-wrong-code`);
     }
@@ -267,7 +267,7 @@ try {
 
   // (review 2) a stored session never stands in for the code: a new visit with the customer's session still saved
   await cdp('Page.reload'); await until(`typeof S!=="undefined" && S.me?.phone==="${C1}" && !S.loading`); await settle();
-  const WRONG = "That code didn't work. Check it, or tap Resend for a new one.";
+  const WRONG = "That code didn't work or has expired. Please try again or tap Resend.";
   assert.equal(await evaluate(`api('/login','POST',{phone:'${C1}',code:'000000'}).then(()=>'signed in',e=>e.message)`), WRONG, 'a wrong code is refused with a session stored');
   assert.equal(await evaluate(`api('/login','POST',{phone:'${C1}',code:'000000',name:'Someone',community_id:S.cat.communities[0].id,flat:'X1'}).then(()=>'signed in',e=>e.message)`), WRONG,
     'the new-customer details do not skip the code either');

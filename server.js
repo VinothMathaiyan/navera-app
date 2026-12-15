@@ -432,16 +432,16 @@ R('POST', '/api/otp', null, async c => {
   otpLimit(phone);
   const code = String(crypto.randomInt(100000, 1000000));
   run('insert or replace into otps(phone,code,exp,tries) values(?,?,?,0)', phone, code, clock.now() + 600e3);
-  try { await sendOtp(phone, code); } catch (e) { console.error('OTP send failed:', e.message); bad('Could not send the code. Please try again.', 502); }
+  try { await sendOtp(phone, code); } catch (e) { console.error('OTP send failed:', e.message.replace(/\d{6,}/g, '…')); bad('Could not send the code. Please try again.', 502); }
   return { ok: true, phone, resend_seconds: resendSeconds, dev_code: DEV && !smsOn ? code : undefined };
 });
 R('POST', '/api/login', null, c => {
   const phone = normPhone(c.b.phone) || bad('Enter a valid 10-digit mobile number');
   const otp = one('select * from otps where phone=?', phone);
-  if (!otp || otp.exp < clock.now()) bad('Wrong or expired code');
+  if (!otp || otp.exp < clock.now()) bad("That code didn't work or has expired. Please try again or tap Resend.");
   if (otp.code !== String(c.b.code)) {
     if (otp.tries >= 4) run('delete from otps where phone=?', phone); else run('update otps set tries=tries+1 where phone=?', phone);
-    bad('Wrong or expired code');
+    bad("That code didn't work or has expired. Please try again or tap Resend.");
   }
   let u = one('select * from users where phone=?', phone);
   if (!u) {
