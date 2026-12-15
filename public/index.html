@@ -246,6 +246,8 @@ a.mrow{text-decoration:none}
 .page-header .cartbtn i{background:#fff;color:var(--nv-green-900);border-color:var(--nv-green-700)}
 .page-header h1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .locline{margin:0 16px 10px;font-size:14px;color:var(--nv-green-700);font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.locline-wrap{flex-wrap:nowrap;align-items:flex-start;line-height:1.45}
+.locline-wrap svg{flex:none;margin-top:2px}
 .locline a,.locline button{color:var(--nv-green-700);font:inherit;font-weight:600;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
 .strip small{display:block;opacity:.85;font-size:13px}
 .cal-card{margin:8px 16px 12px;padding:14px 8px 12px}
@@ -278,6 +280,10 @@ a.mrow{text-decoration:none}
 .area-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:4px 0;list-style:none;max-height:260px;overflow:auto;background:#fff;border:1px solid var(--nv-border);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .area-list li{min-height:44px;display:flex;align-items:center;padding:8px 14px;font-size:15.5px;cursor:pointer}
 .area-list li[aria-selected="true"],.area-list li:hover{background:var(--nv-green-50,#EAF2EC)}
+.area-suggest{margin:0 0 14px;font-size:14px;line-height:1.45;color:var(--nv-text)}
+.area-suggest-btn{display:inline-block;margin-top:6px;min-height:36px;padding:6px 14px;border:1.5px solid var(--nv-green-700);border-radius:999px;background:#fff;color:var(--nv-green-700);font:600 13.5px/1.2 Inter,sans-serif;cursor:pointer}
+.area-field+div .area-suggest{margin-left:16px;margin-right:16px}
+#signup-name .area-field+div .area-suggest{margin-left:0;margin-right:0}
 .area-help{margin:10px 0 0;font-size:13.5px;line-height:1.45;color:var(--nv-text-muted)}
 .area-help a{color:var(--nv-green-700);font-weight:600;padding:10px 0} /* a 44 px tap area without spreading the lines */
 .area-field+div .area-help{margin-left:16px;margin-right:16px}
@@ -538,6 +544,8 @@ const addrLine = m => {
 // the place on its own (Home's "Delivering to"): a listed apartment's name, or an Other customer's own name or address
 const placeName = m => isOtherArea(m.community_id) ? (tidy(m.other_area_name) || tidy(m.address_line) || 'your address') : cleanName(community(m.community_id)?.name || '');
 const addrComplete = m => !!m.community_id;
+// the short "Delivering to" line for an Other customer: never the typed name or address (those show in full on Saved addresses, checkout and orders)
+const DELIVER_OTHER = "Delivering to your address · we'll confirm on WhatsApp";
 // "Message us on WhatsApp" under the address fields: the business number from settings, with the start of a message
 const waBusiness = () => String(S.cat?.whatsapp_number || '').replace(/\D/g, '') || WA_NUM;
 const addrHelp = () => `<p class="area-help">Not sure what to fill in? <a href="https://wa.me/${waBusiness()}?text=${encodeURIComponent("Hi, I'm signing up on the Navera app. Here's my delivery address: ")}" target="_blank" rel="noopener">Message us on WhatsApp</a> and we'll note your address.</p>`;
@@ -860,8 +868,10 @@ function areaMore(p) {
   const a = S.ap;
   const flat = `<div class="field"><label for="${p}flat" class="sr-only">Flat / house no. (optional)</label>
       <input id="${p}flat" data-ap="flat" maxlength="30" autocomplete="address-line2" placeholder="Flat / house no. (optional)" value="${esc(a.flat)}"></div>`;
-  if (isOtherArea(a.id)) return `<div class="field"><label for="${p}oname">Apartment / community name (optional)</label>
-      <input id="${p}oname" data-ap="oname" maxlength="80" autocomplete="off" value="${esc(a.oname)}"></div>
+  const near = a.suggest && community(a.suggest) ? cleanName(community(a.suggest).name) : '';
+  if (isOtherArea(a.id)) return `${near ? `<p class="area-suggest" id="${p}area-suggest">Do you live in ${esc(near)}? <button type="button" class="area-suggest-btn" data-a="areapick" data-id="${a.suggest}" data-p="${p}">Yes, choose ${esc(near)}</button></p>` : ''}
+    <div class="field"><label for="${p}oname">Apartment / community name (optional)</label>
+      <input id="${p}oname" data-ap="oname" maxlength="80" autocomplete="off" placeholder="Apartment / community name (optional)" value="${esc(a.oname)}"></div>
     <div class="field"><label for="${p}addr">Full address (optional)</label>
       <textarea id="${p}addr" data-ap="addr" rows="3" maxlength="300" autocomplete="street-address" placeholder="Door no, street, area, pincode">${esc(a.addr)}</textarea></div>
     ${flat}${addrHelp()}`;
@@ -926,7 +936,9 @@ function shopView() {
     : next ? `<div class="strip"><small>Your next delivery</small><span class="big">${DL(next.date)}</span><div style="font-size:13.5px;opacity:.9">Order by ${TL(next.cutoff)}</div></div>`
     : `<div class="strip"><b>No open delivery days right now</b><div style="margin-top:4px;font-size:14px;opacity:.9">Message us on WhatsApp and we will arrange one.</div></div>`;
   const loc = guest ? apartmentPicker()
-    : me.community_id ? `<div class="locline">${ICO['map-pin'](15)}<span>Delivering to ${esc(commName())}</span> · <button data-a="goto" data-t="account" data-s="profile">Change</button></div>` : '';
+    : me.community_id ? (isOtherArea(me.community_id) // the longer line wraps as one sentence beside the pin, with Change at its end
+      ? `<div class="locline locline-wrap">${ICO['map-pin'](15)}<span>${DELIVER_OTHER} · <button data-a="goto" data-t="account" data-s="profile">Change</button></span></div>`
+      : `<div class="locline">${ICO['map-pin'](15)}<span>Delivering to ${esc(commName())}</span> · <button data-a="goto" data-t="account" data-s="profile">Change</button></div>`) : '';
   // the most recent delivered order, back in the cart with one tap
   const last = guest ? null : S.orders.find(o => o.status === 'delivered' && (o.lines || []).length);
   const again = last ? `<section class="card"><div class="pb rowcard">
@@ -1781,7 +1793,7 @@ function profileView() {
   <div class="field"><label for="pdob">Date of birth (optional)</label><input id="pdob" type="date" min="1900-01-01" max="${todayIST()}" value="${esc(m.dob)}"></div>
   <div class="field"><label>No. of family members (optional)</label><div style="margin-top:6px"><span class="step"><button data-a="fam" data-d="-1" aria-label="Fewer">−</button><span id="famn">${S.fam}</span><button data-a="fam" data-d="1" aria-label="More">+</button></span></div></div>
   ${areaField('p')}
-  <div class="field"><button id="upd" class="btn full" style="margin-top:8px" data-a="saveprofile" ${S.dirty ? '' : 'disabled'}>Update</button><div class="err" id="err"></div></div>`;
+  <div class="field"><button id="upd" class="btn full" style="margin-top:8px" data-a="saveprofile">Update</button><div class="err" id="err"></div></div>`;
 }
 
 // 3.3 Contact Us
@@ -2121,8 +2133,8 @@ const act = {
   signin() { S.loginMsg = ''; S.step = 1; nav.open({ k: 'login' }); },
   areapick(d) {
     const a = S.ap, p = d.p, id = +d.id, other = isOtherArea(id), input = document.getElementById(p + 'area');
-    // Other: what was typed (when it is not a listed name) becomes the apartment name, which they can change
-    if (other && !a.oname && a.q.trim() && !isOtherArea(a.id)) a.oname = a.q.trim();
+    // Other: the apartment name starts empty; if what they typed matched a listed apartment, offer it first ("Do you live in …?")
+    a.suggest = other && !isOtherArea(a.id) && a.q.trim() ? areaMatches(a.q)[0]?.id || null : null;
     a.id = id; a.open = false; a.active = -1;
     if (!other) a.q = cleanName(community(id)?.name || '');
     input.value = other ? OTHER_LABEL : a.q; areaList(input);
@@ -2339,12 +2351,14 @@ const act = {
     try {
       const first = !S.me.community_id;
       const body = { name: val('pname'), email: val('pemail'), dob: val('pdob') || '', family: S.fam, ...areaBody('p') }; // gender is no longer asked; a saved value is kept as is
-      await api('/me', 'PUT', body); await refresh(); S.dirty = false; S.ap = null;
-      toast('Profile updated successfully');
-      // opened from checkout, or the first address: return; a cart waiting for the address goes on to checkout
-      const below = NAV.L[NAV.L.length - 2];
-      if (first || below?.k === 'co') nav.back(() => { if (first && cartCount() && !layerOf('co')) openCheckout(); });
-      else render();
+      // nothing changed: just go back, without a call
+      const m = S.me, same = (x, y) => tidy(x) === tidy(y);
+      const changed = !(same(body.name, m.name) && same(body.email, m.email) && same(body.dob, m.dob) && body.family === (m.family || 1)
+        && body.community_id === m.community_id && same(body.flat, m.flat) && same(body.other_area_name, m.other_area_name) && same(body.address, m.address_line));
+      if (changed) { await api('/me', 'PUT', body); await refresh(); toast('Profile updated'); }
+      S.dirty = false; S.ap = null;
+      // back to the screen it was opened from; the first address with a cart waiting goes on to checkout
+      nav.back(() => { if (first && cartCount() && !layerOf('co')) openCheckout(); });
     } catch (e) { fail(e); }
   },
   async copyref() {
@@ -2501,12 +2515,16 @@ function refocus(button) {
   const sel = Object.entries(button.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
   document.querySelector(sel)?.focus({ preventScroll: true });
 }
-function markDirty() { S.dirty = true; const b = document.getElementById('upd'); if (b) b.disabled = false; }
+function markDirty() { S.dirty = true; }
 // Apartment search: typing filters the list in place; arrows and Enter pick; Escape or leaving the box closes it
 document.addEventListener('input', e => {
   const k = e.target.dataset?.ap; if (!k || !S.ap) return;
   const err = document.getElementById('err'); if (err) err.textContent = ''; // a message about this form goes once it is being fixed
-  if (k !== 'q') { S.ap[k] = e.target.value; return; }
+  if (k !== 'q') { // typing in the Other fields: the "Do you live in …?" line goes
+    S.ap[k] = e.target.value;
+    if (S.ap.suggest) { S.ap.suggest = null; document.getElementById(e.target.id[0] + 'area-suggest')?.remove(); }
+    return;
+  }
   const p = e.target.id[0], wasOther = isOtherArea(S.ap.id);
   S.ap.q = e.target.value; S.ap.open = true; S.ap.active = -1;
   // typing again clears the choice, unless the text is exactly a listed name
