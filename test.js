@@ -408,12 +408,13 @@ assert.equal((await call('PUT', `/subs/${jp.id}`, { items: items(2, 0) }, J.h)).
 // checkout and the server look as far ahead for the plan's next delivery: 5 Dec is being prepared, so 12 Dec
 let ps = (await call('GET', '/subs', null, J.h)).j[0];
 assert.equal(ps.next_open, '2026-12-12'); assert.equal(ps.day_closed, false);
-// adding to a plan needs a delivery address, like every other order
-// the app cannot clear the flat of a listed apartment (as in Supabase), so an older account without one is set up directly
-r = await call('PUT', '/me', { flat: '' }, J.h); assert.equal(r.s, 400); assert.match(r.j.error, /Enter your flat number/);
-testHooks.db.prepare("update users set flat='' where phone=?").run(J.phone ?? (await call('GET', '/me', null, J.h)).j.phone);
+// adding to a plan needs a delivery address, like every other order: only the apartment choice (as in Supabase)
+r = await call('PUT', '/me', { flat: '' }, J.h); assert.equal(r.s, 200); assert.equal(r.j.flat, null); // the flat is optional
+const jMe = (await call('GET', '/me', null, J.h)).j;
+testHooks.db.prepare('update users set community_id=null where id=?').run(jMe.id); // an older account with no apartment chosen
 r = await call('PATCH', `/subs/${jp.id}`, { action: 'add', items: items(1, 0), pay: 'cod' }, J.h);
 assert.equal(r.s, 400); assert.match(r.j.error, /Add your delivery address first/);
+testHooks.db.prepare('update users set community_id=? where id=?').run(jMe.community_id, jMe.id);
 await call('PUT', '/me', { flat: 'A-101' }, J.h);
 // "None of these days work?": the request is saved and never blocks anything
 r = await call('POST', '/day-requests', { day: 3, note: 'Wednesday evenings suit us' }, J.h);

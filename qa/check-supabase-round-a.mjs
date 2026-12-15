@@ -179,8 +179,13 @@ try {
       await shot(`${from}-04a-apartment-search`);
       await type('#sarea', 'Zq Test Towers'); await tap('#sarea-list .area-other'); await until('!!' + q('#saddr'));
       assert.equal(await evaluate(q('#soname') + '.value'), 'Zq Test Towers', 'prefilled with what was typed');
-      await type('#saddr', 'short'); await tap('[data-a="login"]');
-      await until(`document.getElementById("err").textContent==="Enter your full address (at least 10 characters)"`);
+      // every detail is optional: no minimum length, and a WhatsApp help line under the fields
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#sarea-more label')].map(l=>l.textContent)`),
+        ['Apartment / community name (optional)', 'Full address (optional)', 'Flat / house no. (optional)']);
+      assert.equal(await evaluate(q('#sflat') + '.placeholder'), 'Flat / house no. (optional)');
+      const help = await evaluate(`(()=>{const a=${q('#sarea-more .area-help a')},u=new URL(a.href);return [a.textContent,u.origin+u.pathname,u.searchParams.get('text')]})()`);
+      assert.deepEqual(help, ['Message us on WhatsApp', 'https://wa.me/' + (await evaluate('S.cat.whatsapp_number')).replace(/\D/g, ''), "Hi, I'm signing up on the Navera app. Here's my delivery address: "],
+        'the help line opens WhatsApp to the business number from app_catalog (settings)');
       await type('#saddr', '12 QA Street, Test Nagar, 600001'); await type('#sflat', 'QA-' + phone.slice(-2));
       await shot(`${from}-04c-other-address`);
       if (linkPlan.length) { // a wrong referral code: the database's message, as it is; then without a code
@@ -348,7 +353,14 @@ try {
   const ADDR = '12 QA Street, Test Nagar, 600001';
   await type('#pemail', email); // the wrong email above is still in the form
   await tap('#parea'); await type('#parea', 'Zq Test Towers'); await tap('#parea-list .area-other'); await until('!!' + q('#paddr'));
-  await type('#paddr', ADDR); await type('#pflat', ''); await shot('c2-11b-edit-profile-other');
+  // first with everything blank: Supabase accepts it, and the app says the address is to be confirmed on WhatsApp
+  const TBC = 'Other: address to be confirmed on WhatsApp';
+  await type('#poname', ''); await type('#paddr', ''); await type('#pflat', '');
+  await tap('#upd'); await until('isOtherArea(S.me.community_id) && !S.me.other_area_name && !S.me.address_line && !S.me.flat'); await settle();
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await settle();
+  assert.equal(await text('[data-s="addresses"] .mhelp'), TBC, 'blank Other: to be confirmed on WhatsApp');
+  await tap('.vp[data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#paddr')); await settle();
+  await type('#poname', 'Zq Test Towers'); await type('#paddr', ADDR); await type('#pflat', ''); await shot('c2-11b-edit-profile-other');
   await tap('#upd'); await until(`S.me.address_line===${JSON.stringify(ADDR)}`); await settle();
   const otherId = await otherAreaId();
   assert.deepEqual(await evaluate('[isOtherArea(S.me.community_id), S.me.other_area_name, S.me.flat]'), [true, 'Zq Test Towers', ''], 'saved in Supabase as Other, flat optional');
@@ -362,13 +374,16 @@ try {
   assert.match(await text(), new RegExp(`Delivery address Zq Test Towers, ${ADDR} Change`), 'checkout shows the full address');
   await shot('c2-11d-checkout-other-address', '.ccard:has(a[data-s="profile"])');
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await evaluate('S.cart={};saveCart();nav.tab("account")'); await until('S.tab==="account" && !NAV.busy');
-  // back to the listed apartment: the flat is required again and the Other fields are cleared
+  // back to the listed apartment, first without a flat (optional; no stray comma), then with the original flat
   await tap('.vp[data-s="profile"]'); await until('S.sub==="profile"'); await settle();
   await tap('#parea'); await type('#parea', orig.name); await tap(`#parea-list li[data-id="${orig.id}"]`); await until('!!' + q('#pflat') + ' && !' + q('#paddr'));
-  await type('#pflat', ''); await tap('#upd'); await until(`document.getElementById("err").textContent==="Enter your flat number"`);
+  await type('#pflat', ''); await tap('#upd'); await until(`S.me.community_id===${orig.id} && !S.me.flat && !S.me.address_line`); await settle();
+  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await settle();
+  assert.equal(await text('[data-s="addresses"] .mhelp'), orig.name, 'no flat: no stray comma');
+  await tap('.vp[data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#pflat')); await settle();
   await type('#pflat', orig.flat); await tap('#upd'); await until(`S.me.community_id===${orig.id} && !S.me.address_line`); await settle();
   assert.deepEqual(await evaluate('[S.me.flat, S.me.other_area_name, S.me.address_line]'), [orig.flat, '', ''], 'restored; Other fields cleared');
-  console.log(`Edit profile: Other (${otherId.slice(0, 8)}…) with a full address shown in Account, Saved addresses and checkout; back to ${orig.name}`);
+  console.log(`Edit profile: Other blank ("${TBC}"), then (${otherId.slice(0, 8)}…) with a full address in Account, Saved addresses and checkout; ${orig.name} without a flat, then restored`);
   // notification preferences go through the same call and keep the rest of the profile
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
   await tap('[data-a="goto"][data-s="notifications"]'); await until('S.sub==="notifications"'); await settle();

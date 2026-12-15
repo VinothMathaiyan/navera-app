@@ -1,4 +1,5 @@
-// New-customer profile: its own screen, apartment search with Other and a full address. Local mode, 360 px screenshots.
+// New-customer profile: its own screen, apartment search with Other; every address detail optional, with a WhatsApp help line.
+// Local mode, 360 px screenshots.
 // Run with Node 22.13+ and desktop Chrome: node qa/check-profile-signup.mjs
 // CHROME_PATH can override the executable. Uses a throwaway database; no provider keys are needed.
 import assert from 'node:assert/strict';
@@ -143,22 +144,26 @@ try {
   assert.ok(casa.length > 3 && casa.slice(0, -1).every(n => n.startsWith('Casagrand')) && casa.at(-1) === OTHER, casa.join());
   assert.equal(await evaluate(q('#sarea') + '.getAttribute("aria-expanded")'), 'true');
   await shot('02-apartment-search', null);
-  // keyboard: arrows and Enter pick; a listed community asks for the flat, which is required
+  // keyboard: arrows and Enter pick; a listed community offers the flat, which is optional, and the WhatsApp help line
   await type('#sarea', 'irene'); await key('ArrowDown', 40);
   assert.equal(await evaluate(q('#sarea') + '.getAttribute("aria-activedescendant")'), 'sarea-o0');
   await key('Enter', 13); await until('!!' + q('#sflat') + ' && ' + q('#sarea-list') + '.hidden');
-  assert.deepEqual(await evaluate(`[${q('#sarea')}.value, ${q('label[for="sflat"]')}.textContent, !!${q('#saddr')}, document.activeElement.id]`), ['Casagrand Irene', 'Flat number', false, 'sflat']);
-  await type('#name', 'Nila'); await tap('[data-a="login"]'); await until(`document.getElementById("err").textContent==="Enter your flat number"`);
-  assert.equal(await evaluate('!!S.me'), false, 'not signed in');
+  assert.deepEqual(await evaluate(`[${q('#sarea')}.value, ${q('#sflat')}.placeholder, ${q('label[for="sflat"]')}.className, !!${q('#saddr')}, document.activeElement.id]`),
+    ['Casagrand Irene', 'Flat / house no. (optional)', 'sr-only', false, 'sflat']);
+  const help = await evaluate(`(()=>{const p=${q('#sarea-more .area-help')},a=p.querySelector('a');const u=new URL(a.href);return [p.textContent.replace(/\\s+/g,' ').trim(),a.textContent,u.origin+u.pathname,u.searchParams.get('text'),a.target]})()`);
+  assert.deepEqual(help, ["Not sure what to fill in? Message us on WhatsApp and we'll note your address.", 'Message us on WhatsApp',
+    'https://wa.me/916385911104', "Hi, I'm signing up on the Navera app. Here's my delivery address: ", '_blank'], 'the help line opens WhatsApp to the business number from settings');
+  await shot('02b-listed-flat-optional-help', null);
+  await type('#name', 'Nila');
   // nothing matches: only Other, which keeps what was typed as the apartment name
   await type('#sarea', 'Green Meadows'); assert.deepEqual(await items('s'), [OTHER]);
   await tap('#sarea-list .area-other'); await until('!!' + q('#saddr'));
   const fields = await evaluate(`[...document.querySelectorAll('#sarea-more label')].map(l=>l.textContent)`);
-  assert.deepEqual(fields, ['Apartment / community name (optional)', 'Full address', 'Flat / house no. (optional)']);
+  assert.deepEqual(fields, ['Apartment / community name (optional)', 'Full address (optional)', 'Flat / house no. (optional)']);
+  assert.ok(await evaluate('!!' + q('#sarea-more .area-help a[href^="https://wa.me/"]')), 'the help line under the Other fields too');
+  assert.doesNotMatch(await text('#sarea-more'), /10 characters/, 'no minimum length');
   assert.deepEqual(await evaluate(`[${q('#soname')}.value, ${q('#saddr')}.tagName, ${q('#saddr')}.placeholder, ${q('#sarea')}.value, document.activeElement.id]`),
     ['Green Meadows', 'TEXTAREA', 'Door no, street, area, pincode', OTHER, 'saddr']);
-  await type('#saddr', 'Velachery'); await tap('[data-a="login"]');
-  await until(`document.getElementById("err").textContent==="Enter your full address (at least 10 characters)"`);
   await type('#saddr', ADDR);
   await shot('03-other-address-fields', null);
   await tap('[data-a="login"]'); await until(`S.me?.phone==="${phone}" && !S.loading && !S.loginOpen && !NAV.busy`); await settle();
@@ -187,31 +192,68 @@ try {
   const forOwner = JSON.stringify(day); assert.ok(forOwner.includes(LINE), 'the owner\'s delivery list has the address');
   console.log('Address shown on Home, Account, Saved addresses, checkout, order detail and the owner list; order.delivery_address stored');
 
-  // 4. Edit profile: the same search; a listed community needs the flat and clears the Other fields; then Other again
+  // 4. Edit profile: the same search; a listed community without a flat saves (Other fields cleared); then Other again
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy');
   await tap('.vp[data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#parea')); await settle();
   assert.deepEqual(await evaluate(`[${q('#parea')}.value, ${q('#poname')}.value, ${q('#paddr')}.value]`), [OTHER, 'Green Meadows', ADDR], 'the saved Other address is filled in');
   await tap('#parea'); await type('#parea', 'airview'); assert.deepEqual(await items('p'), ['Airview', OTHER]);
   await tap('#parea-list li[data-id]'); await until('!!' + q('#pflat') + ' && !' + q('#paddr'));
-  await tap('#upd'); await until(`document.getElementById("err").textContent==="Enter your flat number"`);
+  const airview = db.prepare("select id from communities where name='Airview'").get().id;
+  await tap('#upd'); await until(`S.me.community_id===${airview}`); await settle();
+  assert.deepEqual(row(phone), { community_id: airview, flat: null, other_area_name: null, address_line: null, area: 'Airview' }, 'no flat needed');
+  await back(); await until('S.sub===null');
+  assert.equal(await text('[data-s="addresses"] .mhelp'), 'Airview', 'no stray comma');
+  await tap('.vp[data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#pflat'));
   await type('#pflat', 'A-12'); await tap('#upd'); await until('S.me.flat==="A-12"'); await settle(); await back(); await until('S.sub===null');
-  assert.deepEqual(row(phone), { community_id: db.prepare("select id from communities where name='Airview'").get().id, flat: 'A-12', other_area_name: null, address_line: null, area: 'Airview' });
   assert.equal(await text('[data-s="addresses"] .mhelp'), 'Airview, A-12');
   // Saved addresses > Edit address: the same box, back to Other with a flat
   await tap('[data-a="goto"][data-s="addresses"]'); await until('S.sub==="addresses"'); await tap('[data-a="goto"][data-s="profile"]'); await until('S.sub==="profile" && !!' + q('#parea'));
   await tap('#parea'); await type('#parea', 'Lake Homes'); await tap('#parea-list .area-other'); await until('!!' + q('#paddr'));
   assert.equal(await evaluate(q('#poname') + '.value'), 'Lake Homes');
-  await type('#paddr', 'short'); await tap('#upd'); await until(`document.getElementById("err").textContent==="Enter your full address (at least 10 characters)"`);
   await type('#paddr', ADDR); await type('#pflat', '3B'); await shot('06-edit-profile-other', '.area-field', 'start');
   await tap('#upd'); await until('S.me.other_area_name==="Lake Homes"'); await settle(); await back(); await back(); await until('S.sub===null');
   assert.equal(await text('[data-s="addresses"] .mhelp'), `Lake Homes, ${ADDR}, Flat 3B`);
-  console.log('Edit profile: Other > Airview (flat required, Other fields cleared) > Other with a flat');
+  console.log('Edit profile: Other > Airview (no flat, then A-12; Other fields cleared) > Other with a flat');
 
-  // 5. A listed apartment still needs a flat through the API, and Other needs 10+ characters
-  const { dev_code } = await api('/otp', { phone: '9876550002' });
-  await assert.rejects(api('/login', { phone: '9876550002', code: dev_code, name: 'Ravi', community_id: otherId, address: 'too short' }), /full address/);
-  const ok = await api('/login', { phone: '9876550002', code: dev_code, name: 'Ravi', community_id: 1, flat: 'R-1' });
-  assert.equal(ok.me.flat, 'R-1');
+  // 5. Only the apartment choice is needed: Other with everything blank, and a listed apartment without a flat
+  const asCustomer = async (phone, body) => {
+    const { dev_code } = await api('/otp', { phone });
+    const r = await api('/login', { phone, code: dev_code, name: 'QA ' + phone.slice(-2), ...body }); token = r.token;
+    await evaluate('sessionStorage.clear();localStorage.removeItem("nv_cart");localStorage.nv_token=' + JSON.stringify(token)); await cdp('Page.reload');
+    await until(`typeof S!=="undefined" && S.me?.phone==="${phone}" && !S.loading && !!` + q('.pcard')); await settle();
+    return r.me;
+  };
+  const TBC = 'Other: address to be confirmed on WhatsApp';
+  const blank = await asCustomer('9876550002', { community_id: otherId, other_area_name: '', address: '', flat: '' });
+  assert.deepEqual([blank.community_id, blank.flat, blank.other_area_name, blank.address_line], [otherId, null, '', ''], 'saved with nothing but Other');
+  await tap('nav.bottom-nav [data-t="account"]'); await until('S.tab==="account" && !topScreen()'); await settle();
+  assert.equal(await text('[data-s="addresses"] .mhelp'), TBC);
+  await tap('[data-a="goto"][data-s="addresses"]'); await until('S.sub==="addresses"'); await settle();
+  assert.match(await text(), new RegExp(`^Saved addresses ${TBC} Used automatically at checkout\\. Edit address`)); await shot('07-saved-address-blank-other', null);
+  await back(); await addToCart(1); await checkout();
+  assert.match(await text(), new RegExp(`Delivery address ${TBC} Change ›`)); assert.equal(await evaluate('!!' + q('.ccard .err')), false, 'nothing missing');
+  await shot('08-checkout-blank-other', '.ccard:has(a[data-s="profile"])');
+  await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
+  const blankOrder = await evaluate('S.done.id');
+  assert.equal(db.prepare('select delivery_address from orders where id=?').get(blankOrder).delivery_address, TBC);
+  const blankDay = await api('/admin/delivery?date=' + (await api('/orders')).find(o => o.id === blankOrder).date, undefined, 'GET', true);
+  assert.equal(blankDay.find(o => o.id === blankOrder).address, TBC, 'the owner sees it is to be confirmed');
+  await tap('[data-a="donego"]'); await until('!topScreen() && !NAV.busy');
+  const noFlat = await asCustomer('9876550003', { community_id: 1, flat: '' });
+  assert.equal(noFlat.flat, null);
+  await tap('nav.bottom-nav [data-t="account"]'); await until('S.tab==="account" && !topScreen()'); await settle();
+  assert.equal(await text('[data-s="addresses"] .mhelp'), 'Casagrand Irene', 'no stray comma');
+  await addToCart(1); await checkout();
+  assert.match(await text('.ccard:has(a[data-s="profile"])'), /^Delivery address Casagrand Irene Change ›$/, 'no empty "Flat" line');
+  await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
+  const noFlatOrder = await evaluate('S.done.id');
+  const owner = (await api('/admin/delivery?date=' + (await api('/orders')).find(o => o.id === noFlatOrder).date, undefined, 'GET', true)).find(o => o.id === noFlatOrder);
+  assert.deepEqual([owner.flat, owner.address], [null, null]);
+  await evaluate('localStorage.nv_admin=' + JSON.stringify(process.env.ADMIN_KEY));
+  await cdp('Page.navigate', { url: origin + '/admin' }); await until('!!document.querySelector(".card")'); await settle();
+  const ownerCards = await evaluate(`[...document.querySelectorAll('.card .row.sp b:first-child')].map(b=>b.textContent)`);
+  assert.ok(ownerCards.every(t => !/^ · | · $/.test(t)), 'no stray separators on the owner list: ' + ownerCards.join(' | '));
+  console.log('Blank Other: "' + TBC + '" in Account, Saved addresses, checkout, the order and the owner list; no flat: no stray commas');
 
   assert.deepEqual(errors, []);
   console.log('PASS new-customer profile and Other addresses');
