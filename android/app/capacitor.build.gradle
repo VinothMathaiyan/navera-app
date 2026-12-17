@@ -10,6 +10,7 @@ android {
 dependencies {
     implementation project(':capacitor-app')
     implementation project(':capacitor-status-bar')
+    implementation project(':capacitor-plugin-cashfree-pg')
 
 }
 

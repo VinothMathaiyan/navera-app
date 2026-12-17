@@ -7,8 +7,9 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "postinstall": "patch-package",
     "start": "node --env-file-if-exists=.env server.js",
-    "test": "node --no-warnings test.js && node --no-warnings test-wallet.js",
+    "test": "node --no-warnings test.js && node --no-warnings test-wallet.js && node --no-warnings test-cashfree.js",
     "android:sync": "npx cap sync android",
     "android:open": "npx cap open android"
   },
@@ -17,9 +18,12 @@
     "@capacitor/app": "^9.0.2",
     "@capacitor/cli": "^9.2.0",
     "@capacitor/core": "^9.2.0",
-    "@capacitor/status-bar": "^9.0.2"
+    "@capacitor/status-bar": "^9.0.2",
+    "capacitor-plugin-cashfree-pg": "0.1.1",
+    "cashfree-pg-api-contract": "^2.2.0"
   },
   "devDependencies": {
-    "@capacitor/assets": "^4.0.0"
+    "@capacitor/assets": "^4.0.0",
+    "patch-package": "^8.0.1"
   }
 }
