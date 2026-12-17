@@ -159,7 +159,7 @@ try {
   await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
   await tap('.ctabar .btn'); await until('S.loginOpen'); await settle();
   await type('#phone', '9000000002'); await tap('[data-a="otp"]'); await until('S.step===2 && !!' + q('#code')); await settle();
-  await type('#code', '123456'); await tap('[data-a="login"]');
+  await type('#code', '123456'); // six digits are checked on their own
   await until(`(S.me?.phone==="9000000002" && !S.loginOpen && !NAV.busy) || S.step===3`);
   if (await evaluate(`S.step===3`)) { // a fresh DEV database: the new-customer screen first
     await type('#name', 'QA Customer One'); await tap('#sarea'); await type('#sarea', 'irene'); await tap('#sarea-list li'); await type('#sflat', 'QA-01'); await tap('[data-a="login"]');

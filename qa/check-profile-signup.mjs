@@ -122,7 +122,7 @@ try {
   const phone = '9876550001', ADDR = '14 Lake View Road, Velachery, 600042';
   await tap('nav.bottom-nav [data-t="account"]'); await until('S.loginOpen && !!' + q('#phone'));
   await type('#phone', phone); await tap('[data-a="otp"]'); await until('S.step===2 && !!S.devCode && !!' + q('#code'));
-  await type('#code', await evaluate('S.devCode')); await tap('[data-a="login"]');
+  await type('#code', await evaluate('S.devCode')); // six digits are checked on their own
   await until('S.step===3 && !!' + q('#name')); await settle();
   assert.equal(await text('.login h2'), 'Where should we deliver?');
   assert.equal(await evaluate(`!!(${q('#code')}||${q('#resend')}||${q('#phone')}||${q('.test')})`), false, 'no code, Resend, number or test code');

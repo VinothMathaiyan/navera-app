@@ -840,10 +840,10 @@ function loginView() {
       : `<p class="muted" id="otp-sent">Enter the 6-digit code for +91 ${esc(S.phone)}.</p>`}
     ${S.devCode ? `<div class="test">Test mode: your code is <b>${S.devCode}</b></div>` : ''}
     <label for="code">Verification code</label>
-    <input id="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="6 digits">
+    <input id="code" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]*" placeholder="6 digits">
     <p class="otp-help">${otpHelp()}</p>
     <button type="button" class="btn ghost" id="resend" data-a="resend">Resend code</button>
-    <button class="btn full" style="margin-top:8px" data-a="login">Continue</button>
+    <button class="btn full" style="margin-top:8px" data-a="login">Verify</button>
     <p style="text-align:center;margin-top:14px"><a href="#" data-a="back" class="muted">Change number</a></p>`}
   ${layerOf('login')?.from === 'co' // opened from checkout: back to Home with the cart kept, or order on WhatsApp instead
     ? `<p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" data-to="shop" class="muted">Back to shop. Your cart is saved.</a></p>
@@ -2113,7 +2113,7 @@ const act = {
       const field = document.getElementById('code');
       field.focus();
       const credential = await autofill;
-      if (credential && !controller.signal.aborted && field.isConnected && !field.value) field.value = credential.code;
+      if (credential && !controller.signal.aborted && field.isConnected && !field.value) { field.value = credential.code; codeInput(field); }
     } catch (e) {
       if (!controller.signal.aborted) {
         stopSmsAutofill(); fail(e); // the phone screen stays, with the reason and the WhatsApp help link
@@ -2132,6 +2132,8 @@ const act = {
     const code = profile ? S.loginCode : val('code');
     if (!/^\d{6}$/.test(code)) return fail(new Error('Enter the six-digit code.'));
     button.disabled = true;
+    const label = button.textContent;
+    if (!profile) { button.textContent = 'Checking…'; button.setAttribute('aria-busy', 'true'); document.getElementById('err').textContent = ''; }
     try {
       const body = { phone: S.phone, code };
       if (profile) { // the account is made with its name and address
@@ -2150,8 +2152,13 @@ const act = {
       S.token = r.token; if (!SUPA) localStorage.nv_token = r.token;
       const then = layerOf('login')?.then;
       S.loginMsg = ''; S.step = 1; nav.back(then ? () => nav.tab(then) : null); await load(); // the sign-in screen closes; what was under it (often checkout) shows
-    } catch (e) { if (button.isConnected || !S.loginOpen) fail(e); }
-    finally { if (button.isConnected) button.disabled = false; }
+    } catch (e) {
+      if (button.isConnected || !S.loginOpen) fail(e);
+      const field = !profile && !e.offline && document.getElementById('code');
+      if (field) { field.value = ''; field.focus(); } // a wrong or expired code: type it again, the keyboard stays up; no retry on its own
+    } finally {
+      if (button.isConnected) { button.disabled = false; button.textContent = label; button.removeAttribute('aria-busy'); }
+    }
   },
   signin() { S.loginMsg = ''; S.step = 1; nav.open({ k: 'login' }); },
   areapick(d) {
@@ -2600,6 +2607,14 @@ document.addEventListener('keydown', e => {
   act.star({n:next}); document.querySelector(`[data-a="star"][data-n="${next}"]`).focus();
 });
 document.addEventListener('input', e => { if (S.sub === 'profile' && e.target.closest('.field')) markDirty(); });
+// Sign-in code: only digits stay (a pasted "123456 is your code" keeps 123456); six digits are checked straight away
+function codeInput(field) {
+  const v = field.value, digits = /\D/.test(v) ? (v.match(/(?<!\d)\d{6}(?!\d)/)?.[0] || v.replace(/\D/g, '').slice(0, 6)) : v.slice(0, 6);
+  if (digits !== v) field.value = digits;
+  if (digits) { const err = document.getElementById('err'); if (err) err.textContent = ''; }
+  if (digits.length === 6) act.login(); // the Verify button stays as a backup; a check already running is not sent twice
+}
+document.addEventListener('input', e => { if (e.target.id === 'code' && S.step === 2) codeInput(e.target); });
 document.addEventListener('change', e => { if (S.sub === 'profile' && e.target.closest('.field')) markDirty(); });
 document.addEventListener('change', async e => { // Home, signed out: remember the apartment and show its next delivery day
   if (e.target.id !== 'gcomm') return;

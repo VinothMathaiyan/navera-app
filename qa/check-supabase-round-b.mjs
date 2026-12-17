@@ -127,7 +127,7 @@ try {
     assert.match(await text(), /Sign in to see your wallet\./);
     await until('S.loginOpen'); await settle();
     await type('#phone', '9000000002'); await tap('[data-a="otp"]'); await until('S.step===2 && !!' + q('#code')); await settle();
-    await type('#code', '123456'); await tap('[data-a="login"]');
+    await type('#code', '123456'); // six digits are checked on their own
     await until('S.me?.phone==="9000000002" && !S.loading && !S.loginOpen && !NAV.busy && S.tab==="wallet"');
     await until('!!' + q('#wallet-balance')); await settle();
   };
