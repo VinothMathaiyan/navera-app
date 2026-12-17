@@ -169,8 +169,28 @@ console.log('PASS failed and expired: "if money was taken" text, Try again makes
 {
   const { ctx, w } = setup({});
   const li = vm.runInContext('walletEntry', ctx)({ status: 'review', amount: 500, title: 'Added to wallet', created_at: Date.now(), topup_id: 9, provider: 'cashfree' }, w);
-  assert.match(li, /Checking/); assert.doesNotMatch(li, /\+₹500/);
-  console.log('PASS review row: "Checking", no + amount');
+  assert.match(li, /Checking with bank/); assert.doesNotMatch(li, /\+₹500|Added to wallet/);
+  console.log('PASS review row: "Checking with bank", no + amount');
+}
+
+// 16. Recent transactions: a top-up that did not go through never says "Added to wallet"; its amount is grey, no "+"
+{
+  const { ctx, w } = setup({});
+  const entry = vm.runInContext('walletEntry', ctx);
+  const row = status => entry({ status, amount: 500, title: 'Added to wallet', created_at: Date.now(), topup_id: 9, provider: 'cashfree' }, w);
+  const cases = { pending: 'Payment pending', failed: 'Payment not completed – no money added', expired: 'Payment not completed – no money added', review: 'Checking with bank' };
+  for (const [status, words] of Object.entries(cases)) {
+    const li = row(status);
+    assert.ok(li.includes(`<strong>${words}</strong>`), status);
+    assert.doesNotMatch(li, /Added to wallet|\+₹500/, status);
+    assert.match(li, /class="wallet-attempt /, status + ' amount grey');
+    assert.match(li, /wallet-value">₹500</, status);
+  }
+  const ok = row('succeeded');
+  assert.ok(ok.includes('<strong>Added to wallet</strong>')); assert.match(ok, /wallet-value">\+₹500</); assert.doesNotMatch(ok, /wallet-attempt/);
+  const css = fs.readFileSync(new URL('./public/wallet.css', import.meta.url), 'utf8');
+  assert.match(css, /\.wallet-attempt \.wallet-value\{color:var\(--nv-text-muted\)/);
+  console.log('PASS history wording: pending / not completed / checking with bank, grey, no "+"; succeeded keeps "Added to wallet +₹500"');
 }
 
 // ---- public/data-supabase.js with a stubbed Supabase client ----
@@ -220,6 +240,18 @@ const att = (id, provider, status = 'pending') => ({ id, amount: 100, status, pr
   const page = await api('/wallet/history?limit=20');
   assert.equal(JSON.stringify(page.entries.map(e => [e.provider, e.status])), JSON.stringify([['cashfree', 'pending'], ['test', 'pending']]));
   console.log('PASS history rows carry provider');
+}
+// 17. failed and expired top-ups only from the last 7 days; pending and review always; Recent and See all alike
+{
+  const ago = d => new Date(Date.now() - d * 864e5).toISOString();
+  const t = (id, status, days) => ({ id, amount: 100, status, provider: 'cashfree', at: ago(days) });
+  const attempts = [t('f1', 'failed', 1), t('e1', 'expired', 6.9), t('f8', 'failed', 8), t('e30', 'expired', 30), t('p20', 'pending', 20), t('r20', 'review', 20)];
+  for (const view of ['?view=recent&limit=20', '?limit=20']) {
+    const { api } = data({ wallet: { provider: 'cashfree', recent: [], attempts } });
+    const page = await api('/wallet/history' + view);
+    assert.equal(JSON.stringify(page.entries.map(e => e.status).sort()), JSON.stringify(['expired', 'failed', 'pending', 'review']), view);
+  }
+  console.log('PASS failed/expired only from the last 7 days (Recent and See all); pending and review always shown');
 }
 // 12. wallet.js: opening Wallet asks the server only when a Cashfree top-up is pending
 {
