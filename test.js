@@ -160,6 +160,12 @@ const W = await signup('9876500009', 'Wilma');
 assert.equal((await call('POST', '/orders', { date: '2026-11-29', items: items(1, 0), pay: 'cod' }, W.h)).s, 200);
 await sleep(300);
 assert.ok((await call('GET', '/admin/messages', null, admin)).j.some(m => m.phone === '9876500009' && m.text.includes('confirmed')));
+// the Milk sourced message describes the milk in the website's words
+const wo = (await call('GET', '/orders', null, W.h)).j[0];
+await call('POST', '/admin/orders/' + wo.id, { stage: 'sourced' }, admin); await sleep(300);
+const wm = (await call('GET', '/admin/messages', null, admin)).j.filter(m => m.phone === '9876500009').map(m => m.text);
+assert.ok(wm.includes('Hi Wilma, free-roaming cow milk has been sourced for your Navera Fresh order #' + wo.id + '.'), JSON.stringify(wm));
+assert.ok(!wm.some(t => /partner farmers/.test(t)));
 
 // ---- reviews + trust page ----
 assert.equal((await call('POST', '/reviews', { order_id: bo.id, rating: 5 }, B.h)).s, 409); // B's order is not delivered
