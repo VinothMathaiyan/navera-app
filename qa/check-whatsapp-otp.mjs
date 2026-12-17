@@ -102,8 +102,9 @@ try {
   const WRONG = "That code didn't work or has expired. Please try again or tap Resend.";
   const codes = [];
 
-  // 1. SMS (the default): today's words, the help link under the code box, Resend counting down from 1:00
-  assert.equal(await evaluate('NAVERA_CONFIG.OTP_CHANNEL'), 'sms', 'config.js ships with sms');
+  // 1. SMS (config.js ships with whatsapp; set to sms for this part): today's words, the help link under the code box, Resend counting down from 1:00
+  assert.equal(await evaluate('NAVERA_CONFIG.OTP_CHANNEL'), 'whatsapp', 'config.js ships with whatsapp');
+  await evaluate('NAVERA_CONFIG.OTP_CHANNEL="sms"');
   await tap('nav.bottom-nav [data-t="account"]'); await until('S.loginOpen && !!' + q('#phone'));
   assert.equal(await help('#otp-help'), null, 'no help link before anything went wrong');
   await type('#phone', '9876560001'); await clearToast(); await tap('[data-a="otp"]');
