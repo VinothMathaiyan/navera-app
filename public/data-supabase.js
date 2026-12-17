@@ -2,7 +2,7 @@
 // With NAVERA_CONFIG.DATA_SOURCE = 'supabase', index.html's api(path, method, body) sends each request here instead of to
 // /api, and gets back the same shapes server.js returns, so the screens are the same whichever source is on.
 // Round A: sign in, profile, catalog and delivery dates, one-time orders (place, list, cancel).
-// Round B: the wallet (balance, transactions, Add money with test payments, paying orders from the wallet).
+// Round B: the wallet (balance, transactions, Add money with test payments or Cashfree UPI, paying orders from the wallet).
 // Round C: the weekly plan (start, change items, day and payment, skip, pause, resume, cancel), day requests and ratings.
 // Delete account: app_delete_account_check and app_delete_account (local mode has no account deletion).
 // Not in the database yet: Refer & Earn (it says "Coming soon").
@@ -54,7 +54,11 @@
   const packLabel = (size, unit) => `${size} ${unit}`;
   const productName = name => String(name || '').replace(/\s*\d+(\.\d+)?\s*(g|gm|kg|ml|l)\s*$/i, '').trim() || String(name || '');
   async function catalog() {
-    cat = await rpc('app_catalog', {});
+    // settings.wallet_provider ('test' or 'cashfree') is read beside the catalog: app_catalog does not return it, and the
+    // settings row is readable by every signed-in customer. Unreadable: 'test', and the server's answer to a top-up corrects it.
+    const [c, s] = await Promise.all([rpc('app_catalog', {}), sb.from('settings').select('wallet_provider').limit(1).maybeSingle()]);
+    cat = c;
+    cat.wallet = { ...(cat.wallet || {}), provider: s.data?.wallet_provider === 'cashfree' ? 'cashfree' : 'test' };
     const groups = {};
     for (const p of cat.products) {
       packs[p.id] = { price: Number(p.price), weekly: Number(p.weekly_price), label: packLabel(p.size, p.unit), name: productName(p.name), kind: p.kind };
@@ -225,7 +229,7 @@
   async function walletSummary() {
     const [w] = await Promise.all([walletRaw(), cat ? null : catalog()]);
     const c = cat.wallet || {};
-    return { ...funds(w), test_mode: !!c.test_mode, settings: { enabled: c.enabled !== false, min: Number(c.min), max: Number(c.max),
+    return { ...funds(w), test_mode: !!c.test_mode, provider: c.provider || 'test', settings: { enabled: c.enabled !== false, min: Number(c.min), max: Number(c.max),
       threshold: Number(c.low_balance), recommended: Number(c.recommended), presets: (c.presets || []).map(Number) } };
   }
   // A top-up the customer left before choosing a result is still waiting for payment: it shows as Pending.
@@ -253,6 +257,41 @@
     const result = { Success: 'succeeded', Pending: 'pending', Failed: 'failed' }[b.outcome] || fail('Unknown result.');
     const r = await rpc('app_topup_test_result', { p_topup_id: t, p_result: result });
     return { id: Number(id), amount: Number(r.amount), status: r.status, provider: 'test' };
+  }
+
+  // ---- Add money by UPI through Cashfree: the edge function cashfree-topup (signed-in customer's token) ----
+  // The app only ever gets a payment_session_id. The wallet is credited only by the server, once Cashfree says PAID.
+  async function cashfree(body) {
+    const { data, error } = await sb.functions.invoke('cashfree-topup', { body });
+    if (error) {
+      if (error.name === 'FunctionsFetchError') throw Object.assign(new Error('offline'), { offline: true });
+      let message = '';
+      try { message = (await error.context?.json?.())?.error || ''; } catch { /* no readable body */ }
+      fail(message || 'Couldn’t reach the payment service. Please try again.', error.context?.status || 502);
+    }
+    if (data?.error) fail(data.error);
+    return data || {};
+  }
+  async function cashfreeCreate(b) {
+    const r = await cashfree({ action: 'create', amount: Number(b.amount), idempotency_key: b.idempotency_key });
+    return { id: num(r.topup_id), order_id: r.topup_id, amount: Number(r.amount ?? b.amount), status: r.status || 'pending',
+      payment_session_id: r.payment_session_id || null, cf_env: r.cf_env === 'production' ? 'production' : 'sandbox' };
+  }
+  async function cashfreeCheck(id) {
+    const t = uuid(id) || fail('Payment not found.', 404);
+    const r = await cashfree({ action: 'check', topup_id: t });
+    return { id: Number(id), status: r.status || 'pending', amount: Number(r.amount) || null };
+  }
+  // On opening the Wallet: ask once about each of this customer's top-ups still pending (newest 3, one call each).
+  async function cashfreeRecheck() {
+    const w = await rpc('app_wallet');
+    const open = (w.attempts || []).filter(t => t.status === 'pending').slice(0, 3);
+    let settled = 0;
+    for (const t of open) {
+      try { if ((await cashfree({ action: 'check', topup_id: t.id })).status !== 'pending') settled++; }
+      catch (e) { if (e.offline) throw e; } // one that is not a Cashfree top-up (an old test one) is skipped
+    }
+    return { checked: open.length, settled };
   }
 
   // ---- weekly plan: app_plan gives the plan and its next 4 dates; the app's screens read server.js's plan shape ----
@@ -375,6 +414,9 @@
     if (is('GET', '/wallet/history')) return walletHistory(q);
     if (is('POST', '/wallet/topups')) return topupStart(b);
     if (method === 'POST' && (m = /^\/wallet\/topups\/(\d+)\/test-confirm$/.exec(p))) return topupResult(m[1], b);
+    if (is('POST', '/wallet/cashfree')) return cashfreeCreate(b);
+    if (is('POST', '/wallet/cashfree/recheck')) return cashfreeRecheck();
+    if (method === 'POST' && (m = /^\/wallet\/cashfree\/(\d+)\/check$/.exec(p))) return cashfreeCheck(m[1]);
     if (is('GET', '/subs')) return plan();
     if (is('POST', '/subs')) return startPlan(b);
     if ((method === 'PATCH' || method === 'PUT') && (m = /^\/subs\/(\d+)$/.exec(p))) return method === 'PATCH' ? patchPlan(m[1], b) : putPlan(m[1], b);

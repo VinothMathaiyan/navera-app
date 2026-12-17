@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Cashfree Payment Gateway SDK (Add money by UPI, capacitor-plugin-cashfree-pg): keep it whole in minified release builds
+-keep class com.cashfree.** { *; }
+-dontwarn com.cashfree.**

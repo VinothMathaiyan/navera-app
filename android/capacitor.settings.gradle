@@ -8,3 +8,6 @@ project(':capacitor-app').projectDir = new File('../node_modules/@capacitor/app/
 
 include ':capacitor-status-bar'
 project(':capacitor-status-bar').projectDir = new File('../node_modules/@capacitor/status-bar/android')
+
+include ':capacitor-plugin-cashfree-pg'
+project(':capacitor-plugin-cashfree-pg').projectDir = new File('../node_modules/capacitor-plugin-cashfree-pg/android')

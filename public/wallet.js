@@ -2,6 +2,8 @@
 const OFFLINE = "You're offline. Check your connection and try again.";
 const offlinePanel = (retry = 'retryload') => `<section class="wallet-panel wallet-error offline-panel" role="alert">
   <p>${OFFLINE}</p><button type="button" class="btn" data-a="${retry}">Try again</button></section>`;
+// settings.wallet_provider: 'test' (instant test top-up) or 'cashfree' (UPI through Cashfree, below)
+const cashfreeOn = w => w?.summary?.provider === 'cashfree';
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
 const walletActive = w => S.wallet === w && S.me && (w.inline ? layerOf('qtop')?.id === w.id : w.topup ? layerOf('topup')?.id === w.id
   : isWalletPage(S.sub) || (w.mode === 'wallet' && S.tab === 'wallet' && !S.sub && !topScreen()));
@@ -27,7 +29,8 @@ function openWalletPage(layer = null) {
   const amount = layer?.n ? String(layer.n) : null, inline = layer?.k === 'qtop';
   const w = S.wallet = { topup:!!layer && !inline, inline, for:layer?.for ?? null, s:layer?.s ?? null, chips:layer?.chips ?? null, per:layer?.per ?? null,
     id:layer?.id ?? null, mode:inline ? 'inline' : layer ? 'topup' : S.sub || 'wallet', loading:true, amount, prefilled:!!amount, entries:[], next:null, error:'', flow:null };
-  fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t load your wallet. Please try again.'; })
+  fetchWalletPage(w).then(() => { if (!layer && w.mode === 'wallet') cashfreeRecheck(w); })
+    .catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t load your wallet. Please try again.'; })
     .finally(() => { w.loading = false; if (walletActive(w)) render(); });
 }
 function walletAmountError(w) {
@@ -58,7 +61,7 @@ function walletEntry(row, w) {
   const status = {pending:'Pending', failed:'Failed', expired:'Failed', succeeded:'Success'}[row.status] || '';
   const date = new Date(row.created_at).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
   const amount = (status === 'Pending' || status === 'Failed' ? '' : row.amount < 0 ? '−' : '+') + inr(Math.abs(row.amount));
-  const pending = row.status === 'pending' && w.summary.test_mode;
+  const pending = row.status === 'pending' && (w.summary.test_mode || cashfreeOn(w));
   const note = row.note ? `<small class="wallet-note">${esc(row.note)}</small>` : '';
   const content = `<span><strong>${esc(row.title)}</strong>${status ? ` <span class="wallet-status">${status}</span>` : ''}${note}<small>${date}</small></span>
     <span class="wallet-value">${amount}</span>`;
@@ -89,14 +92,15 @@ function walletBody(w, full) {
       <p id="wallet-limit" class="wallet-limit" aria-live="polite"></p>
       <div class="wallet-presets">${settings.presets.map(n => `<button type="button" data-a="walletPreset" data-n="${n}">${inr(n)}${n === settings.recommended ? '<small>Recommended</small>' : ''}</button>`).join('')}</div>
       <button type="button" class="btn full" id="wallet-add" data-a="walletAdd">Add money</button>
-      ${w.summary.test_mode ? '<p class="wallet-mode">Test mode - no real money</p>' : ''}</section>` : ''}
+      ${w.summary.test_mode && !cashfreeOn(w) ? '<p class="wallet-mode">Test mode - no real money</p>' : ''}</section>` : ''}
     <p class="wallet-foot">The wallet is optional. You can always pay on delivery.</p>${w.topup ? '' : walletList(w, false)}`;
 }
 function walletDialog(f, testMode) {
   const button = (action, label, primary = false, extra = '') =>
     `<button type="button" class="btn full${primary ? '' : ' ghost'}" data-a="${action}" ${extra} ${f.busy ? 'disabled' : ''}>${label}</button>`;
   let heading, body = '', buttons;
-  if (f.stage === 'confirm') {
+  if (f.cf && f.stage !== 'confirm') [heading, body, buttons] = cashfreeDialog(f, button);
+  else if (f.stage === 'confirm') {
     heading = 'Pay with UPI';
     body = `<p class="wallet-sheet-amount">${inr(f.amount)}</p>`;
     buttons = button('walletContinue', 'Continue', true) + button('walletClose','Cancel');
@@ -133,7 +137,7 @@ function walletInlineSheet(w) {
       <p id="wallet-limit" class="wallet-limit" aria-live="polite"></p>
       <div class="wallet-presets qtop-chips">${chips.map(([label, n]) => `<button type="button" data-a="walletPreset" data-n="${n}">${esc(label.replace('{n}', inr(n)))}</button>`).join('')}</div>
       <button type="button" class="btn full" id="wallet-add" data-a="walletAdd">Add money</button>
-      ${w.summary.test_mode ? '<p class="wallet-mode">Test mode - no real money</p>' : ''}`;
+      ${w.summary.test_mode && !cashfreeOn(w) ? '<p class="wallet-mode">Test mode - no real money</p>' : ''}`;
   }
   return `<dialog class="sheet order-dialog qtop" aria-labelledby="qtop-title"><div class="review-heading"><h2 id="qtop-title">Add money</h2>
     <button class="sheet-x" data-a="walletInlineClose" aria-label="Close">${x}</button></div>${body}</dialog>`;
@@ -171,25 +175,124 @@ function closeFlow(then = null, tries = 60) {
   if (NAV.busy && tries) return void setTimeout(() => closeFlow(then, tries - 1), 50);
   if (topLayer()?.k === 'flow') nav.back(then); else render();
 }
+// Add money opened from somewhere else: once the money is in, the payment sheet closes (one Back) and the screen
+// shows "₹… added" with Done, which returns to where Add money was opened. The inline sheet: only once the server
+// confirms the money is in, both sheets close (one Back each) and the screen underneath selects and saves Wallet.
+function walletAddedClose(w, f) {
+  if (!walletActive(w) || !(w.topup || w.inline)) return false;
+  w.added = f.amount; f.busy = false;
+  if (w.topup) closeFlow(); else closeFlow(() => nav.back(() => walletToppedUp(w)));
+  return true;
+}
 async function requestWalletStatus(w, f, path, body) {
   if (f.busy) return;
   f.busy = true; f.error = ''; render();
   try {
     const row = await api(path,'POST',body);
+    // the setting was switched to Cashfree after this screen loaded: the same attempt (same key) goes on through Cashfree
+    if (row.provider === 'cashfree' && !body.outcome) { w.summary.provider = 'cashfree'; f.toCashfree = true; return; }
     f.id = row.id;
     f.amount = row.amount;
     f.stage = row.status === 'pending' && !body.outcome && row.provider === 'test' ? 'provider' : row.status;
     await fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t refresh the wallet balance. Please try again.'; });
     // Add money opened from somewhere else: once the money is in, the payment sheet closes (one Back) and the screen
     // shows "₹… added" with Done, which returns to where Add money was opened.
-    if (w.topup && f.stage === 'succeeded' && walletActive(w)) { w.added = f.amount; f.busy = false; return closeFlow(); }
-    // the inline sheet: only once the server confirms the money is in, both sheets close (one Back each) and the
-    // screen underneath selects and saves Wallet
-    if (w.inline && f.stage === 'succeeded' && walletActive(w)) { w.added = f.amount; f.busy = false; return closeFlow(() => nav.back(() => walletToppedUp(w))); }
+    if (f.stage === 'succeeded' && walletAddedClose(w, f)) return;
   } catch (e) {
     f.error = e.message;
     if (e.message === 'Not configured') f.stage = 'unavailable';
   } finally { f.busy = false; if (walletActive(w) && w.flow === f && !w.added) render(); }
+}
+// ---- Add money by UPI through Cashfree (settings.wallet_provider = 'cashfree') ----
+// The server (edge function cashfree-topup) makes the Cashfree order and gives the app only a payment_session_id.
+// Checkout runs in Cashfree's own Android screen (capacitor-plugin-cashfree-pg, which wraps Cashfree's Android SDK), not
+// in this WebView, so the SDK itself opens GPay / PhonePe / Paytm for UPI. The wallet is credited only by the server once
+// Cashfree says PAID; this screen shows "added" only when the server's check says succeeded.
+// NAVERA_CONFIG.CASHFREE_CHECKOUT: 'web' (Cashfree's checkout page, UPI only: app buttons, UPI ID and QR) or 'upi' (the
+// SDK's own list of installed UPI apps).
+function cashfreeSdk() {
+  const cap = window.Capacitor;
+  if (!cap?.isNativePlatform?.() || !cap.isPluginAvailable?.('CFPaymentGateway')) return null;
+  return cap.Plugins.CFPaymentGateway || null;
+}
+async function cashfreeStart(w, f) {
+  if (f.busy || w.flow !== f) return;
+  f.cf = true; f.error = '';
+  const sdk = cashfreeSdk();
+  if (!sdk) { f.stage = 'unavailable'; f.error = 'Adding money by UPI works in the Navera app on your phone.'; return render(); }
+  f.busy = true; render(); // Pay stays disabled from here until the server has answered
+  let r;
+  try { r = await api('/wallet/cashfree', 'POST', { amount: f.amount, idempotency_key: f.key }); } // a second tap sends the same key
+  catch (e) {
+    f.busy = false; f.stage = 'unavailable'; f.error = e.offline ? OFFLINE : e.message;
+    if (walletActive(w) && w.flow === f) render();
+    return;
+  }
+  f.id = r.id; f.amount = r.amount;
+  if (w.flow !== f) return;
+  if (r.status === 'succeeded' || !r.payment_session_id) { f.busy = false; return cashfreeCheck(w, f); } // already paid with this key
+  f.stage = 'checkout'; f.open = true;
+  if (walletActive(w)) render();
+  const session = { payment_session_id: r.payment_session_id, orderID: r.order_id, environment: r.cf_env === 'production' ? 'PRODUCTION' : 'SANDBOX' };
+  const upi = window.NAVERA_CONFIG?.CASHFREE_CHECKOUT === 'upi';
+  const pay = upi ? sdk.doUPIPayment({ session, theme: { primaryTextColor: '#1F3A26', backgroundColor: '#FFFFFF' } })
+    : sdk.doWebCheckoutPayment({ session, theme: { navigationBarBackgroundColor: '#2F5D3A', navigationBarTextColor: '#FFFFFF' } });
+  // Cashfree's screen has closed, paid or not (its own result is never trusted): ask the server. The check also runs
+  // when the app comes back to the front, whichever is first.
+  pay.then(() => { if (w.flow === f && f.open) cashfreeCheck(w, f); },
+    () => { // the screen could not open (nothing was paid)
+      if (w.flow !== f || !f.open) return;
+      f.open = false; f.busy = false; f.stage = 'unavailable'; f.error = 'Couldn’t open the payment. Please try again.';
+      if (walletActive(w)) render();
+    });
+}
+async function cashfreeCheck(w, f) {
+  if (f.checking || w.flow !== f) return;
+  f.open = false; f.checking = true; f.busy = true; f.error = '';
+  if (f.stage !== 'pending') f.stage = 'checking';
+  if (walletActive(w)) render();
+  let status = 'pending';
+  try { const r = await api(`/wallet/cashfree/${f.id}/check`, 'POST', {}); status = r.status; if (r.amount) f.amount = r.amount; }
+  catch (e) { f.error = e.offline ? OFFLINE : e.message; }
+  f.checking = false; f.busy = false;
+  if (w.flow !== f) return;
+  f.stage = { succeeded: 'succeeded', failed: 'failed', expired: 'failed' }[status] || 'pending';
+  clearTimeout(f.timer);
+  if (f.stage === 'pending') { // ask again every 5 seconds, for up to a minute from the first "pending"
+    f.pollEnd ??= Date.now() + 60000;
+    if (Date.now() + 5000 <= f.pollEnd) f.timer = setTimeout(() => { if (w.flow === f && f.stage === 'pending' && walletActive(w)) cashfreeCheck(w, f); }, 5000);
+  }
+  if (f.stage === 'succeeded') {
+    await fetchWalletPage(w).catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t refresh the wallet balance. Please try again.'; });
+    if (w.flow !== f || walletAddedClose(w, f)) return;
+  }
+  if (walletActive(w) && w.flow === f) render();
+}
+function cashfreeDialog(f, button) {
+  const amount = inr(f.amount);
+  if (f.stage === 'checkout') return ['Complete your payment', `<p class="wallet-sheet-amount">${amount}</p>
+    <p>Finish paying in Cashfree's window. Your UPI app opens from there.</p>`,
+    '<button type="button" class="btn full ghost" data-a="walletCheck">I’ve paid, check now</button>'];
+  if (f.stage === 'checking') return ['Checking your payment', `<p class="wallet-sheet-amount">${amount}</p><p role="status">One moment…</p>`, ''];
+  if (f.stage === 'succeeded') return [`${amount} added to your wallet ✓`, '', button('walletClose', 'Done', true)];
+  if (f.stage === 'pending') return ['Payment pending', `<p>We're checking your ${amount} payment. If money was taken, please don't pay again — it will show here shortly.</p>`,
+    button('walletCheck', 'Check again', true) + button('walletClose', 'Done')];
+  if (f.stage === 'failed') return ['Payment failed', "<p>Payment didn't go through. No money was added.</p>",
+    button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
+  return ['Payment unavailable', '<p>You can still pay on delivery for your orders.</p>', // couldn't start: f.error shows the reason
+    button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
+}
+// Back in the app (from Cashfree's screen or a UPI app): an open checkout or a pending payment is checked at once.
+document.addEventListener('visibilitychange', () => {
+  const w = S.wallet, f = w?.flow;
+  if (!document.hidden && f?.cf && (f.open || f.stage === 'pending') && walletActive(w)) cashfreeCheck(w, f);
+});
+// On opening the Wallet: this customer's top-ups still pending are checked (at most 3); any that settled refresh the page.
+function cashfreeRecheck(w) {
+  if (!cashfreeOn(w) || !w.entries.some(r => r.status === 'pending')) return;
+  api('/wallet/cashfree/recheck', 'POST', {})
+    .then(r => r.settled && walletActive(w) && !w.flow ? fetchWalletPage(w).then(() => { if (walletActive(w) && !w.flow) render(); }) : null)
+    .catch(() => {}); // offline or not reachable: the next opening tries again
 }
 const walletActions = {
   walletFromBanner() { nav.open({ k:'sub', s:'wallet' }); },
@@ -202,7 +305,13 @@ const walletActions = {
   },
   walletContinue() {
     const w = S.wallet, f = w.flow;
-    if (f?.stage === 'confirm') return requestWalletStatus(w,f,'/wallet/topups',{ amount:f.amount, idempotency_key:f.key });
+    if (f?.stage !== 'confirm' || f.busy) return;
+    if (cashfreeOn(w)) return cashfreeStart(w, f);
+    return requestWalletStatus(w,f,'/wallet/topups',{ amount:f.amount, idempotency_key:f.key }).then(() => { if (f.toCashfree) cashfreeStart(w, f); });
+  },
+  walletCheck() { // Check again (pending) or Check payment (while Cashfree's screen is open)
+    const w = S.wallet, f = w?.flow;
+    if (f?.cf && (f.stage === 'pending' || f.stage === 'checkout')) cashfreeCheck(w, f);
   },
   walletOutcome(d) {
     const w = S.wallet, f = w.flow;
@@ -212,14 +321,19 @@ const walletActions = {
     if (S.wallet?.flow?.busy) return;
     if (topLayer()?.k === 'flow') nav.back();
   },
-  walletAgain() {
+  walletAgain() { // a new attempt: a new idempotency key
     const w = S.wallet;
+    clearTimeout(w.flow.timer);
     w.flow = { stage:'confirm', amount:w.flow.amount, key:crypto.randomUUID() };
     render();
   },
   walletResume(d) {
-    const row = S.wallet.entries.find(r => r.topup_id === Number(d.id) && r.status === 'pending');
-    if (row) openWalletFlow({ stage:'provider', amount:row.amount, id:row.topup_id });
+    const w = S.wallet, row = w.entries.find(r => r.topup_id === Number(d.id) && r.status === 'pending');
+    if (!row) return;
+    if (!cashfreeOn(w)) return openWalletFlow({ stage:'provider', amount:row.amount, id:row.topup_id });
+    const f = { stage:'checking', amount:row.amount, id:row.topup_id, cf:true }; // a pending Cashfree top-up: ask the server
+    openWalletFlow(f);
+    cashfreeCheck(w, f);
   },
   walletRetry() { openWalletPage(layerOf('topup') || layerOf('qtop')); render(); },
   walletInlineClose() { if (!S.wallet?.flow?.busy && topLayer()?.k === 'qtop') nav.back(); },
