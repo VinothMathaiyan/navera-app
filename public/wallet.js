@@ -58,9 +58,9 @@ document.addEventListener('input', event => {
   syncWalletAmount();
 });
 function walletEntry(row, w) {
-  const status = {pending:'Pending', failed:'Failed', expired:'Failed', succeeded:'Success'}[row.status] || '';
+  const status = {pending:'Pending', failed:'Failed', expired:'Failed', succeeded:'Success', review:'Checking'}[row.status] || '';
   const date = new Date(row.created_at).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
-  const amount = (status === 'Pending' || status === 'Failed' ? '' : row.amount < 0 ? '−' : '+') + inr(Math.abs(row.amount));
+  const amount = (status === 'Pending' || status === 'Failed' || status === 'Checking' ? '' : row.amount < 0 ? '−' : '+') + inr(Math.abs(row.amount));
   const pending = row.status === 'pending' && (row.provider === 'cashfree' || w.summary.test_mode);
   const note = row.note ? `<small class="wallet-note">${esc(row.note)}</small>` : '';
   const content = `<span><strong>${esc(row.title)}</strong>${status ? ` <span class="wallet-status">${status}</span>` : ''}${note}<small>${date}</small></span>
@@ -256,7 +256,8 @@ async function cashfreeCheck(w, f) {
   catch (e) { f.error = e.offline ? OFFLINE : e.message; }
   f.checking = false; f.busy = false;
   if (w.flow !== f) return;
-  f.stage = { succeeded: 'succeeded', failed: 'failed', expired: 'failed' }[status] || 'pending';
+  // review: paid, but not as expected (e.g. the amount); never credited, the team checks it. Final: no more auto-checks.
+  f.stage = { succeeded: 'succeeded', failed: 'failed', expired: 'failed', review: 'review' }[status] || 'pending';
   clearTimeout(f.timer);
   if (f.stage === 'pending') { // ask again every 5 seconds, for up to a minute from the first "pending"
     f.pollEnd ??= Date.now() + 60000;
@@ -277,6 +278,9 @@ function cashfreeDialog(f, button) {
   if (f.stage === 'succeeded') return [`${amount} added to your wallet ✓`, '', button('walletClose', 'Done', true)];
   if (f.stage === 'pending') return ['Payment pending', `<p>We're checking your ${amount} payment. If money was taken, please don't pay again — it will show here shortly.</p>`,
     button('walletCheck', 'Check again', true) + button('walletClose', 'Done')];
+  if (f.stage === 'review') return ['Payment being checked', "<p>We're checking this payment with the bank. We'll WhatsApp you shortly.</p>",
+    `<a class="btn full" href="${waLink(`Hi Navera, my wallet top-up of ${amount} is being checked.`)}" target="_blank" rel="noopener">WhatsApp us</a>`
+    + button('walletClose', 'Done')];
   if (f.stage === 'failed') return ['Payment failed', "<p>Payment didn't go through. If money was taken from your bank, it will be added to your wallet automatically.</p>",
     button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
   return ['Payment unavailable', '<p>You can still pay on delivery for your orders.</p>', // couldn't start: f.error shows the reason

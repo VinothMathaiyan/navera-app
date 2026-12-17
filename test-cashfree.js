@@ -15,6 +15,7 @@ function setup({ check = [], create, sdkResult = Promise.resolve({ orderID: 'u1'
     addEventListener: () => {},
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: id => { if (timers[id - 1]) timers[id - 1].fn = null; },
     ICO: {}, inr: n => '₹' + n, esc: s => String(s), renders: 0,
+    waLink: t => 'https://wa.me/916385911104' + (t ? '?text=' + encodeURIComponent(t) : ''),
     NAV: { busy: false }, nav: { open() {}, back(t) { t?.(); } }, layerOf: () => null, topLayer: () => null, topScreen: () => null,
     walletToppedUp() {}, closeFlow() {},
     window: { NAVERA_CONFIG: { CASHFREE_CHECKOUT: 'web' }, Capacitor: native ? { isNativePlatform: () => true, isPluginAvailable: () => true,
@@ -137,6 +138,39 @@ console.log('PASS failed and expired: "if money was taken" text, Try again makes
   A.walletResume({ id: '4' });
   assert.equal(w.flow.stage, 'provider'); assert.equal(calls.filter(c => /\/4\/check$/.test(c[0])).length, 0);
   console.log('PASS pending rows: Cashfree ones are checked, test ones keep the test sheet');
+}
+
+// 13. review (paid, amount not as expected, never credited): final message + WhatsApp us; no more checks
+{
+  const { ctx, w, calls, timers, listeners, A } = setup({ check: ['review', 'succeeded'] });
+  w.flow = { stage: 'confirm', amount: 500, key: 'k13' };
+  A.walletContinue(); await flush();
+  assert.equal(w.flow.stage, 'review');
+  const h = html(ctx, w);
+  assert.match(h, /We're checking this payment with the bank. We'll WhatsApp you shortly./);
+  assert.match(h, /href="https:\/\/wa\.me\/916385911104\?text=[^"]+"[^>]*>WhatsApp us</);
+  assert.doesNotMatch(h, /Check again|Try again|added to your wallet/);
+  assert.equal(timers.filter(t => t.fn).length, 0, 'no auto-check after review');
+  listeners.visibilitychange(); A.walletCheck(); await flush();
+  assert.equal(calls.filter(c => /check$/.test(c[0])).length, 1, 'review is final: no further checks');
+  console.log('PASS review: bank-check message, WhatsApp us button, final (no auto-check, no recheck on return)');
+}
+// 14. create says too many tries: its message is shown, nothing opens
+{
+  const { ctx, w, calls, A } = setup({ create: Object.assign(new Error('Too many tries. Please wait a few minutes and try again.'), { status: 429 }) });
+  w.flow = { stage: 'confirm', amount: 500, key: 'k14' };
+  A.walletContinue(); await flush();
+  assert.equal(w.flow.stage, 'unavailable');
+  assert.match(html(ctx, w), /Too many tries. Please wait a few minutes and try again./);
+  assert.equal(calls.filter(c => c[0] === 'sdk').length, 0);
+  console.log('PASS too many tries: message shown, checkout not opened');
+}
+// 15. a top-up in review is listed as Checking, never as money added
+{
+  const { ctx, w } = setup({});
+  const li = vm.runInContext('walletEntry', ctx)({ status: 'review', amount: 500, title: 'Added to wallet', created_at: Date.now(), topup_id: 9, provider: 'cashfree' }, w);
+  assert.match(li, /Checking/); assert.doesNotMatch(li, /\+₹500/);
+  console.log('PASS review row: "Checking", no + amount');
 }
 
 // ---- public/data-supabase.js with a stubbed Supabase client ----
