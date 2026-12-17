@@ -5,7 +5,7 @@
 // OTP_CHANNEL: how the sign-in code reaches the customer, 'sms' or 'whatsapp'. Only the code screen's words change;
 // Supabase makes, sends and checks the code either way.
 window.NAVERA_CONFIG = {
-  OTP_CHANNEL: 'sms',
+  OTP_CHANNEL: 'whatsapp',
   DATA_SOURCE: 'supabase',
   SUPABASE_URL: 'https://rnwsmaktsklyyceyjtga.supabase.co', // navera-dev only
   SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_EQlgbOXiHidJVNQJyt4j2Q_WhhqGNBf',

@@ -106,7 +106,7 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
 - These checks switch the app to Supabase for their own run, and the local-mode checks in `qa/` switch it to local (`NAVERA_DATA_SOURCE`, read by `server.js` only when set), whichever is saved in `config.js`.
 
 ## Sign-in code by SMS or WhatsApp (December 2026)
-- `public/config.js` has `OTP_CHANNEL: 'sms'` (or `'whatsapp'`). Only the code screen's words change: Supabase makes, sends (its send hook decides SMS or WhatsApp) and checks the code either way, and `verifyOtp` is the same.
+- `public/config.js` has `OTP_CHANNEL: 'whatsapp'` (or `'sms'`). Only the code screen's words change: Supabase makes, sends (its send hook decides SMS or WhatsApp) and checks the code either way, and `verifyOtp` is the same.
 - WhatsApp: "We've sent a 6-digit code to your WhatsApp on the number ending in 1234." and "The code comes from our Navera verification number, not our support chat." SMS keeps "Enter the 6-digit code for +91 …".
 - Both: Resend is off for 60 seconds ("Resend code in 0:45"), "Didn't get the code? WhatsApp us" under the code box opens the support chat (6385911104) with "Hi, I didn't get my Navera login code." "Code sent" shows only after the code was sent. If sending fails, the phone screen stays, with the reason in plain words and the same WhatsApp link.
 - A wrong or expired code (Supabase expires codes after 5 minutes): "That code didn't work or has expired. Please try again or tap Resend."
