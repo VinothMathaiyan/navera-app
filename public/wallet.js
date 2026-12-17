@@ -2,7 +2,7 @@
 const OFFLINE = "You're offline. Check your connection and try again.";
 const offlinePanel = (retry = 'retryload') => `<section class="wallet-panel wallet-error offline-panel" role="alert">
   <p>${OFFLINE}</p><button type="button" class="btn" data-a="${retry}">Try again</button></section>`;
-// settings.wallet_provider: 'test' (instant test top-up) or 'cashfree' (UPI through Cashfree, below)
+// settings.wallet_provider, from app_wallet: 'test' (instant test top-up) or 'cashfree' (UPI through Cashfree, below)
 const cashfreeOn = w => w?.summary?.provider === 'cashfree';
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
 const walletActive = w => S.wallet === w && S.me && (w.inline ? layerOf('qtop')?.id === w.id : w.topup ? layerOf('topup')?.id === w.id
@@ -61,7 +61,7 @@ function walletEntry(row, w) {
   const status = {pending:'Pending', failed:'Failed', expired:'Failed', succeeded:'Success'}[row.status] || '';
   const date = new Date(row.created_at).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
   const amount = (status === 'Pending' || status === 'Failed' ? '' : row.amount < 0 ? '−' : '+') + inr(Math.abs(row.amount));
-  const pending = row.status === 'pending' && (w.summary.test_mode || cashfreeOn(w));
+  const pending = row.status === 'pending' && (row.provider === 'cashfree' || w.summary.test_mode);
   const note = row.note ? `<small class="wallet-note">${esc(row.note)}</small>` : '';
   const content = `<span><strong>${esc(row.title)}</strong>${status ? ` <span class="wallet-status">${status}</span>` : ''}${note}<small>${date}</small></span>
     <span class="wallet-value">${amount}</span>`;
@@ -277,7 +277,7 @@ function cashfreeDialog(f, button) {
   if (f.stage === 'succeeded') return [`${amount} added to your wallet ✓`, '', button('walletClose', 'Done', true)];
   if (f.stage === 'pending') return ['Payment pending', `<p>We're checking your ${amount} payment. If money was taken, please don't pay again — it will show here shortly.</p>`,
     button('walletCheck', 'Check again', true) + button('walletClose', 'Done')];
-  if (f.stage === 'failed') return ['Payment failed', "<p>Payment didn't go through. No money was added.</p>",
+  if (f.stage === 'failed') return ['Payment failed', "<p>Payment didn't go through. If money was taken from your bank, it will be added to your wallet automatically.</p>",
     button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
   return ['Payment unavailable', '<p>You can still pay on delivery for your orders.</p>', // couldn't start: f.error shows the reason
     button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
@@ -287,9 +287,10 @@ document.addEventListener('visibilitychange', () => {
   const w = S.wallet, f = w?.flow;
   if (!document.hidden && f?.cf && (f.open || f.stage === 'pending') && walletActive(w)) cashfreeCheck(w, f);
 });
-// On opening the Wallet: this customer's top-ups still pending are checked (at most 3); any that settled refresh the page.
+// On opening the Wallet: this customer's Cashfree top-ups still pending are checked (at most 3); any that settled refresh the page.
+// (Unpaid Cashfree orders expire on the server after 30 minutes, so a pending one does not stay pending.)
 function cashfreeRecheck(w) {
-  if (!cashfreeOn(w) || !w.entries.some(r => r.status === 'pending')) return;
+  if (!w.entries.some(r => r.provider === 'cashfree' && r.status === 'pending')) return;
   api('/wallet/cashfree/recheck', 'POST', {})
     .then(r => r.settled && walletActive(w) && !w.flow ? fetchWalletPage(w).then(() => { if (walletActive(w) && !w.flow) render(); }) : null)
     .catch(() => {}); // offline or not reachable: the next opening tries again
@@ -330,7 +331,7 @@ const walletActions = {
   walletResume(d) {
     const w = S.wallet, row = w.entries.find(r => r.topup_id === Number(d.id) && r.status === 'pending');
     if (!row) return;
-    if (!cashfreeOn(w)) return openWalletFlow({ stage:'provider', amount:row.amount, id:row.topup_id });
+    if (row.provider !== 'cashfree') return openWalletFlow({ stage:'provider', amount:row.amount, id:row.topup_id });
     const f = { stage:'checking', amount:row.amount, id:row.topup_id, cf:true }; // a pending Cashfree top-up: ask the server
     openWalletFlow(f);
     cashfreeCheck(w, f);

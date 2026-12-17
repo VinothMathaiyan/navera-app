@@ -9,7 +9,7 @@
   "scripts": {
     "postinstall": "patch-package",
     "start": "node --env-file-if-exists=.env server.js",
-    "test": "node --no-warnings test.js && node --no-warnings test-wallet.js",
+    "test": "node --no-warnings test.js && node --no-warnings test-wallet.js && node --no-warnings test-cashfree.js",
     "android:sync": "npx cap sync android",
     "android:open": "npx cap open android"
   },

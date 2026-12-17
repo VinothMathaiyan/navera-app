@@ -54,11 +54,7 @@
   const packLabel = (size, unit) => `${size} ${unit}`;
   const productName = name => String(name || '').replace(/\s*\d+(\.\d+)?\s*(g|gm|kg|ml|l)\s*$/i, '').trim() || String(name || '');
   async function catalog() {
-    // settings.wallet_provider ('test' or 'cashfree') is read beside the catalog: app_catalog does not return it, and the
-    // settings row is readable by every signed-in customer. Unreadable: 'test', and the server's answer to a top-up corrects it.
-    const [c, s] = await Promise.all([rpc('app_catalog', {}), sb.from('settings').select('wallet_provider').limit(1).maybeSingle()]);
-    cat = c;
-    cat.wallet = { ...(cat.wallet || {}), provider: s.data?.wallet_provider === 'cashfree' ? 'cashfree' : 'test' };
+    cat = await rpc('app_catalog', {});
     const groups = {};
     for (const p of cat.products) {
       packs[p.id] = { price: Number(p.price), weekly: Number(p.weekly_price), label: packLabel(p.size, p.unit), name: productName(p.name), kind: p.kind };
@@ -229,7 +225,7 @@
   async function walletSummary() {
     const [w] = await Promise.all([walletRaw(), cat ? null : catalog()]);
     const c = cat.wallet || {};
-    return { ...funds(w), test_mode: !!c.test_mode, provider: c.provider || 'test', settings: { enabled: c.enabled !== false, min: Number(c.min), max: Number(c.max),
+    return { ...funds(w), test_mode: !!c.test_mode, provider: w.provider === 'cashfree' ? 'cashfree' : 'test', settings: { enabled: c.enabled !== false, min: Number(c.min), max: Number(c.max),
       threshold: Number(c.low_balance), recommended: Number(c.recommended), presets: (c.presets || []).map(Number) } };
   }
   // A top-up the customer left before choosing a result is still waiting for payment: it shows as Pending.
@@ -240,7 +236,7 @@
     const w = await walletRaw(), recent = q.get('view') === 'recent', limit = Math.min(50, Math.max(1, Number(q.get('limit')) || 5));
     const ledger = (w.recent || []).map(r => ({ amount: Number(r.amount), created_at: Date.parse(r.at), status: r.type === 'topup' ? 'succeeded' : undefined,
       title: title(r), ...(r.type === 'adjustment' && String(r.note || '').trim() ? { note: r.note } : {}) }));
-    const attempts = (w.attempts || []).map(t => ({ amount: Number(t.amount), created_at: Date.parse(t.at), status: topupStatus(t.status), topup_id: num(t.id), title: 'Added to wallet' }))
+    const attempts = (w.attempts || []).map(t => ({ amount: Number(t.amount), created_at: Date.parse(t.at), status: topupStatus(t.status), topup_id: num(t.id), provider: t.provider || 'test', title: 'Added to wallet' }))
       .filter(t => recent ? t.status === 'pending' : true);
     const all = [...ledger, ...attempts].sort((a, b) => b.created_at - a.created_at);
     const from = Number(q.get('before')) || 0, entries = all.slice(from, from + limit);
@@ -285,11 +281,11 @@
   // On opening the Wallet: ask once about each of this customer's top-ups still pending (newest 3, one call each).
   async function cashfreeRecheck() {
     const w = await rpc('app_wallet');
-    const open = (w.attempts || []).filter(t => t.status === 'pending').slice(0, 3);
+    const open = (w.attempts || []).filter(t => t.provider === 'cashfree' && t.status === 'pending').slice(0, 3);
     let settled = 0;
     for (const t of open) {
       try { if ((await cashfree({ action: 'check', topup_id: t.id })).status !== 'pending') settled++; }
-      catch (e) { if (e.offline) throw e; } // one that is not a Cashfree top-up (an old test one) is skipped
+      catch (e) { if (e.offline) throw e; } // one the server cannot check now is left for the next opening
     }
     return { checked: open.length, settled };
   }
