@@ -142,7 +142,7 @@ try {
   await evaluate('window.confirm = window.alert = () => { throw Error("browser popup used") }'); // the app asks in its own sheets
   await tap('nav.bottom-nav [data-t="account"]'); await until('S.loginOpen'); await settle();
   await type('#phone', '9000000002'); await tap('[data-a="otp"]'); await until('S.step===2 && !!' + q('#code')); await settle();
-  await type('#code', '123456'); await tap('[data-a="login"]');
+  await type('#code', '123456'); // six digits are checked on their own
   await until('S.me?.phone==="9000000002" && !S.loading && !S.loginOpen && !NAV.busy'); await settle();
   const left = await planNow();
   if (left) { await evaluate(`api('/subs/${left.id}','PATCH',{action:'cancel'})`); console.log('A plan left by an earlier run was cancelled first'); }

@@ -149,12 +149,12 @@ try {
     assert.equal(await evaluate('S.devCode'), '', 'no code shown on screen');
     await shot(`${from}-03-enter-code`);
     if (wrongCode) { // a wrong code: our own words, not the auth service's
-      await type('#code', '000000'); await tap('[data-a="login"]');
+      await type('#code', '000000'); // six digits are checked on their own
       await until(`document.getElementById("err").textContent===${JSON.stringify("That code didn't work or has expired. Please try again or tap Resend.")}`);
       assert.equal(await evaluate('!!S.me || !S.loginOpen'), false, 'still on the sign-in screen');
       await shot(`${from}-03b-wrong-code`);
     }
-    await type('#code', '123456'); await tap('[data-a="login"]');
+    await type('#code', '123456'); // six digits are checked on their own
     const form = 'S.loginOpen && S.step===3 && !!' + q('#signup-name');
     await until('!!S.me || ' + form);
     let created = false;

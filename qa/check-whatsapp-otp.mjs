@@ -1,4 +1,4 @@
-// Sign-in code screen for SMS and WhatsApp (OTP_CHANNEL in public/config.js): the words, the 60-second Resend countdown,
+// Sign-in code screen for SMS and WhatsApp (OTP_CHANNEL in public/config.js): the words, checking six digits on their own, the 60-second Resend countdown,
 // the WhatsApp help link, "Code sent" only after a sent code, the wrong or expired code message, and nothing private logged.
 // Local mode only (no Supabase, no SMS, no WhatsApp is sent), 360 px screenshots. The Supabase adapter's send errors are
 // checked in Node with a stand-in Supabase client, so nothing reaches DEV.
@@ -123,16 +123,40 @@ try {
   await until(`${q('#resend')}.textContent==='Resend code' && !${q('#resend')}.disabled`); // enabled once the time is up
   console.log('SMS: today\'s words, help link, "Resend code in 0:45" then enabled');
 
-  // 2. Wrong code, then an expired one: the same message, on the code screen
-  await type('#code', codes[0] === '000000' ? '111111' : '000000'); await tap('[data-a="login"]');
-  await until(`document.getElementById("err").textContent===${JSON.stringify(WRONG)}`);
+  // 2. Six digits are checked straight away: "Checking…" and disabled while it runs, sent once; a wrong code clears the box, keeps
+  // the keyboard (focus) and is not tried again on its own. The /login call is held by a stand-in fetch so the busy state can be seen.
+  const verify = () => evaluate(`[${q('[data-a="login"]')}.textContent,${q('[data-a="login"]')}.disabled]`);
+  const box = () => evaluate(`[${q('#code')}.value,document.activeElement===${q('#code')}]`);
+  assert.deepEqual(await evaluate(`[${q('#code')}.inputMode,${q('#code')}.autocomplete,${q('#code')}.type]`), ['numeric', 'one-time-code', 'text']);
+  assert.deepEqual(await verify(), ['Verify', false], 'the Verify button stays as a backup');
+  await evaluate(`(()=>{const f=window.__realFetch=window.fetch;window.__logins=0;window.fetch=(u,o)=>String(u).endsWith('/api/login')
+    ?(window.__logins++,new Promise(ok=>window.__release=ok).then(()=>f(u,o))):f(u,o)})()`);
+  const bad = codes[0] === '000000' ? '111111' : '000000';
+  await type('#code', bad.slice(0, 5)); await sleep(300);
+  assert.equal(await evaluate('__logins'), 0, 'five digits: nothing sent');
+  await type('#code', bad); await until('__logins===1');
+  assert.deepEqual(await verify(), ['Checking…', true]);
+  await shot('02a-checking', null, 'center', false);
+  await evaluate(`${q('[data-a="login"]')}.click()`); await type('#code', bad); await sleep(300); // a tap and the same six digits again
+  assert.equal(await evaluate('__logins'), 1, 'sent once while checking');
+  await evaluate('__release()'); await until(`document.getElementById("err").textContent===${JSON.stringify(WRONG)}`);
   assert.equal(await evaluate('S.step'), 2);
-  const realNow = clock.now; clock.now = () => realNow() + 601e3; // the local server's code is past its time
-  try {
-    await type('#code', codes[0]); await evaluate('document.getElementById("err").textContent=""'); await tap('[data-a="login"]');
-    await until(`document.getElementById("err").textContent===${JSON.stringify(WRONG)}`);
-  } finally { clock.now = realNow; }
+  assert.deepEqual(await box(), ['', true], 'the box is cleared and keeps focus');
+  assert.deepEqual(await verify(), ['Verify', false]);
+  await sleep(500); assert.equal(await evaluate('__logins'), 1, 'no retry on its own');
   await shot('02-wrong-or-expired-code', '#err');
+  await evaluate('window.fetch=window.__realFetch');
+  // a pasted message keeps only its six digits and is checked; here the code is past its time on the local server (expired)
+  const realNow = clock.now; clock.now = () => realNow() + 601e3;
+  try {
+    await evaluate(`document.getElementById("err").textContent="";${q('#code')}.focus()`);
+    await cdp('Input.insertText', { text: codes[0] + ' is your Navera code' });
+    await until(`document.getElementById("err").textContent===${JSON.stringify(WRONG)}`);
+    assert.deepEqual(await box(), ['', true]);
+  } finally { clock.now = realNow; }
+  await cdp('Input.insertText', { text: 'Your code is 12-34' }); // no six digits: only the digits stay, nothing is sent
+  assert.equal(await evaluate(q('#code') + '.value'), '1234'); assert.equal(await err(), '', 'typing again clears the message');
+  await type('#code', '');
 
   // 3. Resend: "Code sent" again, the countdown starts again
   await evaluate('resendAfter=0;updateResend()'); await clearToast(); clock.now = () => realNow() + 31e3; // past the local server's 30 s limit
@@ -140,7 +164,7 @@ try {
   finally { clock.now = realNow; }
   codes.push(await evaluate('S.devCode'));
   assert.equal(await toastText(), 'Code sent'); assert.match(await text('#resend'), /^Resend code in (0:59|1:00)$/);
-  console.log('Wrong and expired codes: "' + WRONG + '"; Resend sends a new code and restarts at 1:00');
+  console.log('Auto-verify: "Checking…" and sent once; wrong and expired codes: "' + WRONG + '", box cleared, focus kept; paste keeps six digits; Resend restarts at 1:00');
 
   // 4. WhatsApp: the number ending, the verification-number line, the same help link and countdown
   await tap('[data-a="back"]'); await until('S.step===1 && !!' + q('#phone'));
@@ -154,9 +178,10 @@ try {
   assert.deepEqual(await help('.otp-help'), ["Didn't get the code? WhatsApp us", HELP, '_blank']);
   assert.match(await text('#resend'), /^Resend code in (0:59|1:00)$/);
   await shot('03-whatsapp-code-screen', null);
-  await type('#code', codes.at(-1)); await tap('[data-a="login"]'); // the sign-in itself is unchanged
+  await type('#code', codes.at(-1)); // six digits sign in without a tap; the sign-in itself is unchanged
   await until('S.step===3 && !!' + q('#name'));
-  console.log('WhatsApp: "ending in 0002", the verification-number line, help link and 1:00 countdown; the code signs in');
+  assert.equal(await text('[data-a="login"]'), 'Continue', 'the new-customer screen keeps its Continue button');
+  console.log('WhatsApp: "ending in 0002", the verification-number line, help link and 1:00 countdown; six digits sign in on their own');
 
   // 5. No false success: a failed send stays on the phone screen with the reason and the help link, never "Code sent"
   await cdp('Page.reload'); await until('typeof S!=="undefined" && !!S.cat');
