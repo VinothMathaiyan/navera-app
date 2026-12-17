@@ -100,10 +100,12 @@ const OLD_STORY = `From our village to your kitchen, we bring dairy the way it w
 const SECOND_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and deliver it fresh to your doorstep the following day.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness and nutrition.`;
 // The third draft said the ghee preserved "aroma, richness and nutrition"; the claim is gone.
 const THIRD_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness and nutrition.`;
-const DEFAULT_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.`;
+// The fourth draft named "our village dairy"; the milk now comes from free-roaming cared cows (the website's wording).
+const FOURTH_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.`;
+const DEFAULT_STORY = `At Navera, freshness begins with your order. We source fresh milk from free-roaming cared cows, around 100 km away from Chennai, and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.`;
 run('insert or ignore into content values(?,?)', 'story', DEFAULT_STORY);
 // move customers still on an earlier default to the current wording; text the owner edited is left alone
-for (const old of [OLD_STORY, SECOND_STORY, THIRD_STORY]) run('update content set value=? where key=? and value=?', DEFAULT_STORY, 'story', old);
+for (const old of [OLD_STORY, SECOND_STORY, THIRD_STORY, FOURTH_STORY]) run('update content set value=? where key=? and value=?', DEFAULT_STORY, 'story', old);
 run('insert or ignore into content values(?,?)', 'certs', 'FSSAI Lic. No. 22426358000260'); // from naverafresh.in. Add organic certificate in Owner > Trust once you have it
 
 if (!one('select 1 from products')) {
@@ -338,7 +340,7 @@ function setStage(o, st) {
   if (!changed) return;
 
   const hi = `Hi ${o.name}, `;
-  if (st === 'sourced') msg(o.phone, `${hi}fresh milk has been sourced from our partner farmers for your Navera Fresh order #${o.id}.`);
+  if (st === 'sourced') msg(o.phone, `${hi}free-roaming cow milk has been sourced for your Navera Fresh order #${o.id}.`);
   if (st === 'made') msg(o.phone, `${hi}your Navera Fresh order #${o.id} is freshly made and packed. It will be on its way soon.`);
   if (st === 'out') msg(o.phone, `${hi}your Navera Fresh order #${o.id} is out for delivery today.`);
   if (st === 'delivered') {
