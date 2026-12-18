@@ -51,6 +51,7 @@
 .wallet-history .wallet-note{color:#636363;overflow-wrap:anywhere}
 .wallet-history .wallet-row-failed>div{color:var(--nv-text-muted)}
 .wallet-row-pending .wallet-status{color:#855400}
+.wallet-history .wallet-attempt .wallet-value{color:var(--nv-text-muted);font-weight:500}
 .wallet-row-success .wallet-status{color:var(--nv-green-700)}
 .wallet-heading .wallet-link{min-width:48px;min-height:44px}
 #app>.wallet-low,.orders-page>.wallet-low{margin:12px 16px}

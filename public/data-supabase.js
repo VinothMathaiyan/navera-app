@@ -232,12 +232,16 @@
   const topupStatus = st => st === 'created' ? 'pending' : st;
   const title = r => ({ topup: 'Added to wallet', order_debit: 'Order ' + (r.order || ''), refund: 'Refund for ' + (r.order || 'your order'),
     referral: 'Referral reward', welcome: 'Welcome credit', adjustment: 'Adjustment' })[r.type] || 'Wallet';
+  // Top-ups that did not go through: pending and review always; failed and expired only from the last 7 days.
+  // The same rows show in Recent transactions and in the full history.
+  const WEEK = 7 * 864e5;
+  const shownAttempt = (t, now) => (t.status !== 'failed' && t.status !== 'expired') || now - t.created_at <= WEEK;
   async function walletHistory(q) {
-    const w = await walletRaw(), recent = q.get('view') === 'recent', limit = Math.min(50, Math.max(1, Number(q.get('limit')) || 5));
+    const w = await walletRaw(), limit = Math.min(50, Math.max(1, Number(q.get('limit')) || 5)), now = Date.now();
     const ledger = (w.recent || []).map(r => ({ amount: Number(r.amount), created_at: Date.parse(r.at), status: r.type === 'topup' ? 'succeeded' : undefined,
       title: title(r), ...(r.type === 'adjustment' && String(r.note || '').trim() ? { note: r.note } : {}) }));
     const attempts = (w.attempts || []).map(t => ({ amount: Number(t.amount), created_at: Date.parse(t.at), status: topupStatus(t.status), topup_id: num(t.id), provider: t.provider || 'test', title: 'Added to wallet' }))
-      .filter(t => recent ? t.status === 'pending' : true);
+      .filter(t => shownAttempt(t, now));
     const all = [...ledger, ...attempts].sort((a, b) => b.created_at - a.created_at);
     const from = Number(q.get('before')) || 0, entries = all.slice(from, from + limit);
     return { entries, has_transactions: all.length > 0 || (w.attempts || []).length > 0, next: from + limit < all.length ? String(from + limit) : null };

@@ -57,15 +57,18 @@ document.addEventListener('input', event => {
   S.wallet.amount = event.target.value;
   syncWalletAmount();
 });
+// A top-up that did not go through never says "Added to wallet": its own words, the amount in grey and no "+".
+const ATTEMPT = { pending:['pending','Payment pending'], failed:['failed','Payment not completed – no money added'],
+  expired:['failed','Payment not completed – no money added'], review:['review','Checking with bank'] };
 function walletEntry(row, w) {
-  const status = {pending:'Pending', failed:'Failed', expired:'Failed', succeeded:'Success', review:'Checking'}[row.status] || '';
+  const attempt = ATTEMPT[row.status], status = row.status === 'succeeded' ? 'Success' : '';
   const date = new Date(row.created_at).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
-  const amount = (status === 'Pending' || status === 'Failed' || status === 'Checking' ? '' : row.amount < 0 ? '−' : '+') + inr(Math.abs(row.amount));
+  const amount = (attempt ? '' : row.amount < 0 ? '−' : '+') + inr(Math.abs(row.amount));
   const pending = row.status === 'pending' && (row.provider === 'cashfree' || w.summary.test_mode);
   const note = row.note ? `<small class="wallet-note">${esc(row.note)}</small>` : '';
-  const content = `<span><strong>${esc(row.title)}</strong>${status ? ` <span class="wallet-status">${status}</span>` : ''}${note}<small>${date}</small></span>
+  const content = `<span><strong>${esc(attempt ? attempt[1] : row.title)}</strong>${status ? ` <span class="wallet-status">${status}</span>` : ''}${note}<small>${date}</small></span>
     <span class="wallet-value">${amount}</span>`;
-  return `<li class="wallet-row-${status.toLowerCase()}">${pending ? `<button type="button" data-a="walletResume" data-id="${row.topup_id}" aria-label="View pending top-up of ${inr(row.amount)}">${content}</button>` : `<div>${content}</div>`}</li>`;
+  return `<li class="${attempt ? 'wallet-attempt wallet-row-' + attempt[0] : status ? 'wallet-row-success' : ''}">${pending ? `<button type="button" data-a="walletResume" data-id="${row.topup_id}" aria-label="View pending top-up of ${inr(row.amount)}">${content}</button>` : `<div>${content}</div>`}</li>`;
 }
 function walletList(w, full) {
   return `<section class="wallet-history" aria-label="Transactions">${full ? '' : `<div class="wallet-heading">
