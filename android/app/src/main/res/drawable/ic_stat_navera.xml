@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon for pushes: the Navera "N" with a small leaf, white on transparent (Android tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,21V6H7.3L14.2,15.6V9H17.4V21H14.1L7.2,11.4V21Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15.8,7.4C15.6,4.6 17.4,2.6 20.6,2.4C20.8,5.2 19,7.2 15.8,7.4Z" />
+</vector>

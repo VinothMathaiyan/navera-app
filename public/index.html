@@ -462,6 +462,35 @@ a.mrow{text-decoration:none}
 .sumk{font-size:13px;font-weight:700;color:var(--nv-text-muted);margin-top:8px}
 #toast.act{align-items:center;gap:12px}
 #toast button{background:none;border:0;color:#fff;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;min-height:36px;padding:0 4px}
+/* Notifications: the bell in the top bar (same 44px circle as the cart, unread count in red), the list, the banner for a
+   push that arrives while the app is open, and the question after a first order */
+.bellbtn i{background:var(--nv-danger)}
+.page-header .bellbtn{background:transparent;border:0;color:#fff}
+.page-header .bellbtn i{background:#fff;color:var(--nv-danger);border-color:var(--nv-green-700)}
+.inbox{list-style:none;margin:0;padding:0}
+.inbox li+li{border-top:1px solid var(--nv-border)}
+.inbox-item{display:flex;gap:12px;align-items:flex-start;width:100%;min-height:64px;padding:14px 16px;border:0;background:none;font:inherit;color:inherit;text-align:left}
+button.inbox-item{cursor:pointer}
+button.inbox-item:active{background:var(--nv-bg)}
+.inbox-item .icon-circle{width:36px;height:36px}
+.inbox-txt{flex:1;min-width:0}
+.inbox-title{display:block;font-size:15px;font-weight:500;line-height:1.3}
+.inbox-body{display:block;font-size:14px;color:var(--nv-text-muted);margin-top:2px}
+.inbox-time{display:block;font-size:12.5px;color:var(--nv-text-faint);margin-top:4px}
+.inbox-item.unread .inbox-title{font-weight:700}
+.inbox-item.unread .inbox-body{color:var(--nv-text);font-weight:600}
+.inbox-dot{width:9px;height:9px;border-radius:50%;background:var(--nv-green-700);flex:none;margin-top:6px}
+#pushbanner{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:calc(100% - 24px);max-width:456px;z-index:10;display:flex;background:var(--nv-card);border:1px solid var(--nv-border);border-left:4px solid var(--nv-green-700);border-radius:14px;box-shadow:0 8px 28px rgba(31,42,33,.18)}
+#pushbanner[hidden]{display:none}
+#pushbanner .nb-main{flex:1;min-width:0;display:flex;gap:10px;align-items:flex-start;border:0;background:none;font:inherit;color:inherit;text-align:left;padding:12px 4px 12px 12px;cursor:pointer}
+#pushbanner .nb-main svg{flex:none;color:var(--nv-green-700);margin-top:2px}
+#pushbanner .nb-txt{min-width:0}
+#pushbanner b{display:block;font-size:14.5px;line-height:1.3}
+#pushbanner .nb-txt span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;color:var(--nv-text-muted);margin-top:2px}
+#pushbanner .nb-x{width:44px;flex:none;border:0;background:none;color:var(--nv-text-muted);cursor:pointer;display:grid;place-items:center}
+.push-ask{margin:24px 0 0;text-align:left}
+.push-ask p{margin:0;font-size:15.5px;line-height:1.4}
+.push-ask .row{margin-top:12px}
 /* Android app (html.native, set by public/native.js): the strip under the status bar is brand green */
 html.native body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--nv-green-700);z-index:8;pointer-events:none}
 </style>
@@ -471,7 +500,9 @@ html.native body::before{content:"";position:fixed;top:0;left:0;right:0;height:e
 <div id="app"></div>
 <div id="toast" role="status" aria-atomic="true"></div>
 <div id="cart-status" class="sr-only" role="status" aria-atomic="true"></div>
+<div id="pushbanner" role="status" aria-live="polite" hidden></div>
 <script src="/config.js"></script>
+<script src="/push.js"></script>
 <script src="/vendor/supabase-js-2.120.0.js"></script>
 <script src="/data-supabase.js"></script>
 <script src="/wallet.js"></script>
@@ -579,7 +610,8 @@ const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: ''
 const ME = () => S.me || GUEST_ME;
 const S = { offline: false, loading: true, guestSlots: [], manage: null, manageBreak: null, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: SUPA ? '' : localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
   sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, confirmOrder: null,
-  calOpen: false, datesOpen: false }; // Home schedule and a plan's upcoming dates: closed on each launch, kept while the app is open
+  calOpen: false, datesOpen: false, // Home schedule and a plan's upcoming dates: closed on each launch, kept while the app is open
+  bell: 0, inbox: null, pushState: null, pushAsk: false }; // notifications: unread count, the open list, this phone's push state, the ask after an order
 
 async function api(p, m = 'GET', b) {
   if (SUPA) {
@@ -750,6 +782,8 @@ function applyNav(tab, L, d, how) {
   }
   if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; S.ap = null; }
   if (enteredSub && sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
+  if (enteredSub && sub === 'inbox') loadInbox(); // opening the list marks everything read
+  if (enteredSub && sub === 'notifications') refreshPushState();
   render();
   if (topScreen()?.k === 'co' && (leftWallet || !before.some(l => l.k === 'co'))) updateCheckoutFunds(leftWallet && wallet.added && !wallet.inline ? payBefore : null); // funds may have changed elsewhere
   if (how === 'open') {
@@ -768,6 +802,7 @@ function logout(then = null) {
   if (SUPA) NaveraData.signOut();
   S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1;
   S.dayReqSent = false; S.changeDay = null; S.cal = null; // the next person on this phone starts fresh
+  S.bell = 0; S.inbox = null; S.pushAsk = false; hideBanner(); // NaveraData.signOut takes this phone's push token off the account
   if (NAV.busy) { NAV.pending = { tab: 'shop', then }; return; }
   nav.tab('shop', then);
 }
@@ -785,14 +820,19 @@ async function load() {
     await refresh();
     S.loading = false;
     if (!S.me.community_id) nav.open({ k: 'sub', s: 'profile' }); else render();
+    pushSignedIn();
   } catch (e) { S.loading = false; render(); if (!e.offline) throw e; }
+  finally { appReady(); }
 }
+// The app has its first screen: a push tapped while the app was closed can open what it is about.
+let appReady; const appStarted = new Promise(ok => { appReady = ok; });
 // "Try again" on the offline message: reload the data behind the screen that is open.
 async function reloadScreen() {
   if (!S.cat || (S.token && !S.me)) return load();
   if (!S.me) { const r = await Promise.all([api('/catalog'), api('/trust')]); [S.cat, S.trust] = r; await loadGuestSlots(); return render(); }
   await refresh();
   if (S.sub === 'refer' && !SUPA) S.refs = await api('/referrals'); // Supabase mode: the page says Coming soon
+  if (S.sub === 'inbox' && (!S.inbox || S.inbox.error)) loadInbox();
   if (topScreen()?.k === 'co') updateCheckoutFunds();
   render();
 }
@@ -1218,6 +1258,10 @@ function donePage() {
     <div class="done-ico">${ICO.check(36)}</div>
     <h2>${title}</h2>
     <p class="done-next" style="margin-top:6px;font-size:16px">${line}</p>
+    ${S.pushAsk ? `<section class="card push-ask" aria-labelledby="push-ask-q"><div class="pb">
+      <p id="push-ask-q"><b>Get updates when your paneer is prepared and on its way?</b></p>
+      <div class="row"><button class="btn" data-a="pushallow">Allow</button><button class="btn ghost" data-a="pushlater">Not now</button></div>
+    </div></section>` : ''}
   </div>
   <div class="ctabar"><button class="btn full" data-a="donego">View in Deliveries</button></div>`;
 }
@@ -1749,12 +1793,143 @@ function notifView() {
   const n = S.me.notif || {};
   const row = (k, t, h, on, locked, first) => `<div class="line" style="${first ? '' : 'border-top:1px solid var(--nv-border)'}"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div></div>
     ${locked ? '<span class="always">Always on</span>' : `<label class="switch"><input type="checkbox" ${on ? 'checked' : ''} data-a="notif" data-k="${k}" aria-label="${t}"><span></span></label>`}</div>`;
-  return `<div style="padding-top:16px"><section class="card"><div class="pb">
+  return `<div style="padding-top:16px">${pushCard()}
+    ${SUPA ? `<section class="card"><button class="rowbtn" data-a="bell"><span>Your notifications</span>${ICO['chevron-right'](20)}</button></section>` : ''}
+    <section class="card"><div class="pb">
     ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered, so you never miss your order.', true, true, true)}
     ${row('sub_reminders', 'Weekly plan reminders', 'A reminder before each weekly delivery is prepared, so you can change or skip it.', n.sub_reminders !== false)}
     ${row('offers', 'News and offers', 'Occasional updates from Navera Fresh.', n.offers !== false)}
   </div></section></div>`;
 }
+
+// ---------- notifications ----------
+// Android app only: are pushes on for this phone? Off (never asked): Turn on asks. Blocked: only the phone's settings can undo it.
+function pushCard() {
+  if (!window.NaveraPush?.available) return '';
+  const st = S.pushState;
+  const [line, btn] = st === 'on' ? ['On. Order updates come to this phone.', '']
+    : st === 'off' ? ['Off. Turn them on to hear when your paneer is prepared and on its way.', '<button class="btn sm" data-a="pushon">Turn on notifications</button>']
+    : st === 'blocked' ? NaveraPush.canOpenSettings ? ['Blocked in your phone’s settings. Turn them on there to get order updates.', '<button class="btn sm" data-a="pushsettings">Open phone settings</button>']
+      : ['Blocked. Turn them on in your phone’s Settings › Apps › Navera Fresh › Notifications.', '']
+    : ['Checking…', ''];
+  return `<section class="card"><div class="pb">
+    <div class="line" style="padding-top:0"><div style="min-width:0"><b style="font-size:15px">Notifications on this phone</b><div class="muted">${line}</div></div>${st === 'on' ? '<span class="always">On</span>' : ''}</div>
+    ${btn ? `<div style="margin-top:6px">${btn}</div>` : ''}
+  </div></section>`;
+}
+async function refreshPushState() {
+  if (!window.NaveraPush?.available) return;
+  const st = await NaveraPush.state(), was = S.pushState;
+  S.pushState = st;
+  if (st === 'on' && was !== 'on' && S.me) NaveraPush.start(); // turned on in the phone's settings: register this phone now
+  if (st !== was && S.sub === 'notifications' && topScreen()?.k === 'sub') render();
+}
+// Signed in (app start, or just now): this phone's token goes to the account, and the bell gets its count.
+function pushSignedIn() {
+  if (!SUPA || !S.me) return;
+  loadBell();
+  refreshPushState();
+  window.NaveraPush?.start();
+}
+window.NaveraPush?.onToken(token => { if (SUPA && S.token) api('/push/register', 'POST', { token }).catch(() => {}); });
+async function loadBell() {
+  if (!SUPA || !S.me) return;
+  try {
+    const r = await api('/notifications?limit=30');
+    if (!S.me || S.sub === 'inbox') return; // the open list has just marked everything read
+    if (S.bell !== r.unread) { S.bell = r.unread; updateBell(); }
+  } catch { /* offline: the count stays until the next try */ }
+}
+// the bell changes in place: no redraw of the screen under it
+function updateBell() { for (const b of document.querySelectorAll('.bellbtn')) b.outerHTML = bellBtn(); }
+// "2 h ago"; older than a week, the date
+function ago(ms) {
+  if (!ms) return '';
+  const s = Math.max(0, (Date.now() - ms) / 1000), d = Math.floor(s / 86400);
+  return s < 60 ? 'Just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago`
+    : d === 1 ? 'Yesterday' : d < 7 ? `${d} days ago` : TS(ms).replace(/,.*$/, '');
+}
+const NOTICE_ICON = { milk_sourced: 'droplet', out_for_delivery: 'package', delivered: 'check', plan_reminder: 'repeat', admin: 'bell' };
+// a notification leads somewhere when it is about an order or the weekly plan; a message from Navera (admin) is read here
+const noticeOpens = n => !!n.order_id || n.kind === 'plan_reminder';
+function inboxView() {
+  const b = S.inbox;
+  if (!b || b.loading) return skeletonView('inbox');
+  if (b.error) return `<div class="pad" style="padding-top:16px">${b.error === OFFLINE ? offlinePanel() : `<p class="err">${esc(b.error)}</p>`}</div>`;
+  if (!b.items.length) return `<div style="padding-top:16px"><section class="card"><div class="empty"><div class="empty-icon">${ICO.bell(24)}</div>
+    <h2 style="font-size:18px">No notifications yet</h2><p class="muted" style="margin-top:4px">We’ll tell you here when your paneer is prepared and on its way.</p></div></section></div>`;
+  const item = (n, i) => {
+    const tag = noticeOpens(n) ? 'button' : 'div', ic = ICO[NOTICE_ICON[n.kind] || 'bell'];
+    return `<li><${tag} ${tag === 'button' ? `type="button" data-a="inboxitem" data-i="${i}"` : ''} class="inbox-item${n.read ? '' : ' unread'}">
+      <span class="icon-circle" aria-hidden="true">${ic(18)}</span>
+      <span class="inbox-txt">${n.read ? '' : '<span class="sr-only">Unread: </span>'}<span class="inbox-title">${esc(n.title)}</span>${n.body ? `<span class="inbox-body">${esc(n.body)}</span>` : ''}
+        <span class="inbox-time" title="${esc(TS(n.at))}">${ago(n.at)}</span></span>
+      ${n.read ? '' : '<span class="inbox-dot" aria-hidden="true"></span>'}</${tag}></li>`;
+  };
+  return `<div style="padding-top:16px"><section class="card"><ul class="inbox">${b.items.map(item).join('')}</ul></section></div>`;
+}
+// Opening the list: newest first, unread in bold as they were; then everything is marked read and the bell goes to 0.
+async function loadInbox() {
+  const box = S.inbox = { loading: true, items: [], error: '' };
+  try {
+    const r = await api('/notifications?limit=30');
+    if (S.inbox !== box) return;
+    Object.assign(box, { loading: false, items: r.items });
+    if (r.unread > 0 || r.items.some(n => !n.read)) await api('/notifications/read', 'POST', {});
+    S.bell = 0;
+    window.NaveraPush?.clearDelivered(); // and the phone's notification list
+  } catch (e) {
+    if (S.inbox !== box) return;
+    if (box.loading) Object.assign(box, { loading: false, error: e.offline ? OFFLINE : e.message });
+  }
+  if (S.inbox !== box) return;
+  if (S.sub === 'inbox' && topScreen()?.k === 'sub') render(); else updateBell();
+}
+// Where a notification leads: an order opens (delivered and not rated yet: its rating sheet, over the order); a plan
+// reminder opens the weekly plan; anything else opens the Notifications list. fromList: tapped in the list, which stays
+// under it for Back; otherwise a push (tapped in the phone's list, or the in-app banner).
+async function openNotice(n, fromList = false) {
+  if (!S.me) return;
+  if (n.notification_id && !fromList) api('/notifications/read', 'POST', { ids: [n.notification_id] }).then(loadBell).catch(() => {});
+  if (n.kind === 'plan_reminder') return act.openplan();
+  const id = typeof n.order_id === 'number' ? n.order_id : n.order_id ? NaveraData.orderNum(n.order_id) : null;
+  if (!id) { if (S.sub !== 'inbox') nav.tab('account', () => nav.open({ k: 'sub', s: 'inbox' })); return; }
+  if (!fromList || !S.orders.some(o => o.id === id)) await refresh().catch(() => {}); // a push: the order has just moved on
+  const o = S.orders.find(x => x.id === id);
+  if (!o) return toast('That order is no longer in your recent list');
+  const rate = n.kind === 'delivered' && o.status === 'delivered' && !o.reviewed;
+  const show = () => { nav.open({ k: 'detail', o: id }); if (rate) nav.open({ k: 'review', o: id }); };
+  if (fromList) show(); else nav.tab('deliveries', show);
+}
+// A push while the app is open: a small banner at the top for 6 seconds (tap opens it), and the bell's count goes up.
+function showBanner(n) {
+  const el = document.getElementById('pushbanner');
+  el.innerHTML = `<button type="button" class="nb-main" data-a="bannertap">${ICO.bell(18)}<span class="nb-txt"><b>${esc(n.title || 'Navera Fresh')}</b>${n.body ? `<span>${esc(n.body)}</span>` : ''}</span></button>
+    <button type="button" class="nb-x" data-a="bannerclose" aria-label="Dismiss"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`;
+  showBanner.n = n; el.hidden = false;
+  clearTimeout(showBanner.t); showBanner.t = setTimeout(hideBanner, 6000);
+}
+function hideBanner() { clearTimeout(showBanner.t); showBanner.n = null; const el = document.getElementById('pushbanner'); if (el) { el.hidden = true; el.innerHTML = ''; } }
+window.NaveraPush?.onReceived(n => {
+  if (!S.me) return;
+  if (!document.hidden) showBanner(n);
+  if (S.sub === 'inbox' && topScreen()?.k === 'sub') loadInbox(); else loadBell();
+  if (n.order_id && pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); // Deliveries shows the new step
+});
+window.NaveraPush?.onTapped(async n => { await appStarted; if (SUPA && S.me) { hideBanner(); openNotice(n); } });
+// After a first order or plan is saved: Android 13+ asks before any notification, so ask here, once, with our own line first.
+// "Not now" is not asked again; Account › Notifications can turn them on later.
+async function askAfterOrder() {
+  if (!SUPA || !window.NaveraPush?.available || !S.me) return;
+  const st = await NaveraPush.state();
+  S.pushState = st;
+  if (st === 'on') return NaveraPush.start();
+  if (st !== 'off' || localStorage.nv_push_asked) return;
+  S.pushAsk = true;
+  if (topScreen()?.k === 'done') render();
+}
+const pushAsked = () => { try { localStorage.nv_push_asked = '1'; } catch { /* private mode */ } };
+const PUSH_LATER = 'You can turn on notifications any time in Account › Notifications.';
 
 // the address as a title and, for a listed apartment, its flat underneath; nothing is shown for a part left empty
 function addrBlock(m) {
@@ -1787,7 +1962,7 @@ function accountView() {
     ${row(ICO['map-pin'](20), 'Saved addresses', S.me.community_id ? esc(addrLine(S.me)) : 'Add your delivery address', go_('addresses'))}
     ${row(ICO.repeat(20), PLAN_NAME, S.subs.length ? 'Pause, change or cancel your weekly plan' : 'Get paneer every week', 'data-a="openplan"')}
     ${row(ICO.gift(20), 'Refer &amp; earn', SUPA ? SOON : `Get ${inr(bonus)} for every friend`, SUPA ? 'data-a="soon" data-s="refer"' : go_('refer'))}
-    ${row(ICO.bell(20), 'Notification preferences', 'Order updates and reminders', go_('notifications'))}
+    ${row(ICO.bell(20), 'Notifications', 'Order updates and reminders', go_('notifications'))}
   </div>
   <div class="sect-title">Help and information</div>
   <div class="menu" style="margin-top:8px">
@@ -1922,9 +2097,15 @@ const WA_LINE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#25D366
 function waBtn() {
   return `<a class="wabtn" href="${waLink('Hi Navera, I need help.')}" target="_blank" rel="noopener" aria-label="Chat with Navera Fresh on WhatsApp">${WA_LINE}</a>`;
 }
-const topBtns = withCart => `<div class="hbtns">${waBtn()}${withCart ? cartBtn() : ''}</div>`;
+// the bell: signed in (Supabase mode), with the number of unread notifications
+function bellBtn() {
+  if (!SUPA || !S.me) return '';
+  const n = S.bell;
+  return `<button type="button" class="cartbtn bellbtn" data-a="bell" aria-label="Notifications${n ? `, ${n} unread` : ''}">${ICO.bell(22)}${n ? `<i>${n > 9 ? '9+' : n}</i>` : ''}</button>`;
+}
+const topBtns = withCart => `<div class="hbtns">${waBtn()}${bellBtn()}${withCart ? cartBtn() : ''}</div>`;
 const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView],
-  addresses: ['Saved addresses', addressesView], notifications: ['Notification preferences', notifView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
+  addresses: ['Saved addresses', addressesView], notifications: ['Notifications', notifView], inbox: ['Notifications', inboxView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
 // Supabase mode: Refer & Earn says it is coming (round C) instead of loading referrals that are not connected yet
 function soonPage() {
   return `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Refer &amp; Earn</h1>${topBtns(true)}</div>
@@ -2241,6 +2422,7 @@ const act = {
       const finish = (id, kind, date = b.date) => {
         S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false;
         finishOrder({ kind, id, date });
+        askAfterOrder();
       };
 
       if (!sub && S.co.pay === 'upi') {
@@ -2284,6 +2466,7 @@ const act = {
       const r = await api(`/subs/${plan.id}`, 'PATCH', { action: 'add', items: weekly, extra: once, date: pending.date, pay: S.co.pay });
       S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false;
       finishOrder({ kind: 'add', id: plan.id, date: r.added_from });
+      askAfterOrder();
       await refresh();
     } catch (e) {
       S.busy = false;
@@ -2529,6 +2712,26 @@ const act = {
     finally { r.sending = false; }
   },
   logout: () => logout(),
+  // ---- notifications ----
+  bell() { if (S.me) nav.open({ k: 'sub', s: 'inbox' }); },
+  inboxitem(d) { const n = S.inbox?.items[+d.i]; if (n) openNotice(n, true); },
+  bannertap() { const n = showBanner.n; hideBanner(); if (n) openNotice(n); },
+  bannerclose() { hideBanner(); },
+  async pushallow(d, button) { // the ask after a first order: Android's own question follows
+    if (button.disabled) return;
+    button.disabled = true; pushAsked();
+    const st = await NaveraPush.ask();
+    S.pushAsk = false; S.pushState = st; render();
+    toast(st === 'on' ? 'Notifications are on. We’ll tell you when your order moves.' : PUSH_LATER);
+  },
+  pushlater() { pushAsked(); S.pushAsk = false; render(); toast(PUSH_LATER); },
+  async pushon(d, button) { // Account › Notifications: Turn on
+    if (button.disabled) return;
+    button.disabled = true; pushAsked();
+    S.pushState = await NaveraPush.ask(); render();
+    if (S.pushState === 'on') toast('Notifications are on');
+  },
+  pushsettings() { NaveraPush.openSettings(); }, // coming back to the app checks again (visibilitychange)
 };
 const againLines = id => (S.orders.find(x => x.id === id)?.lines || []).filter(l => variant(l.variant_id));
 function fillAgain(id, replace, fromSheet) {
@@ -2643,6 +2846,8 @@ async function syncBalance() {
   } catch { /* offline: try again next time */ }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncBalance(); });
+// back in the app: pushes that came while it was away count on the bell; back from the phone's settings, the new state shows
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me) { loadBell(); refreshPushState(); } });
 addEventListener('offline', () => { S.offline = true; showOfflineBar(); });
 addEventListener('online', () => { // back online: drop the message; a screen that had nothing to show loads again
   if (!S.offline) return;

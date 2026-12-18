@@ -3,4 +3,6 @@
     <!-- Navera Fresh brand colours (same as public/index.html) -->
     <color name="navera_cream">#F8F6F0</color>
     <color name="navera_green">#2F5D3A</color>
+    <!-- push notifications: the small icon and app name are tinted with this -->
+    <color name="navera_notification">#1F4D2B</color>
 </resources>
