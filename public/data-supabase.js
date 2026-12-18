@@ -5,6 +5,8 @@
 // Round B: the wallet (balance, transactions, Add money with test payments or Cashfree UPI, paying orders from the wallet).
 // Round C: the weekly plan (start, change items, day and payment, skip, pause, resume, cancel), day requests and ratings.
 // Delete account: app_delete_account_check and app_delete_account (local mode has no account deletion).
+// Notifications: the bell's list (app_notifications, app_notifications_read) and this phone's push token
+// (app_push_register on sign-in, app_push_unregister on sign-out).
 // Not in the database yet: Refer & Earn (it says "Coming soon").
 (() => {
   const cfg = window.NAVERA_CONFIG || {};
@@ -134,8 +136,16 @@
   // the area named "Other": a customer whose apartment is not listed (their apartment name and address are optional)
   const isOther = cid => { const id = uuid(cid); return !!id && /^\s*other\s*$/i.test(cat?.areas.find(a => a.id === id)?.name || ''); };
   const hasSession = async () => !!(await sb.auth.getSession()).data.session;
-  // scope 'local' clears the session saved on this phone without asking the server, so it works offline too
-  const signOut = () => { verified = null; return sb.auth.signOut({ scope: 'local' }).catch(() => {}); };
+  // scope 'local' clears the session saved on this phone without asking the server, so it works offline too.
+  // First, while still signed in, this phone's push token is taken off the account (2.5 s at most; offline it cannot be,
+  // and the account's pushes may then still reach this phone until another account registers it).
+  async function signOut() {
+    verified = null;
+    const token = window.NaveraPush?.token();
+    if (token && (await sb.auth.getSession()).data.session)
+      await Promise.race([sb.rpc('app_push_unregister', { p_token: token }), new Promise(ok => setTimeout(ok, 2500))]).catch(() => {});
+    return sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  }
 
   // ---- profile ----
   async function customer() {
@@ -394,6 +404,18 @@
   }
   const deleteAccount = () => rpc('app_delete_account');
 
+  // ---- notifications: the bell's list, newest first; kind is milk_sourced, out_for_delivery, delivered, plan_reminder or admin ----
+  async function notifications(q) {
+    const r = await rpc('app_notifications', { p_limit: Math.min(50, Math.max(1, Number(q.get('limit')) || 30)) });
+    return { unread: Number(r?.unread) || 0, items: (r?.items || []).map(n => ({ id: n.id, kind: n.kind || 'admin', title: n.title || '', body: n.body || '',
+      order_ref: n.order || null, order_id: n.order_id ? num(n.order_id) : null, at: Date.parse(n.at) || null, read: !!n.read })) };
+  }
+  // no ids: every notification is marked read (opening the list)
+  const notificationsRead = b => rpc('app_notifications_read', { p_ids: Array.isArray(b.ids) && b.ids.length ? b.ids : null });
+  const pushRegister = b => rpc('app_push_register', { p_token: String(b.token), p_platform: 'android' });
+  // an order's uuid in a push, as the number this phone uses for it (the same one the orders list gives it)
+  const orderNum = u => u ? num(u) : null;
+
   // ---- the same routes as server.js ----
   async function api(path, method = 'GET', body = {}) {
     const [p, qs] = path.split('?'), q = new URLSearchParams(qs || ''), b = body || {};
@@ -425,7 +447,10 @@
     if (is('POST', '/reviews')) return rateOrder(b);
     if (is('GET', '/account/delete-check')) return deleteAccountCheck();
     if (is('POST', '/account/delete')) return deleteAccount();
+    if (is('GET', '/notifications')) return notifications(q);
+    if (is('POST', '/notifications/read')) return notificationsRead(b);
+    if (is('POST', '/push/register')) return pushRegister(b);
     return fail(COMING_SOON, 501); // Refer & Earn and anything else not in the database yet
   }
-  window.NaveraData = { source: 'supabase', api, hasSession, signOut, deleteAccountCheck, deleteAccount };
+  window.NaveraData = { source: 'supabase', api, hasSession, signOut, deleteAccountCheck, deleteAccount, orderNum };
 })();

@@ -2,3 +2,5 @@
 .env
 navera.db
 node_modules/
+# Firebase config for the Android app: not a secret, but this repo is public, so each machine keeps its own copy
+android/app/google-services.json
