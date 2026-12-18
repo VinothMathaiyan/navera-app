@@ -405,13 +405,18 @@
   const deleteAccount = () => rpc('app_delete_account');
 
   // ---- notifications: the bell's list, newest first; kind is milk_sourced, out_for_delivery, delivered, plan_reminder or admin ----
-  async function notifications(q) {
-    const r = await rpc('app_notifications', { p_limit: Math.min(50, Math.max(1, Number(q.get('limit')) || 30)) });
+  async function notifications(q, given = null) {
+    const r = given || await rpc('app_notifications', { p_limit: Math.min(50, Math.max(1, Number(q.get('limit')) || 30)) });
     return { unread: Number(r?.unread) || 0, items: (r?.items || []).map(n => ({ id: n.id, kind: n.kind || 'admin', title: n.title || '', body: n.body || '',
       order_ref: n.order || null, order_id: n.order_id ? num(n.order_id) : null, at: Date.parse(n.at) || null, read: !!n.read })) };
   }
-  // no ids: every notification is marked read (opening the list)
-  const notificationsRead = b => rpc('app_notifications_read', { p_ids: Array.isArray(b.ids) && b.ids.length ? b.ids : null });
+  // no ids: every notification is marked read (opening the list). The answer is the server's list after that, so the
+  // dots and the bell show what the server has, not what this phone assumes: the read call's own list when it gives
+  // one, otherwise the list read again.
+  async function notificationsRead(b) {
+    const r = await rpc('app_notifications_read', { p_ids: Array.isArray(b.ids) && b.ids.length ? b.ids : null });
+    return notifications(new URLSearchParams({ limit: String(b.limit || 30) }), r && Array.isArray(r.items) ? r : null);
+  }
   const pushRegister = b => rpc('app_push_register', { p_token: String(b.token), p_platform: 'android' });
   // an order's uuid in a push, as the number this phone uses for it (the same one the orders list gives it)
   const orderNum = u => u ? num(u) : null;

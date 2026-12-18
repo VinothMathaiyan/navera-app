@@ -482,6 +482,14 @@ button.inbox-item:active{background:var(--nv-bg)}
 .inbox-dot{width:9px;height:9px;border-radius:50%;background:var(--nv-green-700);flex:none;margin-top:6px}
 #pushbanner{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:calc(100% - 24px);max-width:456px;z-index:10;display:flex;background:var(--nv-card);border:1px solid var(--nv-border);border-left:4px solid var(--nv-green-700);border-radius:14px;box-shadow:0 8px 28px rgba(31,42,33,.18)}
 #pushbanner[hidden]{display:none}
+#ptr{position:fixed;left:50%;top:0;z-index:4;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--nv-card);border:1px solid var(--nv-border);box-shadow:0 4px 14px rgba(31,42,33,.14);color:var(--nv-green-700);font-size:13.5px;font-weight:600;pointer-events:none;opacity:0;transform:translate(-50%,-60px)}
+#ptr.on{opacity:1}
+#ptr.back{transition:transform .2s,opacity .2s}
+#ptr svg{transition:transform .15s}
+#ptr.ready svg{transform:rotate(180deg)}
+#ptr.busy svg{animation:ptrspin .8s linear infinite}
+@keyframes ptrspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#ptr.busy svg{animation:none}#ptr.back,#ptr svg{transition:none}}
 #pushbanner .nb-main{flex:1;min-width:0;display:flex;gap:10px;align-items:flex-start;border:0;background:none;font:inherit;color:inherit;text-align:left;padding:12px 4px 12px 12px;cursor:pointer}
 #pushbanner .nb-main svg{flex:none;color:var(--nv-green-700);margin-top:2px}
 #pushbanner .nb-txt{min-width:0}
@@ -501,6 +509,7 @@ html.native body::before{content:"";position:fixed;top:0;left:0;right:0;height:e
 <div id="toast" role="status" aria-atomic="true"></div>
 <div id="cart-status" class="sr-only" role="status" aria-atomic="true"></div>
 <div id="pushbanner" role="status" aria-live="polite" hidden></div>
+<div id="ptr" role="status" aria-live="polite"></div>
 <script src="/config.js"></script>
 <script src="/push.js"></script>
 <script src="/vendor/supabase-js-2.120.0.js"></script>
@@ -782,7 +791,9 @@ function applyNav(tab, L, d, how) {
   }
   if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; S.ap = null; }
   if (enteredSub && sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
-  if (enteredSub && sub === 'inbox') loadInbox(); // opening the list marks everything read
+  // the Notifications list comes fresh from the server each time it is shown: opened, or come back to from an order
+  const wasTop = before.findLast(l => SCREENS.has(l.k)), isInbox = l => l?.k === 'sub' && l.s === 'inbox';
+  if (isInbox(topScreen()) && !isInbox(wasTop)) loadInbox(); // and opening it marks everything read
   if (enteredSub && sub === 'notifications') refreshPushState();
   render();
   if (topScreen()?.k === 'co' && (leftWallet || !before.some(l => l.k === 'co'))) updateCheckoutFunds(leftWallet && wallet.added && !wallet.inline ? payBefore : null); // funds may have changed elsewhere
@@ -832,7 +843,7 @@ async function reloadScreen() {
   if (!S.me) { const r = await Promise.all([api('/catalog'), api('/trust')]); [S.cat, S.trust] = r; await loadGuestSlots(); return render(); }
   await refresh();
   if (S.sub === 'refer' && !SUPA) S.refs = await api('/referrals'); // Supabase mode: the page says Coming soon
-  if (S.sub === 'inbox' && (!S.inbox || S.inbox.error)) loadInbox();
+  if (inboxShown()) loadInbox();
   if (topScreen()?.k === 'co') updateCheckoutFunds();
   render();
 }
@@ -1840,6 +1851,8 @@ async function loadBell() {
     if (S.bell !== r.unread) { S.bell = r.unread; updateBell(); }
   } catch { /* offline: the count stays until the next try */ }
 }
+// the Notifications list is the screen on top
+const inboxShown = () => S.sub === 'inbox' && topScreen()?.k === 'sub';
 // the bell changes in place: no redraw of the screen under it
 function updateBell() { for (const b of document.querySelectorAll('.bellbtn')) b.outerHTML = bellBtn(); }
 // "2 h ago"; older than a week, the date
@@ -1868,22 +1881,31 @@ function inboxView() {
   };
   return `<div style="padding-top:16px"><section class="card"><ul class="inbox">${b.items.map(item).join('')}</ul></section></div>`;
 }
-// Opening the list: newest first, unread in bold as they were; then everything is marked read and the bell goes to 0.
-async function loadInbox() {
-  const box = S.inbox = { loading: true, items: [], error: '' };
-  try {
-    const r = await api('/notifications?limit=30');
+// The Notifications list always comes from the server: when it is opened or come back to, when the app returns to the
+// foreground, on pull-to-refresh and when a push arrives while it is open. Newest first, unread in bold; then everything
+// is marked read, and the dots and the bell show the server's answer to that (still unread there: still a dot here).
+// pulled: the customer pulled to refresh, so a failure says so; otherwise the list on screen just stays.
+async function loadInbox(pulled = false) {
+  const prev = S.inbox, shown = !!prev && !prev.loading && !prev.error;
+  const box = S.inbox = { loading: !shown, items: shown ? prev.items : [], error: '' }; // a list on screen stays while it refreshes
+  const showing = () => S.inbox === box && S.sub === 'inbox' && topScreen()?.k === 'sub';
+  const take = r => { box.items = r.items; S.bell = r.unread; if (showing()) render(); else updateBell(); };
+  let r;
+  try { r = await api('/notifications?limit=30'); } catch (e) {
     if (S.inbox !== box) return;
-    Object.assign(box, { loading: false, items: r.items });
-    if (r.unread > 0 || r.items.some(n => !n.read)) await api('/notifications/read', 'POST', {});
-    S.bell = 0;
-    window.NaveraPush?.clearDelivered(); // and the phone's notification list
-  } catch (e) {
-    if (S.inbox !== box) return;
-    if (box.loading) Object.assign(box, { loading: false, error: e.offline ? OFFLINE : e.message });
+    if (!shown) { box.loading = false; box.error = e.offline ? OFFLINE : e.message; if (showing()) render(); }
+    else if (pulled) toast(e.offline ? 'You’re offline. Showing what was here before.' : e.message);
+    return;
   }
   if (S.inbox !== box) return;
-  if (S.sub === 'inbox' && topScreen()?.k === 'sub') render(); else updateBell();
+  box.loading = false; take(r);
+  if (!(r.unread > 0 || r.items.some(n => !n.read))) return;
+  try {
+    const after = await api('/notifications/read', 'POST', {}); // the list as the server has it now
+    if (S.inbox !== box) return;
+    take(after);
+    window.NaveraPush?.clearDelivered(); // and the phone's own notification list
+  } catch { /* not marked read: the dots stay, as the server still has them */ }
 }
 // Where a notification leads: an order opens (delivered and not rated yet: its rating sheet, over the order); a plan
 // reminder opens the weekly plan; anything else opens the Notifications list. fromList: tapped in the list, which stays
@@ -1913,7 +1935,7 @@ function hideBanner() { clearTimeout(showBanner.t); showBanner.n = null; const e
 window.NaveraPush?.onReceived(n => {
   if (!S.me) return;
   if (!document.hidden) showBanner(n);
-  if (S.sub === 'inbox' && topScreen()?.k === 'sub') loadInbox(); else loadBell();
+  inboxShown() ? loadInbox() : loadBell(); // the open list gets the new one at the top; otherwise the bell counts it
   if (n.order_id && pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); // Deliveries shows the new step
 });
 window.NaveraPush?.onTapped(async n => { await appStarted; if (SUPA && S.me) { hideBanner(); openNotice(n); } });
@@ -2847,7 +2869,44 @@ async function syncBalance() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncBalance(); });
 // back in the app: pushes that came while it was away count on the bell; back from the phone's settings, the new state shows
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me) { loadBell(); refreshPushState(); } });
+// Pull-to-refresh on the Notifications list: pull down from the top of the list and let go once it says "Release to
+// refresh". The pill shows under the header and follows the finger.
+(() => {
+  const el = document.getElementById('ptr'), FAR = 70, MAX = 110;
+  const ARROW = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m-6-6 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const SPIN = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+  let y0 = null, pull = 0, top = 0, busy = false;
+  const show = (d, cls, html) => {
+    el.className = cls; el.innerHTML = html || '';
+    el.style.transform = `translate(-50%,${cls ? top + d - 44 : -60}px)`;
+  };
+  const hide = () => { el.className = 'back'; el.style.transform = 'translate(-50%,-60px)'; el.innerHTML = ''; };
+  addEventListener('touchstart', e => {
+    y0 = null;
+    if (busy || !S.me || !inboxShown() || scrollY > 0 || e.touches.length !== 1 || document.querySelector('dialog[open]')) return;
+    y0 = e.touches[0].clientY; pull = 0; top = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
+  }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0;
+    if (scrollY > 0) { y0 = null; return hide(); }
+    pull = Math.max(0, Math.min(MAX, dy * 0.5));
+    if (pull < 8) return hide();
+    const ready = pull >= FAR;
+    show(pull, ready ? 'on ready' : 'on', ARROW + (ready ? 'Release to refresh' : 'Pull to refresh'));
+  }, { passive: true });
+  const end = async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (pull < FAR || !inboxShown()) return hide();
+    busy = true; show(FAR, 'on busy back', SPIN + 'Refreshing…');
+    try { await loadInbox(true); } finally { busy = false; hide(); }
+  };
+  addEventListener('touchend', end, { passive: true });
+  addEventListener('touchcancel', () => { y0 = null; hide(); }, { passive: true });
+})();
+// back in the foreground: the open Notifications list (or else the bell) and the push state come fresh from the server
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me) { inboxShown() ? loadInbox() : loadBell(); refreshPushState(); } });
 addEventListener('offline', () => { S.offline = true; showOfflineBar(); });
 addEventListener('online', () => { // back online: drop the message; a screen that had nothing to show loads again
   if (!S.offline) return;
