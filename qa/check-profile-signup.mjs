@@ -171,12 +171,12 @@ try {
   await tap('#sarea-list .area-other'); await until('!!' + q('#saddr'));
   assert.equal(await evaluate('!!' + q('#sarea-suggest')), false);
   const fields = await evaluate(`[...document.querySelectorAll('#sarea-more label')].map(l=>l.textContent)`);
-  assert.deepEqual(fields, ['Apartment / community name (optional)', 'Full address (optional)', 'Flat / house no. (optional)']);
+  assert.deepEqual(fields, ['Apartment / community name', 'Flat / block / street (optional)', 'Flat / house no. (optional)']);
   assert.ok(await evaluate('!!' + q('#sarea-more .area-help a[href^="https://wa.me/"]')), 'the help line under the Other fields too');
   assert.doesNotMatch(await text('#sarea-more'), /10 characters/, 'no minimum length');
   assert.deepEqual(await evaluate(`[${q('#soname')}.value, ${q('#saddr')}.tagName, ${q('#saddr')}.placeholder, ${q('#sarea')}.value, document.activeElement.id]`),
-    ['', 'TEXTAREA', 'Door no, street, area, pincode', OTHER, 'saddr']);
-  assert.equal(await evaluate(q('#soname') + '.placeholder'), 'Apartment / community name (optional)');
+    ['', 'TEXTAREA', 'Door no, street, area, pincode', OTHER, 'soname']);
+  assert.equal(await evaluate(q('#soname') + '.placeholder'), 'Apartment / community name');
   await type('#soname', 'Green Meadows'); await type('#saddr', ADDR);
   await shot('03-other-address-fields', null);
   await tap('[data-a="login"]'); await until(`S.me?.phone==="${phone}" && !S.loading && !S.loginOpen && !NAV.busy`); await settle();

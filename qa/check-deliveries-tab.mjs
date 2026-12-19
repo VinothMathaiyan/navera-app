@@ -241,11 +241,10 @@ try {
   assert.equal(plans[0].per_delivery, 565 - Math.round(565 * 0.05));
   await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !!' + q('.plan-card'));
   console.log('Second Every week joined the plan: ₹' + plans[0].per_delivery + ' a week');
-  // Account > Fresh Paneer, Every Week opens Deliveries with Manage; Back closes the sheet.
-  await tap('nav.bottom-nav [data-t="account"]'); await tap('[data-a="openplan"]');
-  await until('S.tab==="deliveries" && !!' + q('dialog.manage[open]'));
-  await back(); await until('!S.manage && S.tab==="deliveries" && !document.querySelector("dialog")');
-  console.log('Account row opens Deliveries with Manage');
+  // Account has no "Fresh Paneer, Every Week" row any more: the weekly plan lives in Deliveries and on the Home card.
+  await tap('nav.bottom-nav [data-t="account"]'); await until('S.tab==="account" && !topScreen()');
+  assert.equal(await evaluate('!!' + q('.menu [data-a="openplan"]')), false, 'no weekly plan row in Account');
+  await tap('nav.bottom-nav [data-t="deliveries"]'); await until('S.tab==="deliveries" && !topScreen()');
 
   // 12. Adding to a delivery already coming: chosen by default; it shows inside that date's card.
   await signIn('9876521003', 'Chitra');

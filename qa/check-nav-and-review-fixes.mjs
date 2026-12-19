@@ -168,8 +168,8 @@ try {
     assert.ok(!(await evaluate('!!document.querySelector(\'[data-a="invoice"]\')')), 'no Invoice button on order details'); }, 1, ['[data-a="closedetail"]']);
   await sweep('cancel order confirm', () => tap(`[data-a="cancelorder"][data-o="${coming.id}"]`), 1, ['[data-a="keeporder"]']);
   await sweep('Past deliveries > detail', async () => { await tap('[data-a="goto"][data-s="past"]'); await tap(`[data-a="detail"][data-o="${old.id}"]`); }, 2);
-  await sweep('Past deliveries > rate', async () => { await tap('[data-a="goto"][data-s="past"]'); await tap(`[data-a="rate"][data-o="${old.id}"][data-n="4"]`); await until('!!S.review'); }, 2, ['[data-a="closereview"]', '[data-a="back2"]']);
-  await sweep('Past deliveries > Order again', async () => { await tap('[data-a="goto"][data-s="past"]'); await tap(`[data-a="reorder"][data-o="${old.id}"]`); await until('topScreen()?.k==="co"'); }, 2);
+  await sweep('Past deliveries > rate', async () => { await tap('[data-a="goto"][data-s="past"]'); await tap(`.past-row [data-a="rate"][data-o="${old.id}"]`); await until('!!S.review'); }, 2, ['[data-a="closereview"]', '[data-a="back2"]']);
+  await sweep('Past deliveries > detail > Order again', async () => { await tap('[data-a="goto"][data-s="past"]'); await tap(`[data-a="detail"][data-o="${old.id}"]`); await tap(`[data-a="reorder"][data-o="${old.id}"]`); await until('topScreen()?.k==="co"'); }, 3);
   await cartOf({});
   // Account
   await tabTo('account');
@@ -180,8 +180,10 @@ try {
   await sweep('Wallet > See all', async () => { await tap('[data-s="wallet-history"]'); await until('S.sub==="wallet-history"'); }, 1);
   await until('S.tab==="wallet" && !!S.wallet && !S.wallet.loading && !!' + q('#wallet-add'));
   await sweep('Wallet > Add money sheet', async () => { await tap('#wallet-add'); await until('!!S.wallet.flow'); }, 1, ['dialog [data-a="walletClose"]']);
-  await tabTo('account'); await tap('[data-a="openplan"]'); await until('!!S.manage && S.tab==="deliveries"');
-  await pressBack('Account > weekly plan opens Deliveries with Manage');
+  // (Account no longer has a weekly plan row; a tapped plan reminder still opens Deliveries with Manage this way)
+  await tabTo('account'); assert.equal(await evaluate('!!' + q('[data-a="openplan"]')), false, 'no weekly plan row in Account');
+  await evaluate('act.openplan()'); await until('!!S.manage && S.tab==="deliveries"');
+  await pressBack('A plan reminder opens Deliveries with Manage');
   assert.equal(await evaluate('[S.tab, topScreen()?.k||"root", !!S.manage].join()'), 'deliveries,root,false');
   console.log('Back sweep: every screen and sheet, ' + presses + ' Back presses, no dead press, never left the app');
 

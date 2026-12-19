@@ -405,6 +405,24 @@ a.mrow{text-decoration:none}
 .switch span::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
 .switch input:checked+span{background:var(--nv-green-700)}
 .switch input:checked+span::after{transform:translateX(20px)}
+.switch input:disabled{cursor:default}
+.switch input:disabled+span{opacity:.55}
+.notif-row+.notif-row{border-top:1px solid var(--nv-border)}
+.notif-row:first-child{padding-top:0}
+.notif-settings{margin-top:8px;height:36px}
+/* Deliveries › Past deliveries and See all: one line per order; a cancelled one is greyed */
+.past-list{list-style:none;margin:4px 0 0;padding:0}
+.past-row{display:flex;align-items:center;gap:10px;border-top:1px solid var(--nv-border)}
+.pb>.past-list:first-child>.past-row:first-child{border-top:0} /* See all: no line above the first row */
+.past-main{flex:1;min-width:0;min-height:52px;padding:10px 0;background:none;border:0;font:inherit;font-size:14px;line-height:1.4;color:var(--nv-text-muted);text-align:left;cursor:pointer}
+.past-main b{color:var(--nv-text);font-weight:600}
+.past-row.cancelled .past-main{opacity:.6}
+.past-cancel{background:#eceeea;color:var(--nv-text-muted)}
+.btn.sm.past-rate{height:36px;padding:0 14px;flex:none}
+.past-stars{display:inline-flex;flex:none;color:#805715}
+.past-stars span{display:inline-flex}
+.past-stars .filled svg{fill:currentColor}
+.past-row .reviewed{flex:none;font-size:13px;color:var(--nv-green-700)}
 .sect-title{margin:18px 20px 0;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--nv-text-muted);text-transform:uppercase}
 .gallery{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
 .gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px;background:var(--nv-green-100)}
@@ -917,7 +935,8 @@ function signupForm() {
     <button class="btn full" style="margin-top:12px" data-a="login">Continue</button>`;
 }
 // Apartment search, shared by the sign-up screen ('s') and Edit profile ('p'): type to list matching communities,
-// always ending with "Other: my apartment isn't listed"; Other asks for a name and the full address. Every detail is optional.
+// always ending with "Other: my apartment isn't listed"; Other asks for the apartment's name (required) and its
+// flat / block / street (optional).
 const OTHER_LABEL = "Other: my apartment isn't listed";
 function apInit(m) { // S.ap holds the choice and the typed text, so a redraw keeps them
   const other = isOtherArea(m?.community_id);
@@ -938,9 +957,10 @@ function areaMore(p) {
       <input id="${p}flat" data-ap="flat" maxlength="30" autocomplete="address-line2" placeholder="Flat / house no. (optional)" value="${esc(a.flat)}"></div>`;
   const near = a.suggest && community(a.suggest) ? cleanName(community(a.suggest).name) : '';
   if (isOtherArea(a.id)) return `${near ? `<p class="area-suggest" id="${p}area-suggest">Do you live in ${esc(near)}? <button type="button" class="area-suggest-btn" data-a="areapick" data-id="${a.suggest}" data-p="${p}">Yes, choose ${esc(near)}</button></p>` : ''}
-    <div class="field"><label for="${p}oname">Apartment / community name (optional)</label>
-      <input id="${p}oname" data-ap="oname" maxlength="80" autocomplete="off" placeholder="Apartment / community name (optional)" value="${esc(a.oname)}"></div>
-    <div class="field"><label for="${p}addr">Full address (optional)</label>
+    <div class="field"><label for="${p}oname">Apartment / community name</label>
+      <input id="${p}oname" data-ap="oname" maxlength="80" autocomplete="off" placeholder="Apartment / community name" value="${esc(a.oname)}" aria-describedby="${p}oname-err">
+      <div class="err" id="${p}oname-err" role="alert"></div></div>
+    <div class="field"><label for="${p}addr">Flat / block / street (optional)</label>
       <textarea id="${p}addr" data-ap="addr" rows="3" maxlength="300" autocomplete="street-address" placeholder="Door no, street, area, pincode">${esc(a.addr)}</textarea></div>
     ${flat}${addrHelp()}`;
   return flat + addrHelp();
@@ -954,9 +974,15 @@ function areaList(input) { // redraws only the list, in place, so typing keeps f
   if (a.open && a.active >= 0) input.setAttribute('aria-activedescendant', `${p}area-o${a.active}`); else input.removeAttribute('aria-activedescendant');
   return items;
 }
-function areaBody(p) { // what /login and /me get: only the apartment choice is needed, as in the database
+const OTHER_NAME = 'Please enter your apartment / community name.';
+function areaBody(p) { // what /login and /me get: the apartment choice, and for Other its name (as the database requires)
   const a = S.ap, other = isOtherArea(a.id);
   if (!a.id) throw new Error('Choose your apartment from the list');
+  if (other && !a.oname.trim()) { // said under the field itself; nothing is saved
+    const el = document.getElementById(p + 'oname-err');
+    if (el) { el.textContent = OTHER_NAME; document.getElementById(p + 'oname')?.focus(); }
+    throw Object.assign(new Error(OTHER_NAME), { shown: !!el });
+  }
   return { community_id: a.id, flat: a.flat.trim(), other_area_name: other ? a.oname.trim() : '', address: other ? a.addr.trim() : '' };
 }
 // the cart as a WhatsApp order: the items with quantities, and the apartment if one was chosen
@@ -1597,8 +1623,7 @@ function walletNotice() {
   return S.subs.some(s => s.pay_method === 'wallet') ? '' : lowWalletNotice(S.me.is_low, true);
 }
 function deliveriesView() {
-  const days = upcomingDays(), next = days[0], groups = subGroups(), past = S.orders.some(isPastOrder), pct = S.cat.sub_discount_pct;
-  const pastLink = past ? `<button class="later-link" data-a="goto" data-t="deliveries" data-s="past">Past deliveries <span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>` : '';
+  const days = upcomingDays(), next = days[0], groups = subGroups(), pct = S.cat.sub_discount_pct, pastLink = pastSection();
   if (!days.length && !groups.length) return `<main class="dl-page"><h1>Deliveries</h1>${walletNotice()}
     <section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div><h2 style="font-size:18px">Nothing on the way yet</h2>
       <button class="btn" data-a="tab" data-t="shop">Order fresh paneer</button>
@@ -1689,26 +1714,31 @@ function starIcon(size) {
 }
 const stars = [1, 2, 3, 4, 5];
 const starName = n => n === 1 ? '1 star' : `${n} stars`;
-function orderCard(o) {
-  const delivered = o.status === 'delivered', past = isPastOrder(o);
-  const items = (o.detail || []).map(l => `${l.qty} × ${l.name} ${l.label}`).join(', ') || o.items;
-  const cancelInfo = o.can_cancel ? `<div class="pill-note" style="margin:2px 0 8px">You can cancel until ${T(o.cutoff)}.</div><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel order</button>`
-    : (['placed', 'sourced', 'made', 'out'].includes(o.status) ? `<div class="pill-note" style="margin:2px 0">${o.sub_id ? 'Weekly deliveries can be skipped in Deliveries until the cutoff.' : 'Cancellation is closed because preparation has started. Message us if something is wrong.'}</div>` : '');
-  return `<section class="card order-card"><div class="pb">
-    <div class="order-heading"><h3><button class="order-link" data-a="detail" data-o="${o.id}" aria-label="View details for order ${oNo(o)}">Order ${oNo(o)}</button></h3>${statusBadge(o)}</div>
-    <div class="muted">${delivered ? 'Delivered ' + (TS(o.delivered_at) || D(o.date)) : 'Delivery ' + D(o.date)}</div>
-    <p class="order-items" title="${esc(items)}">${esc(items)}</p>
-    ${past ? '' : tracker(o)}
-    <div class="line"><span class="muted">${past ? payText(o) : 'Total'}${o.sub_id ? ' · Repeat' : ''}${o.discount ? ` · saved ${inr(o.discount)}` : ''}</span><b>${inr(o.total)}</b></div>
-    ${cancelInfo}
-    ${delivered ? `<button class="btn full" style="margin-top:8px" data-a="reorder" data-o="${o.id}">Order again</button>
-    ${`<div class="order-rate">${o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` :
-      `<span>Rate</span><div class="rating-stars" role="group" aria-label="Rate order ${oNo(o)}">${stars.map(n => `<button data-a="rate" data-o="${o.id}" data-n="${n}" aria-label="Rate order ${oNo(o)} ${starName(n)}">${starIcon(19)}</button>`).join('')}</div>`}</div>`}` : ''}
-  </div></section>`;
+// Past deliveries, under what is coming in Deliveries: the last 5 delivered orders, newest first, and See all for every past
+// order (cancelled ones greyed, only there). Each row opens the order; a delivered order not rated yet has a small Rate
+// button (the rating sheet), a rated one shows its stars. The orders are the ones the app already loads (its newest 100).
+const byNewest = (a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.created_at || 0) - (a.created_at || 0) || b.id - a.id;
+const pastStars = n => `<span class="past-stars" role="img" aria-label="Rated ${starName(n)}">${stars.map(k => `<span class="${k <= n ? 'filled' : ''}">${starIcon(15)}</span>`).join('')}</span>`;
+function pastRow(o) {
+  const cancelled = o.status === 'cancelled';
+  const end = cancelled ? '<span class="badge past-cancel">Cancelled</span>' : o.status !== 'delivered' ? ''
+    : o.rating ? pastStars(o.rating)
+    : o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` // a rating without its stars (local mode)
+    : `<button class="btn ghost sm past-rate" data-a="rate" data-o="${o.id}" aria-label="Rate order ${oNo(o)}">Rate</button>`;
+  return `<li class="past-row${cancelled ? ' cancelled' : ''}"><button type="button" class="past-main" data-a="detail" data-o="${o.id}">
+    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${inr(o.total)}${cancelled ? '' : ` · ${o.paid ? 'Paid' : 'Unpaid'}`}</button>${end}</li>`;
+}
+function pastSection() {
+  const done = S.orders.filter(o => o.status === 'delivered').sort(byNewest).slice(0, 5);
+  if (!done.length) return S.orders.some(isPastOrder) // only cancelled orders so far: See all is the way to them
+    ? `<button class="later-link" data-a="goto" data-t="deliveries" data-s="past">Past deliveries <span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>` : '';
+  return `<section class="card past-card" aria-labelledby="past-title"><div class="pb">
+    <div class="rowcard"><h2 id="past-title" class="plan-title">Past deliveries</h2><button class="linkbtn" data-a="goto" data-t="deliveries" data-s="past">See all</button></div>
+    <ul class="past-list">${done.map(pastRow).join('')}</ul></div></section>`;
 }
 function pastView() {
-  const past = S.orders.filter(isPastOrder).sort((a, b) => b.created_at - a.created_at || b.id - a.id);
-  return `<main class="orders-page" style="padding-top:12px">${past.length ? past.map(orderCard).join('') : `<section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div>
+  const past = S.orders.filter(isPastOrder).sort(byNewest);
+  return `<main class="orders-page" style="padding-top:12px">${past.length ? `<section class="card past-card"><div class="pb"><ul class="past-list">${past.map(pastRow).join('')}</ul></div></section>` : `<section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div>
     <h2 style="font-size:18px">No past deliveries</h2><p class="muted" style="margin-top:4px">Delivered and cancelled orders will show here.</p></div></section>`}</main>`;
 }
 function orderDetailSheet() {
@@ -1800,33 +1830,32 @@ function termsView() {
   </div></section></div>`;
 }
 
+// Account › Notifications: four rows. This phone's pop-ups (Android app only) are switched here and remembered on the
+// phone; the weekly plan reminder and news and offers are the customer's own settings on the server (app_update_profile).
+// A switch shows its new position while it saves; if that fails it goes back.
 function notifView() {
-  const n = S.me.notif || {};
-  const row = (k, t, h, on, locked, first) => `<div class="line" style="${first ? '' : 'border-top:1px solid var(--nv-border)'}"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div></div>
-    ${locked ? '<span class="always">Always on</span>' : `<label class="switch"><input type="checkbox" ${on ? 'checked' : ''} data-a="notif" data-k="${k}" aria-label="${t}"><span></span></label>`}</div>`;
-  return `<div style="padding-top:16px">${pushCard()}
-    ${SUPA ? `<section class="card"><button class="rowbtn" data-a="bell"><span>Your notifications</span>${ICO['chevron-right'](20)}</button></section>` : ''}
-    <section class="card"><div class="pb">
-    ${row('', 'Order updates', 'Confirmed, freshly made, out for delivery and delivered, so you never miss your order.', true, true, true)}
-    ${row('sub_reminders', 'Weekly plan reminders', 'A reminder before each weekly delivery is prepared, so you can change or skip it.', n.sub_reminders !== false)}
-    ${row('offers', 'News and offers', 'Occasional updates from Navera Fresh.', n.offers !== false)}
+  const n = S.me?.notif || {}, busy = S.notifBusy || {};
+  const line = (t, h, ctl, more = '') => `<div class="line notif-row"><div style="min-width:0"><b style="font-size:15px">${t}</b><div class="muted">${h}</div>${more}</div>${ctl}</div>`;
+  const sw = (a, k, t, on, off) => `<label class="switch"><input type="checkbox" ${on ? 'checked' : ''} ${off ? 'disabled' : ''} data-a="${a}" data-k="${k}" aria-label="${t}"><span></span></label>`;
+  const mine = k => sw('notif', k, { sub_reminders: 'Weekly plan reminder', offers: 'News and offers' }[k], busy[k] ?? n[k] !== false, busy[k] !== undefined);
+  return `<div style="padding-top:16px"><section class="card"><div class="pb">
+    ${phoneRow(line, sw)}
+    ${line('Order updates', 'Milk sourced · On the way · Delivered', '<span class="always">Always on</span>')}
+    ${line('Weekly plan reminder', 'A day before your weekly delivery, so you can change or skip.', mine('sub_reminders'))}
+    ${line('News and offers', 'New items and offers. Not often.', mine('offers'))}
   </div></section></div>`;
 }
 
 // ---------- notifications ----------
-// Android app only: are pushes on for this phone? Off (never asked): Turn on asks. Blocked: only the phone's settings can undo it.
-function pushCard() {
+// "Notifications on this phone" (Android app only). On: Android allows them and the phone is not switched off here.
+// Blocked in Android's settings: only those settings can undo it, so the row says so and opens them.
+const pushOnHere = () => S.pushState === 'on' && !NaveraPush.mutedHere();
+function phoneRow(line, sw) {
   if (!window.NaveraPush?.available) return '';
-  const st = S.pushState;
-  const [line, btn] = st === 'on' ? ['On. Order updates come to this phone.', '']
-    : st === 'off' ? ['Off. Turn them on to hear when your paneer is prepared and on its way.', '<button class="btn sm" data-a="pushon">Turn on notifications</button>']
-    : st === 'blocked' ? NaveraPush.canOpenSettings ? ['Blocked in your phone’s settings. Turn them on there to get order updates.', '<button class="btn sm" data-a="pushsettings">Open phone settings</button>']
-      : ['Blocked. Turn them on in your phone’s Settings › Apps › Navera Fresh › Notifications.', '']
-    : ['Checking…', ''];
-  return `<section class="card"><div class="pb">
-    <div class="line" style="padding-top:0"><div style="min-width:0"><b style="font-size:15px">Notifications on this phone</b><div class="muted">${line}</div></div>${st === 'on' ? '<span class="always">On</span>' : ''}</div>
-    ${btn ? `<div style="margin-top:6px">${btn}</div>` : ''}
-  </div></section>`;
+  const t = 'Notifications on this phone';
+  if (S.pushState === 'blocked') return line(t, 'Blocked in phone settings.', sw('', '', t, false, true),
+    NaveraPush.canOpenSettings ? '<button class="btn ghost sm notif-settings" data-a="pushsettings">Open settings</button>' : '');
+  return line(t, 'Turn off to stop pop-ups. You\'ll still see them under 🔔.', sw('pushtoggle', '', t, S.pushBusy ?? pushOnHere(), S.pushBusy != null || !S.pushState));
 }
 async function refreshPushState() {
   if (!window.NaveraPush?.available) return;
@@ -1842,7 +1871,8 @@ function pushSignedIn() {
   refreshPushState();
   window.NaveraPush?.start();
 }
-window.NaveraPush?.onToken(token => { if (SUPA && S.token) api('/push/register', 'POST', { token }).catch(() => {}); });
+// a new token goes to the account, unless the customer switched this phone off in Account › Notifications
+window.NaveraPush?.onToken(token => { if (SUPA && S.token && !NaveraPush.mutedHere()) api('/push/register', 'POST', { token }).catch(() => {}); });
 async function loadBell() {
   if (!SUPA || !S.me) return;
   try {
@@ -1982,7 +2012,6 @@ function accountView() {
   <div class="sect-title">My account</div>
   <div class="menu" style="margin-top:8px">
     ${row(ICO['map-pin'](20), 'Saved addresses', S.me.community_id ? esc(addrLine(S.me)) : 'Add your delivery address', go_('addresses'))}
-    ${row(ICO.repeat(20), PLAN_NAME, S.subs.length ? 'Pause, change or cancel your weekly plan' : 'Get paneer every week', 'data-a="openplan"')}
     ${row(ICO.gift(20), 'Refer &amp; earn', SUPA ? SOON : `Get ${inr(bonus)} for every friend`, SUPA ? 'data-a="soon" data-s="refer"' : go_('refer'))}
     ${row(ICO.bell(20), 'Notifications', 'Order updates and reminders', go_('notifications'))}
   </div>
@@ -2356,7 +2385,7 @@ const act = {
       const then = layerOf('login')?.then;
       S.loginMsg = ''; S.step = 1; nav.back(then ? () => nav.tab(then) : null); await load(); // the sign-in screen closes; what was under it (often checkout) shows
     } catch (e) {
-      if (button.isConnected || !S.loginOpen) fail(e);
+      if (!e.shown && (button.isConnected || !S.loginOpen)) fail(e); // shown: the message is already under its field
       const field = !profile && !e.offline && document.getElementById('code');
       if (field) { field.value = ''; field.focus(); } // a wrong or expired code: type it again, the keyboard stays up; no retry on its own
     } finally {
@@ -2373,7 +2402,7 @@ const act = {
     input.value = other ? OTHER_LABEL : a.q; areaList(input);
     document.getElementById(p + 'area-more').innerHTML = areaMore(p);
     if (p === 'p') markDirty();
-    document.getElementById(p + (other ? 'addr' : 'flat'))?.focus();
+    document.getElementById(p + (other ? 'oname' : 'flat'))?.focus();
   },
   browse(d) { stopSmsAutofill(); S.loginMsg = ''; S.step = 1; if (d.to === 'shop') nav.tab('shop'); else nav.back(); },
   async tab(d) {
@@ -2594,7 +2623,7 @@ const act = {
       S.dirty = false; S.ap = null;
       // back to the screen it was opened from; the first address with a cart waiting goes on to checkout
       nav.back(() => { if (first && cartCount() && !layerOf('co')) openCheckout(); });
-    } catch (e) { fail(e); }
+    } catch (e) { if (!e.shown) fail(e); }
   },
   async copyref() {
     const t = S.me.ref_code;
@@ -2695,9 +2724,14 @@ const act = {
       toast('Order cancelled');
     } catch (e) { toast(e.message); } finally { pending.busy = false; }
   },
+  // Account › Notifications: Weekly plan reminder, News and offers. Saved on the server with the rest of the profile unchanged;
+  // offline or refused, the switch goes back (render shows the shared offline message).
   async notif(d) {
-    const cur = S.me.notif?.[d.k] !== false;
-    try { S.me = await api('/me/notifications', 'PUT', { [d.k]: !cur }); render(); } catch (e) { toast(e.message); }
+    const k = d.k, busy = S.notifBusy ||= {};
+    if (!S.me || busy[k] !== undefined) return;
+    busy[k] = S.me.notif?.[k] === false; render();
+    try { S.me = await api('/me/notifications', 'PUT', { [k]: busy[k] }); delete busy[k]; render(); toast('Saved'); }
+    catch (e) { delete busy[k]; render(); if (!e.offline) toast(e.message); }
   },
 
   rate(d) { nav.open({ k: 'review', o: +d.o, n: +d.n || 0 }); },
@@ -2726,7 +2760,7 @@ const act = {
     document.getElementById('err').textContent = '';
     try {
       await api('/reviews', 'POST', {order_id:r.order_id, rating:r.rating, text:r.text});
-      const o = S.orders.find(o => o.id === r.order_id); if (o) o.reviewed = true;
+      const o = S.orders.find(o => o.id === r.order_id); if (o) { o.reviewed = true; o.rating = r.rating; }
       if (S.review === r) nav.back(); else if (!S.review) render();
       toast('Thank you for your review');
       api('/trust').then(t => { S.trust = t; }).catch(() => {});
@@ -2747,11 +2781,30 @@ const act = {
     toast(st === 'on' ? 'Notifications are on. We’ll tell you when your order moves.' : PUSH_LATER);
   },
   pushlater() { pushAsked(); S.pushAsk = false; render(); toast(PUSH_LATER); },
-  async pushon(d, button) { // Account › Notifications: Turn on
-    if (button.disabled) return;
-    button.disabled = true; pushAsked();
-    S.pushState = await NaveraPush.ask(); render();
-    if (S.pushState === 'on') toast('Notifications are on');
+  // Account › Notifications › Notifications on this phone. Off: this phone's token comes off the account and the choice is
+  // kept on the phone, so the next start does not register it again. On: Android is asked if needed, then the phone is
+  // registered again. Offline or refused: the switch goes back.
+  async pushtoggle() {
+    if (!window.NaveraPush?.available || S.pushBusy != null) return;
+    const on = !pushOnHere();
+    S.pushBusy = on; render();
+    const back = () => { S.pushBusy = null; render(); };
+    try {
+      if (on) {
+        pushAsked();
+        S.pushState = await NaveraPush.ask();
+        if (S.pushState !== 'on') return back(); // not allowed: the row shows it (blocked: "Open settings")
+        const token = await NaveraPush.getToken();
+        if (!token) { back(); return toast('Something went wrong. Please try again.'); }
+        await api('/push/register', 'POST', { token });
+        NaveraPush.setMuted(false);
+      } else {
+        const token = NaveraPush.token();
+        if (token) await api('/push/unregister', 'POST', { token });
+        NaveraPush.setMuted(true);
+      }
+      back(); toast('Saved');
+    } catch (e) { back(); if (!e.offline) toast(e.message); }
   },
   pushsettings() { NaveraPush.openSettings(); }, // coming back to the app checks again (visibilitychange)
 };
@@ -2777,6 +2830,7 @@ document.addEventListener('input', e => {
   const err = document.getElementById('err'); if (err) err.textContent = ''; // a message about this form goes once it is being fixed
   if (k !== 'q') { // typing in the Other fields: the "Do you live in …?" line goes
     S.ap[k] = e.target.value;
+    if (k === 'oname') { const fe = document.getElementById(e.target.id[0] + 'oname-err'); if (fe) fe.textContent = ''; }
     if (S.ap.suggest) { S.ap.suggest = null; document.getElementById(e.target.id[0] + 'area-suggest')?.remove(); }
     return;
   }

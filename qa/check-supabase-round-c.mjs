@@ -151,7 +151,7 @@ try {
   for (const id of leftGhee) await api_cancel(id);
   if (leftGhee.length) console.log('Ghee orders left by an earlier run were cancelled first:', leftGhee.length);
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await evaluate('refresh().then(render)'); await settle();
-  assert.match(await text(), /Fresh Paneer, Every Week Get paneer every week/, 'Account offers a weekly plan');
+  assert.doesNotMatch(await text(), /Fresh Paneer, Every Week/, 'Account has no weekly plan row (it lives in Deliveries and on Home)');
 
   // Rate a delivered order (when one is waiting): app_rate_order, then "Reviewed"
   const toRate = await evaluate('S.orders.find(o=>o.status==="delivered" && !o.reviewed)?.id ?? null');
