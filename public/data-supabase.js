@@ -6,7 +6,7 @@
 // Round C: the weekly plan (start, change items, day and payment, skip, pause, resume, cancel), day requests and ratings.
 // Delete account: app_delete_account_check and app_delete_account (local mode has no account deletion).
 // Notifications: the bell's list (app_notifications, app_notifications_read) and this phone's push token
-// (app_push_register on sign-in, app_push_unregister on sign-out).
+// (app_push_register on sign-in, app_push_unregister on sign-out and when the customer turns this phone's switch off).
 // Not in the database yet: Refer & Earn (it says "Coming soon").
 (() => {
   const cfg = window.NAVERA_CONFIG || {};
@@ -124,7 +124,7 @@
       if (String(b.name).trim().length < 2) fail('Tell us your name');
       if (!uuid(b.community_id)) fail('Choose your apartment');
       if (!cat) await catalog();
-      const other = isOther(b.community_id); // only the apartment choice is needed: the flat and the Other details are optional
+      const other = isOther(b.community_id); // Other needs the apartment's name (the database says so too); the flat and address are optional
       // a wrong referral code: the database's message ("That referral code was not found."), shown as it is
       args = { p_name: String(b.name).trim(), p_area_id: uuid(b.community_id), p_flat: String(b.flat || '').trim() || null, p_referral_code: String(b.ref || '').trim().toUpperCase() || null,
         ...(other ? { p_other_area_name: String(b.other_area_name || '').trim() || null, p_address: String(b.address || '').trim() || null } : {}) };
@@ -133,7 +133,7 @@
     if (r.needs_profile) return { needs_name: true };
     return { token: 'supabase' };
   }
-  // the area named "Other": a customer whose apartment is not listed (their apartment name and address are optional)
+  // the area named "Other": a customer whose apartment is not listed (its name is required, the address optional)
   const isOther = cid => { const id = uuid(cid); return !!id && /^\s*other\s*$/i.test(cat?.areas.find(a => a.id === id)?.name || ''); };
   const hasSession = async () => !!(await sb.auth.getSession()).data.session;
   // scope 'local' clears the session saved on this phone without asking the server, so it works offline too.
@@ -188,7 +188,7 @@
   async function orders() {
     if (!cat) await catalog();
     const r = await sb.from('orders')
-      .select('id,reference,delivery_date,status,total,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
+      .select('id,reference,delivery_date,status,total,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id,rating),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
       .order('delivery_date', { ascending: false }).order('created_at', { ascending: false }).limit(30);
     if (r.error) raise(r.error, r.status);
     return r.data.map(o => {
@@ -200,7 +200,7 @@
         created_at: ms(o.created_at), sourced_at: ms(o.sourced_at), made_at: ms(o.prepared_at), out_at: ms(o.dispatched_at), delivered_at: ms(o.delivered_at),
         items: detail.map(l => `${l.qty} × ${l.name} ${l.label}`).join(', '), detail,
         lines: (o.order_items || []).map(i => ({ variant_id: num(i.product_id), qty: i.quantity })),
-        cutoff, wallet_refunded: false, reviewed: [].concat(o.reviews || []).length > 0,
+        cutoff, wallet_refunded: false, reviewed: [].concat(o.reviews || []).length > 0, rating: Number([].concat(o.reviews || [])[0]?.rating) || null,
         can_cancel: o.status === 'confirmed' && !o.subscription_id && Date.now() < Date.parse(cutoff) };
     });
   }
@@ -418,6 +418,8 @@
     return notifications(new URLSearchParams({ limit: String(b.limit || 30) }), r && Array.isArray(r.items) ? r : null);
   }
   const pushRegister = b => rpc('app_push_register', { p_token: String(b.token), p_platform: 'android' });
+  // Account › Notifications › "Notifications on this phone" off: this phone's token comes off the account (the bell's list stays)
+  const pushUnregister = b => rpc('app_push_unregister', { p_token: String(b.token) });
   // an order's uuid in a push, as the number this phone uses for it (the same one the orders list gives it)
   const orderNum = u => u ? num(u) : null;
 
@@ -455,6 +457,7 @@
     if (is('GET', '/notifications')) return notifications(q);
     if (is('POST', '/notifications/read')) return notificationsRead(b);
     if (is('POST', '/push/register')) return pushRegister(b);
+    if (is('POST', '/push/unregister')) return pushUnregister(b);
     return fail(COMING_SOON, 501); // Refer & Earn and anything else not in the database yet
   }
   window.NaveraData = { source: 'supabase', api, hasSession, signOut, deleteAccountCheck, deleteAccount, orderNum };

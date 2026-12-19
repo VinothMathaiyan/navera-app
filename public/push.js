@@ -9,15 +9,19 @@
 //          'off'         never asked yet (Android 13+): the app may ask
 //          'blocked'     the customer said no, or turned them off in the phone's settings: only the settings can undo it
 //          'unsupported' a browser, or an app build without the plugin
+//
+// mutedHere(): the customer turned "Notifications on this phone" off in Account › Notifications. Kept on this phone, so the
+// app does not register it again on the next start or sign-in; index.html takes the token off the account
+// (app_push_unregister). Turning it on again asks Android if needed and registers the phone again.
 (() => {
   const cap = window.Capacitor;
   const Push = cap?.isNativePlatform?.() ? cap.Plugins?.PushNotifications : null;
   const Own = Push ? cap.Plugins?.NaveraNotifications : null; // status and the settings screen; missing in an older build
-  const TOKEN = 'nv_push_token';
+  const TOKEN = 'nv_push_token', MUTED = 'nv_push_off';
   const handlers = { token: [], received: [], tapped: [] }, early = { token: [], received: [], tapped: [] };
   const call = (f, v) => { try { f(v); } catch (e) { console.error(e); } };
   // an event before index.html has said what to do with it (a tap that opened the app) waits for its handler
-  const emit = (k, v) => { if (handlers[k].length) for (const f of handlers[k]) call(f, v); else early[k].push(v); };
+  const emit = (k, v) => { if (handlers[k].length) for (const f of [...handlers[k]]) call(f, v); else early[k].push(v); }; // a copy: getToken's one-time handler removes itself
   const on = k => f => { handlers[k].push(f); for (const v of early[k].splice(0)) call(f, v); };
 
   let registering = null;
@@ -56,9 +60,22 @@
     if (!Push || registering) return;
     registering = Push.register().catch(e => { registering = null; console.warn('Push register failed', e); });
   }
-  // when allowed: get the token (on sign-in, on each start of the app, after the customer turns them on)
+  const mutedHere = () => { try { return localStorage[MUTED] === '1'; } catch { return false; } };
+  const setMuted = off => { try { if (off) localStorage[MUTED] = '1'; else localStorage.removeItem(MUTED); } catch { /* private mode */ } };
+  // when allowed and not turned off on this phone: get the token (on sign-in, on each start of the app)
   async function start() {
-    if ((await state()) === 'on') register();
+    if (!mutedHere() && (await state()) === 'on') register();
+  }
+  // this phone's token: the one kept here, else the next one Firebase gives (registering if needed); null after `ms`
+  function getToken(ms = 10000) {
+    const have = token();
+    if (have || !Push) return Promise.resolve(have);
+    return new Promise(ok => {
+      const done = v => { clearTimeout(t); const i = handlers.token.indexOf(done); if (i >= 0) handlers.token.splice(i, 1); ok(v || null); };
+      const t = setTimeout(() => done(null), ms);
+      handlers.token.push(done);
+      register();
+    });
   }
   // Android's own question (Android 13+; older phones are allowed already). Returns the state afterwards.
   async function ask() {
@@ -75,7 +92,7 @@
 
   window.NaveraPush = {
     available: !!Push, canOpenSettings: !!Own,
-    state, start, ask, openSettings, token, clearDelivered,
+    state, start, ask, openSettings, token, clearDelivered, mutedHere, setMuted, getToken,
     onToken: on('token'), onReceived: on('received'), onTapped: on('tapped'),
   };
 })();

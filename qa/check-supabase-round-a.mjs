@@ -181,9 +181,9 @@ try {
       assert.equal(await evaluate(q('#soname') + '.value'), '', 'not prefilled with the search text');
       assert.equal(await evaluate('!!' + q('#sarea-suggest')), false, 'nothing listed matched: no "Do you live in" line');
       await type('#soname', 'Zq Test Towers');
-      // every detail is optional: no minimum length, and a WhatsApp help line under the fields
+      // Other needs its apartment's name; the rest is optional, with a WhatsApp help line under the fields
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#sarea-more label')].map(l=>l.textContent)`),
-        ['Apartment / community name (optional)', 'Full address (optional)', 'Flat / house no. (optional)']);
+        ['Apartment / community name', 'Flat / block / street (optional)', 'Flat / house no. (optional)']);
       assert.equal(await evaluate(q('#sflat') + '.placeholder'), 'Flat / house no. (optional)');
       const help = await evaluate(`(()=>{const a=${q('#sarea-more .area-help a')},u=new URL(a.href);return [a.textContent,u.origin+u.pathname,u.searchParams.get('text')]})()`);
       assert.deepEqual(help, ['Message us on WhatsApp', 'https://wa.me/' + (await evaluate('S.cat.whatsapp_number')).replace(/\D/g, ''), "Hi, I'm signing up on the Navera app. Here's my delivery address: "],
@@ -252,7 +252,7 @@ try {
   assert.equal(await evaluate(`S.orders.find(o=>o.id===${order.id}).can_cancel`), false);
   await evaluate('nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy'); await settle();
   await tap('[data-a="goto"][data-s="past"]'); await until('S.sub==="past"'); await settle();
-  assert.match(await text(), new RegExp('Order ' + order.ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' Cancelled'));
+  assert.ok(await evaluate(`!!document.querySelector('.past-row.cancelled [data-a="detail"][data-o="${order.id}"]')`), 'See all lists the cancelled order, greyed');
   await shot('c1-09-cancelled');
   // cancelling again: the database's own message, shown as it is
   const again = await evaluate(`api('/orders/${order.id}/cancel','POST',{}).then(()=>'ok',e=>e.message)`);
