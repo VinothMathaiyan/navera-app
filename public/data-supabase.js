@@ -189,7 +189,7 @@
     if (!cat) await catalog();
     const r = await sb.from('orders')
       .select('id,reference,delivery_date,status,total,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id,rating),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
-      .order('delivery_date', { ascending: false }).order('created_at', { ascending: false }).limit(30);
+      .order('delivery_date', { ascending: false }).order('created_at', { ascending: false }).limit(100); // Past deliveries › See all lists these
     if (r.error) raise(r.error, r.status);
     return r.data.map(o => {
       const detail = (o.order_items || []).map(i => ({ qty: i.quantity, price: Number(i.unit_price), name: productName(i.products?.name || 'Item'),

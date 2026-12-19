@@ -1716,7 +1716,7 @@ const stars = [1, 2, 3, 4, 5];
 const starName = n => n === 1 ? '1 star' : `${n} stars`;
 // Past deliveries, under what is coming in Deliveries: the last 5 delivered orders, newest first, and See all for every past
 // order (cancelled ones greyed, only there). Each row opens the order; a delivered order not rated yet has a small Rate
-// button (the rating sheet), a rated one shows its stars. The orders are the ones the app already loads (its recent 30).
+// button (the rating sheet), a rated one shows its stars. The orders are the ones the app already loads (its newest 100).
 const byNewest = (a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.created_at || 0) - (a.created_at || 0) || b.id - a.id;
 const pastStars = n => `<span class="past-stars" role="img" aria-label="Rated ${starName(n)}">${stars.map(k => `<span class="${k <= n ? 'filled' : ''}">${starIcon(15)}</span>`).join('')}</span>`;
 function pastRow(o) {

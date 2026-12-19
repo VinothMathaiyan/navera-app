@@ -4,7 +4,9 @@
 //  3. Account › Notifications: four rows; this phone's switch (app_push_unregister / app_push_register, remembered on the
 //     phone), Blocked in phone settings, the two account switches (app_update_profile) kept after signing out and in,
 //     and a switch going back when offline.
-//  4. "Other: my apartment isn't listed": the apartment name is required in Edit Profile and in the sign-up form.
+//  4. "Other: my apartment isn't listed": the apartment name is required in Edit Profile and in the sign-up form; the
+//     server asks for it only when a customer switches to Other, so one already on Other without a name still saves.
+//  See all lists up to the newest 100 orders (the orders call's limit).
 // Run with Node 22.13+ and desktop Chrome: node qa/check-feedback-round-2.mjs. Needs internet.
 // Test number 9000000001, code 123456 (never 9000000002). The account's settings and address are put back at the end.
 // A browser has no Android push, so a small stand-in for the Capacitor push plugin is loaded first: the app then calls the
@@ -225,6 +227,8 @@ try {
   const all = await evaluate(`JSON.stringify([...document.querySelectorAll('.past-row')].map(r=>({o:+r.querySelector('.past-main').dataset.o,c:r.classList.contains('cancelled'),b:r.querySelector('.past-cancel')?.textContent||''})))`).then(JSON.parse);
   const wantAll = await evaluate(`JSON.stringify(S.orders.filter(isPastOrder).sort(byNewest).map(o=>[o.id,o.status==="cancelled"]))`).then(JSON.parse);
   assert.deepEqual(all.map(r => [r.o, r.c]), wantAll, 'See all: every past order, newest first');
+  const loaded = await evaluate('S.orders.length');
+  assert.ok(loaded > 30 && loaded <= 100, 'the orders call now goes up to 100 (this account has more than 30): ' + loaded);
   assert.ok(all.filter(r => r.c).every(r => r.b === 'Cancelled'), 'cancelled ones say Cancelled');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.past-row.cancelled .past-main')).opacity`), '0.6', 'greyed');
   await shot('05-see-all', null);
@@ -321,10 +325,15 @@ try {
   assert.equal(calls_('app_update_profile'), upd2 + 1, 'saved with a name');
   assert.equal(await evaluate('S.me.other_area_name'), 'Zq Test Towers');
   console.log('Edit Profile: Other without a name is stopped, with a name it saves');
-  // the server says the same when the name is left out, and the app shows its words as they are
-  const other = await evaluate('otherArea().id');
-  assert.equal(await evaluate(`api('/me','PUT',{community_id:${other},other_area_name:'',address:''}).then(()=>'saved',e=>e.message)`), 'Please enter your apartment / community name.');
-  console.log('Server: "Please enter your apartment / community name." for Other without a name');
+  // the server: already on Other, an empty name is accepted (so such customers can still save their switches) ...
+  const other = await evaluate('otherArea().id'), put = body => evaluate(`api('/me','PUT',${JSON.stringify(body)}).then(()=>'saved',e=>e.message)`);
+  assert.equal(await put({ community_id: other, other_area_name: '', address: '' }), 'saved', 'already on Other: saved without a name');
+  assert.equal(await evaluate(`api('/me/notifications','PUT',{offers:false}).then(m=>String(m.notif.offers),e=>e.message)`), 'false', 'Other without a name: a switch still saves');
+  assert.equal(await evaluate(`api('/me/notifications','PUT',{offers:true}).then(m=>String(m.notif.offers),e=>e.message)`), 'true');
+  // ... switching to Other without a name is refused, and the app shows the server's words as they are
+  assert.equal(await put({ community_id: original.community_id, flat: original.flat, other_area_name: '', address: '' }), 'saved');
+  assert.equal(await put({ community_id: other, other_area_name: '', address: '' }), 'Please enter your apartment / community name.');
+  console.log('Server: Other without a name is refused only when switching to Other; an existing one still saves its switches');
   assert.deepEqual(errors, [], 'no errors in the console');
   console.log('All feedback round 2 checks passed');
 } finally {
