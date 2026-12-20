@@ -190,7 +190,7 @@ try {
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();
   assert.doesNotMatch(await text('.menu'), /Fresh Paneer, Every Week/);
   assert.equal(await evaluate('!!' + q('.menu [data-a="openplan"]')), false);
-  assert.match(await text('.menu'), /^Saved addresses .* Refer & earn .* Notifications Order updates and reminders/);
+  assert.match(await text('.menu'), /^Delivery address .* Notifications Order updates and reminders/);
   await shot('02-account', null);
   console.log('Account: no "Fresh Paneer, Every Week" row');
 

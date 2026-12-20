@@ -289,7 +289,7 @@ try {
   await tap('[data-a="walletDone"]'); await until('S.tab==="deliveries" && !topScreen() && !' + q('.short-note') + ' && !/was short/.test(' + q('.dl-page') + '.innerText)');
   // the wallet is now at ₹0 with the delivery reserved, so the plan's own "does not cover your next delivery" notice is right
   assert.equal(await text('.dnotice p'), 'Your wallet does not cover your next delivery. Add money or switch to pay on delivery.');
-  assert.match(await text('.next-card'), /Reserved in wallet/);
+  assert.match(await text('.next-card'), /Held in wallet/);
   const fixed = (await api('/orders')).find(o => o.id === short.id);
   assert.deepEqual([fixed.pay_method, fixed.wallet_short], ['wallet', 0]);
   await shot('03b-short-order-back-on-wallet', '.next-card');

@@ -110,7 +110,7 @@ try {
 
   // 1 + 6. A new customer: the weekly card's wording, and no Wallet badge at ₹0 with nothing ever in the wallet
   await signIn('9876530001', 'Asha');
-  assert.equal(await text('.subpromo .pb > div'), `Fresh Paneer, Every Week ${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause before the order cutoff.`);
+  assert.equal(await text('.subpromo .pb > div'), `Fresh Paneer, Every Week ${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause by 6:00 pm the day before delivery.`);
   assert.equal(await evaluate('S.me.balance'), 0); assert.equal(await evaluate('S.me.wallet_history'), false);
   assert.equal(await badge(), null, 'no badge at ₹0 without wallet history'); assert.equal(await walletLabel(), null);
   await shot('01-home-weekly-card-no-badge', '.subpromo');
@@ -136,21 +136,21 @@ try {
   await api('/admin/wallet', { phone: '9876530001', amount: 1000 }, 'POST', true);
   await evaluate('refresh().then(()=>updateCheckoutFunds()).then(render)'); await settle();
   await tap('[data-a="pay"][data-p="wallet"]'); await until('S.co.pay==="wallet"'); await settle();
-  assert.equal(await text('.wallet-hold'), "₹165 is set aside now and taken from your wallet after delivery. Cancel before the cutoff and it's freed up again.");
+  assert.equal(await text('.wallet-hold'), `₹165 is set aside now and taken from your wallet after delivery. Cancel by ${await evaluate(`T(S.slots.find(s=>s.date===S.co.date).cutoff)`)} and it's freed up again.`);
   assert.equal(await text('[data-a="pay"][data-p="wallet"]'), 'Pay from wallet (₹1,000 available)');
   await shot('03-checkout-wallet-set-aside', '.wallet-hold');
   await tap('[data-a="pay"][data-p="cod"]'); await until('S.co.pay==="cod"'); await settle();
   assert.equal(await evaluate('!!' + q('.wallet-hold')), false, 'only while the wallet is chosen');
   assert.equal(await text('[data-a="pay"][data-p="wallet"]'), 'Pay from wallet (₹1,000 available) Deducted after delivery.');
   await evaluate("pickFreq('1')"); await settle(); await tap('[data-a="pay"][data-p="wallet"]'); await until('S.co.pay==="wallet"'); await settle();
-  const PLAN_NOTE = 'Each delivery is paid from your wallet after it arrives. Skip before the cutoff and nothing is taken.';
+  const PLAN_NOTE = 'Each delivery is paid from your wallet after it arrives. Skip by 6:00 pm the day before delivery and nothing is taken.';
   assert.equal(await text('.wallet-hold'), PLAN_NOTE, 'a weekly plan: paid after each delivery');
   await evaluate('S.cart[3]=1;saveCart();render()'); await settle(); // ghee in the first delivery: set aside now
   assert.equal(await text('.wallet-hold'), '₹350 for the ghee is set aside now. ' + PLAN_NOTE);
   await shot('06-checkout-wallet-weekly-with-ghee', '.wallet-hold');
-  // (follow-up) the plan has started: skipping and pausing are before each order cutoff, never "any time"
+  // (follow-up) the plan has started: its summary, and where to manage it (round 3)
   await tap('.ctabar [data-a="place"]'); await until('!!S.done && topScreen()?.k==="done"'); await settle();
-  assert.equal(await text('.done-next'), `First delivery on ${await evaluate(`DL(${JSON.stringify(sat)})`)}. You can skip or pause in Deliveries before each order cutoff.`);
+  assert.match(await text('.done-next'), /^\d+ × Fresh Paneer 200 g, every Saturday\. First delivery Sat \d+ [A-Z][a-z]{2}\. Paid from your wallet after each delivery\. Once, with the first delivery: 1 × Ghee 250 ml\.$/); // round 3: the plan's summary
   await shot('07-plan-started', null);
   assert.doesNotMatch(await evaluate('document.documentElement.outerHTML'), /any ?time in Deliveries/);
   await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !topScreen()'); await settle();
@@ -247,7 +247,7 @@ try {
   await tap('dialog.manage [data-a="managebreak"]'); await until('S.manageBreak===true'); await settle();
   await cancelOpen();
   assert.equal(await text('dialog.cancelplan h2'), 'Cancel your weekly plan?');
-  assert.equal(await text('dialog.cancelplan p'), 'All upcoming deliveries will stop.');
+  assert.equal(await text('dialog.cancelplan p'), 'Future deliveries will stop. Any order already being prepared will still arrive.');
   assert.deepEqual(await evaluate('[...document.querySelectorAll("dialog.cancelplan button")].map(b=>[b.textContent,b.className])'),
     [['Keep my plan', 'btn'], ['Cancel plan', 'btn-text-danger']]);
   assert.equal(await evaluate('document.activeElement?.dataset.a'), 'keepplan', 'Keep my plan has focus');
@@ -266,7 +266,7 @@ try {
   clock.now = () => Date.parse(sat + 'T00:00:00Z') - 5.5 * 3600e3 - 4 * 3600e3;
   await reload(); await until('S.subs[0].upcoming.some(u=>u.locked)');
   await cancelOpen();
-  assert.equal(await text('dialog.cancelplan p'), `All upcoming deliveries will stop. Your delivery on ${await evaluate(`D(${JSON.stringify(sat)})`)} is already being prepared and will still arrive.`);
+  assert.equal(await text('dialog.cancelplan p'), 'Future deliveries will stop. Any order already being prepared will still arrive.');
   await shot('10-cancel-plan-being-prepared', null);
   // Cancel plan: both sheets close, Deliveries shows no plan, and Back has nothing stale to go to
   await tap('dialog.cancelplan [data-a="confirmcancelplan"]');

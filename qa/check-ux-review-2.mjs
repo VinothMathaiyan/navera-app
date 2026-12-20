@@ -166,7 +166,7 @@ try {
   const chosen = () => evaluate(`[S.co.pay, ${q('.radio.on[data-a="pay"]')}.dataset.p, document.querySelectorAll('[data-p="upi"]').length]`);
   await onCheckout();
   assert.deepEqual(await chosen(), ['cod', 'cod', 1], 'first one-time order starts on Pay on delivery, UPI offered ' + JSON.stringify(await evaluate('[S.co, S.cat.pay_mode]')));
-  assert.equal(await evaluate(q('[data-p="upi"] small') + '.textContent'), 'Pay now by UPI. If you cancel before the cutoff, the refund goes to your Navera wallet.');
+  assert.equal(await evaluate(q('[data-p="upi"] small') + '.textContent'), 'Pay now by UPI. If you cancel by 6:00 pm the day before delivery, the refund goes to your Navera wallet.');
   await shot('06a-checkout-one-time', '[data-p="upi"]');
   await evaluate("pickFreq('1')"); await settle();
   // Asha already has a plan, so Every week adds to it: no UPI, paid like the plan

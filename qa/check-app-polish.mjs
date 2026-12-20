@@ -131,7 +131,7 @@ try {
   // the plan's real delivery days that can still be changed, as the sheet should word them ("Sat 12 Dec")
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');
   await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog[open] [data-w="resume"]'));
-  await tap('dialog.manage [data-a="managebreak"]'); await until(q('#manage-break') + '.hidden===false'); // under "Need a break?"
+  await tap('dialog.manage [data-a="managebreak"]'); await until(q('#manage-break') + '.hidden===false'); // under "Pause or cancel weekly plan"
   const sheet = await evaluate(q('dialog[open]') + '.innerText');
   assert.ok(!/1 week|4 weeks/.test(sheet), 'no week-based options');
   assert.ok(sheet.includes(`Pause 2 deliveries\n${days[0]} and ${days[1]} · Back on ${days[2]}`), sheet);
@@ -161,7 +161,7 @@ try {
   await tap('[data-a="tab"][data-t="shop"]'); await tap('button.pimg[data-kind="paneer"]'); await until('!!' + q('.calm-badges'));
   const product = await text();
   assert.ok(product.includes('Best within 7 days from date of packing. Store at 2-4°C.'));
-  assert.ok(product.includes('Order by 6:00 pm the day before your delivery day.'));
+  assert.ok(product.includes('Order or change by 6:00 pm the day before delivery.'));
   assert.ok(!/NATURAL|Nutrition|23 ?g|6:00 PM|next delivery morning/.test(product));
   await shot('07-product-page', '.calm-badges');
   await shot('07b-product-page-how-it-is-made', 'h3', 'start');

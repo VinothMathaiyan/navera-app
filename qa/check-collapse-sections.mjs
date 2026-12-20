@@ -125,7 +125,7 @@ try {
   assert.equal(await evaluate('!!' + q('.cal-strip')), false, 'no calendar until View schedule');
   assert.equal(await calToggle(), 'View schedule|false');
   const cutoff = await text('.cal-card .cal-cut');
-  assert.match(cutoff, /^Order by .+ for [A-Z][a-z]+day$/);
+  assert.match(cutoff, /^Order or change by [A-Z][a-z]{2}, \d{1,2}:\d\d [ap]m$/); // the deadline of the delivery shown (round 3)
   assert.equal(await text('.cal-card .cal-next'), `Next delivery: ${await DSx(sat)} · 3 items · ${inr(total)}`);
   assert.equal(await evaluate(`[...${q('.cal-card')}.children].filter(e=>!e.classList.contains('sr-only')).map(e=>e.className).join()`), 'cal-next,cal-cut,cal-toggle', 'nothing else in the card');
   const closedTop = await pcardTop();
@@ -183,7 +183,7 @@ try {
   await api('/admin/orders/' + past.id, { delivered: true }, 'POST', true);
   await reload(); await until('!!' + q('.cal-card'));
   assert.equal(await text('.cal-card .cal-next'), 'No delivery planned');
-  assert.match(await text('.cal-card .cal-cut'), /^Order by .+ for [A-Z][a-z]+day$/); assert.equal(await calToggle(), 'View schedule|false');
+  assert.match(await text('.cal-card .cal-cut'), /^Next available delivery: [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} · Order or change by [A-Z][a-z]{2}, \d{1,2}:\d\d [ap]m$/); assert.equal(await calToggle(), 'View schedule|false');
   await shot('05-home-no-delivery-planned', '.cal-card');
   console.log('Home: nothing upcoming reads "No delivery planned" with the cutoff');
 

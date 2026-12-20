@@ -163,7 +163,7 @@ try {
   await shot('11a-mixed-cart-every-week', '.ccard', 'start');
   await shot('11b-mixed-cart-price-summary', '.ccard:last-of-type', 'end');
   await tap('.ctabar .btn'); await until('!!S.done');
-  assert.equal(await text('.done-next'), `First delivery on ${await DLx(sat)}. You can skip or pause in Deliveries before each order cutoff.`);
+  assert.match(await text('.done-next'), /^\d+ × Fresh Paneer 200 g, every Saturday\. First delivery Sat \d+ [A-Z][a-z]{2}\. Pay on delivery\. Once, with the first delivery: 1 × Ghee 250 ml\.$/); // round 3: the plan's summary
   await shot('11c-weekly-plan-started', null);
   const [bPlan] = await api('/subs'), bOrders = await api('/orders');
   assert.deepEqual(bPlan.items.map(i => [i.variant_id, i.qty]), [[1, 1]]); assert.equal(bPlan.per_delivery, 157);
@@ -174,7 +174,7 @@ try {
   await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !!' + q('.next-card'));
   assert.equal(await evaluate(`document.querySelectorAll('.next-card[data-date="${sat}"]').length`), 1);
   const both = await text('.next-card');
-  assert.match(both, new RegExp(`^Next delivery ${await DLx(sat)} Every week 1 × Fresh Paneer 200 g ₹157 · Pay on delivery .*Skip This delivery only 1 × Ghee 250 ml ₹350 · Pay on delivery .*Cancel Total ₹507 Add ghee or more paneer ›$`), both);
+  assert.match(both, new RegExp(`^Next delivery ${await DLx(sat)} Every week 1 × Fresh Paneer 200 g ₹157 · Pay on delivery .*Skip This delivery only 1 × Ghee 250 ml ₹350 · Pay on delivery .*Cancel Total ₹507 Add more to this delivery ›$`), both);
   // c. the weekly plan strip
   await evaluate('S.datesOpen=true;render()'); await settle(); // the dates start collapsed (qa/check-collapse-sections.mjs)
   assert.match(await text('.plan-card'), /^Your weekly plan Manage Saturdays 1 × Fresh Paneer 200 g · ₹157 · Pay on delivery Upcoming dates \(\d\) .* Changes apply to deliveries not yet being prepared\.$/);
@@ -205,11 +205,11 @@ try {
   // 6. Manage > Pause > Resume; the sheet follows Back.
   await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
   const manage = await text('dialog.manage');
-  // Manage order: Change items, Payment method, then "Need a break? Pause or cancel", collapsed
-  assert.match(manage, /^Your weekly plan Change items Fresh Paneer 200 g.*Add a product › Payment method Wallet( ₹\d+ · Tap to add money)? Pay on delivery Need a break\? Pause or cancel$/, manage);
+  // Manage order: Change items, Payment method, Delivery day, then "Pause or cancel weekly plan", collapsed
+  assert.match(manage, /^Your weekly plan Change items Fresh Paneer 200 g.*Add a product › Payment method Wallet( ₹\d+ · Tap to add money)? Pay on delivery Delivery day [A-Z][a-z]+days Change day Pause or cancel weekly plan$/, manage);
   assert.equal(await evaluate(q('dialog.manage [data-a="managebreak"]') + '.getAttribute("aria-expanded")'), 'false');
   await tap('dialog.manage [data-a="managebreak"]'); await until(q('#manage-break') + '.hidden===false');
-  assert.match(await text('dialog.manage'), /Need a break\? Pause or cancel Pause .*Pause 2 deliveries.*Until I resume.*Cancel plan$/);
+  assert.match(await text('dialog.manage'), /Pause or cancel weekly plan Pause .*Pause 2 deliveries.*Until I resume.*Cancel plan$/);
   await shot('06b-manage-need-a-break', '#manage-break', 'end');
   await tap('dialog.manage [data-a="managebreak"]'); await until(q('#manage-break') + '.hidden===true');
   await shot('06a-manage-sheet', null, 'center');
@@ -233,7 +233,7 @@ try {
   assert.equal(await text('#plan-confirm-title'), `Add these to your weekly plan from ${await DSx(sat)}?`);
   await shot('07a-add-to-weekly-plan', null);
   await tap('[data-a="addplan"]'); await until('S.done?.kind==="add"');
-  assert.equal(await text('.done-next'), `From ${await DLx(sat)}. You can skip or pause in Deliveries before each order cutoff.`);
+  assert.equal(await text('.done-next'), `From ${await DLx(sat)}.`);
   await shot('07b-added-to-weekly-plan', null);
   const plans = await api('/subs');
   assert.equal(plans.length, 1, 'still one plan');
@@ -251,7 +251,7 @@ try {
   await api('/subs', { date: sat, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'cod' });
   await evaluate('refresh().then(render)'); await deliveries();
   // 2. plan only
-  assert.match(await text('.next-card'), new RegExp(`^Next delivery ${await DLx(sat)} 1 × Fresh Paneer 200 g ₹157 · Pay on delivery You can skip until .* Skip Add ghee or more paneer ›$`));
+  assert.match(await text('.next-card'), new RegExp(`^Next delivery ${await DLx(sat)} 1 × Fresh Paneer 200 g ₹157 · Pay on delivery You can skip until .* Skip Add more to this delivery ›$`));
   await shot('02-plan-only', null);
   await tap('.next-card [data-a="tab"][data-t="shop"]'); await until('S.tab==="shop"');
   await tap('.pcard [data-a="qty"][data-id="3"]'); await checkout();
