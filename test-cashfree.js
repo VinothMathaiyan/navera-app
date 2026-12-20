@@ -18,7 +18,8 @@ function setup({ check = [], create, sdkResult = Promise.resolve({ orderID: 'u1'
     waLink: t => 'https://wa.me/916385911104' + (t ? '?text=' + encodeURIComponent(t) : ''),
     NAV: { busy: false }, nav: { open() {}, back(t) { t?.(); } }, layerOf: () => null, topLayer: () => null, topScreen: () => null,
     walletToppedUp() {}, closeFlow() {},
-    window: { NAVERA_CONFIG: { CASHFREE_CHECKOUT: 'web' }, Capacitor: native ? { isNativePlatform: () => true, isPluginAvailable: () => true,
+    window: { NAVERA_CONFIG: { CASHFREE_CHECKOUT: 'web' }, NAVERA_NATIVE: native, // public/platform.js
+      Capacitor: native ? { isNativePlatform: () => true, isPluginAvailable: () => true,
       Plugins: { CFPaymentGateway: { doWebCheckoutPayment: a => { calls.push(['sdk', a]); return sdkResult; }, doUPIPayment: a => { calls.push(['upi', a]); return sdkResult; } } } } : undefined },
   };
   ctx.render = () => { ctx.renders++; };

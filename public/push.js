@@ -1,5 +1,5 @@
 // Push notifications on the Android app (Capacitor @capacitor/push-notifications + the app's own NaveraNotifications
-// plugin in android/.../NaveraNotificationsPlugin.java). In a browser window.Capacitor is missing: NaveraPush.available
+// plugin in android/.../NaveraNotificationsPlugin.java). In a browser (window.NAVERA_NATIVE false): NaveraPush.available
 // is false and every call does nothing, so index.html can call these without checking where it runs.
 //
 // The server (Supabase) keeps one row per phone: index.html sends the FCM token with app_push_register when the customer
@@ -15,7 +15,7 @@
 // (app_push_unregister). Turning it on again asks Android if needed and registers the phone again.
 (() => {
   const cap = window.Capacitor;
-  const Push = cap?.isNativePlatform?.() ? cap.Plugins?.PushNotifications : null;
+  const Push = window.NAVERA_NATIVE ? cap.Plugins?.PushNotifications : null; // public/platform.js
   const Own = Push ? cap.Plugins?.NaveraNotifications : null; // status and the settings screen; missing in an older build
   const TOKEN = 'nv_push_token', MUTED = 'nv_push_off';
   const handlers = { token: [], received: [], tapped: [] }, early = { token: [], received: [], tapped: [] };

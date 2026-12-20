@@ -197,3 +197,17 @@ Back up `navera.db` daily.
 `server.js` backend and API, `public/index.html` customer app (installable from the phone browser menu), `public/config.js` the data source setting, `public/data-supabase.js` the Supabase calls,
 `public/admin.html` owner dashboard, `test.js` automatic checks, `.env.example` the keys you will need.
 `capacitor.config.json` and `android/` the Android app, `public/native.js` its Back button, status bar and outside links.
+
+## Website and Android app from the same code (December 2026)
+- `public/` runs both as the Android app and as a website in a normal browser (naverafresh.in). `public/platform.js` decides
+  once where it runs: `window.NAVERA_NATIVE` is true only inside the Android app (`Capacitor.isNativePlatform()`).
+- In a browser no Capacitor plugin is loaded or called: no push notifications, no Cashfree screen, no phone settings, no
+  Back-button or status-bar handling. Account › Notifications hides *Notifications on this phone* (and *Open settings*);
+  the other three rows and the 🔔 list stay. If the wallet adds money through Cashfree, the website says to use the app.
+- **Wallet switch:** when `app_catalog` returns `wallet.enabled = false` (`settings.wallet_enabled`), the Wallet tab, the
+  wallet at checkout and in a plan's payment method, every wallet notice and Add money are hidden, on the website and in
+  the app. Pay on delivery is then the only choice. Switched on again, it all comes back. Local mode has no such flag.
+- Desktop screens show the phone layout, centred, at most 480 px wide, with the page colour around it.
+- The Supabase URL and publishable key come only from `public/config.js` (DEV in this repo).
+- Browser check: `node qa/check-web-safe.mjs` (desktop Chrome; DEV and local mode, 1280 px and 360 px) writes
+  screenshots to `qa/web-safe/`. The order it places is cancelled at the end.

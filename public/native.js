@@ -1,8 +1,8 @@
 // Android app (Capacitor) only: the Back button, the status bar, and links that belong in other apps.
-// In a browser window.Capacitor is missing and this file does nothing.
+// In a browser (window.NAVERA_NATIVE false, public/platform.js) this file does nothing.
 (() => {
+  if (!window.NAVERA_NATIVE) return;
   const cap = window.Capacitor;
-  if (!cap?.isNativePlatform?.()) return;
   const { App, StatusBar } = cap.Plugins;
   document.documentElement.classList.add('native'); // index.html paints the strip under the status bar brand green
 
