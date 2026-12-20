@@ -125,6 +125,13 @@ try {
   await type('#code', CODE);
   await until(`S.me?.phone===${JSON.stringify(PHONE)} && !S.loading && !S.loginOpen && !NAV.busy`); await home();
   assert.ok(await evaluate('addrComplete(S.me)'), 'the test account has an address');
+  // QA_CANCEL_EXISTING_PLAN=1: the account's existing weekly plan is cancelled first, so the plan steps can run.
+  // Without it an existing plan is never touched and those steps are skipped.
+  if (process.env.QA_CANCEL_EXISTING_PLAN === '1' && await evaluate('S.subs.length > 0')) {
+    const r = await evaluate(`Promise.all(S.subs.map(s=>api('/subs/'+s.id,'PATCH',{action:'cancel'}))).then(()=>refresh()).then(()=>'ok',e=>e.message)`);
+    assert.equal(r, 'ok', 'cancelling the existing plan'); await home();
+    assert.equal(await evaluate('S.subs.length'), 0); console.log('  cancelled the existing weekly plan (QA_CANCEL_EXISTING_PLAN=1)');
+  }
   const hadPlan = await evaluate('S.subs.length > 0');
 
   // ---------- Home signed in ----------
@@ -253,9 +260,16 @@ try {
     ok(19, `confirmation: "${done}"`); ok(20, 'info line on the confirmation');
     // fix 3 in the app: Home's deadline is the plan date's own (the last open day), not the apartment's first open day
     await home();
+    const planDate = await evaluate(`S.subs[0].upcoming.find(u=>!u.skipped&&!u.paused).date`);
     const want = await evaluate(`NaveraDates.deadlineText(S.subs[0].upcoming.find(u=>!u.skipped&&!u.paused).cutoff)`);
     const first = await evaluate('NaveraDates.deadlineText(S.slots[0].cutoff)');
-    assert.match(await text('.cal-card .cal-next'), new RegExp(`^Next delivery: ${ds} ·`));
+    if (await evaluate(`calDays()[${JSON.stringify(planDate)}] && Object.values(calDays()).filter(d=>d.status==='upcoming'&&d.date>=todayIST()).sort((a,b)=>a.date<b.date?-1:1)[0]?.date===${JSON.stringify(planDate)}`)) {
+      assert.match(await text('.cal-card .cal-next'), new RegExp(`^Next delivery: ${ds} ·`));
+    } else { // an earlier delivery is next: open the schedule and pick the plan's day
+      await tap('[data-a="caltoggle"]'); await until('!!' + q('.cal-strip'));
+      await tap(`[data-a="calday"][data-d="${planDate}"]`); await until(`S.cal.sel===${JSON.stringify(planDate)}`); await settle();
+      assert.match(await text('.cal-card .cal-day'), new RegExp(`^${ds} · Upcoming`));
+    }
     assert.equal(await text('.cal-card .cal-cut'), want);
     if (await evaluate('S.slots.length>1')) assert.notEqual(want, first, 'a later day than the first open one');
     await shot('06a-home-plan-deadline', '.cal-card');
