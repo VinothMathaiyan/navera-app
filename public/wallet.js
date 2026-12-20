@@ -4,6 +4,10 @@ const offlinePanel = (retry = 'retryload') => `<section class="wallet-panel wall
   <p>${OFFLINE}</p><button type="button" class="btn" data-a="${retry}">Try again</button></section>`;
 // settings.wallet_provider, from app_wallet: 'test' (instant test top-up) or 'cashfree' (UPI through Cashfree, below)
 const cashfreeOn = w => w?.summary?.provider === 'cashfree';
+// Add money through Cashfree opens Cashfree's own Android screen, so on the website it cannot work: the form is not
+// offered there and the page says to use the app. The test provider (DEV, local) works anywhere.
+const webCashfree = w => cashfreeOn(w) && !window.NAVERA_NATIVE;
+const WEB_ADD = 'To add money, use the Navera app on your phone. You can always pay on delivery.';
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
 const walletActive = w => S.wallet === w && S.me && (w.inline ? layerOf('qtop')?.id === w.id : w.topup ? layerOf('topup')?.id === w.id
   : isWalletPage(S.sub) || (w.mode === 'wallet' && S.tab === 'wallet' && !S.sub && !topScreen()));
@@ -90,7 +94,8 @@ function walletBody(w, full) {
     ${reserved > 0 ? `<div class="wallet-funds"><p class="wallet-totals">Total <b>${inr(balance)}</b> · Held for upcoming orders <b>${inr(reserved)}</b></p>
       <p class="wallet-held-note">Held money is taken when the order is delivered.</p></div>` : ''}</section>
     ${lowWalletNotice(is_low)}
-    ${settings.enabled ? `<section class="wallet-panel"><h2><label for="wallet-amount">Add money</label></h2>
+    ${webCashfree(w) && settings.enabled ? `<p class="wallet-foot">${WEB_ADD}</p>` : ''}
+    ${settings.enabled && !webCashfree(w) ? `<section class="wallet-panel"><h2><label for="wallet-amount">Add money</label></h2>
       <div class="wallet-input"><span aria-hidden="true">₹</span><input id="wallet-amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="wallet-limit"></div>
       <p id="wallet-limit" class="wallet-limit" aria-live="polite"></p>
       <div class="wallet-presets">${settings.presets.map(n => `<button type="button" data-a="walletPreset" data-n="${n}">${inr(n)}${n === settings.recommended ? '<small>Recommended</small>' : ''}</button>`).join('')}</div>
@@ -131,6 +136,7 @@ function walletInlineSheet(w) {
   if (w.loading) body = '<div class="wallet-skeleton" role="status" aria-label="Loading wallet"><i></i><i></i></div>';
   else if (w.error) body = `<section class="wallet-panel wallet-error" role="alert"><p>${esc(w.error)}</p><button class="btn" data-a="walletRetry">Try again</button></section>`;
   else if (!w.summary.settings.enabled) body = '<p class="muted">Adding money is not available right now. You can pay on delivery.</p>';
+  else if (webCashfree(w)) body = `<p class="muted">${WEB_ADD}</p>`;
   else {
     const { min, max } = w.summary.settings, seen = new Set();
     const chips = (w.chips || []).map(([label, n]) => [label, Math.min(max, Math.max(min, n))]).filter(([, n]) => !seen.has(n) && seen.add(n));
@@ -215,7 +221,7 @@ async function requestWalletStatus(w, f, path, body) {
 // SDK's own list of installed UPI apps).
 function cashfreeSdk() {
   const cap = window.Capacitor;
-  if (!cap?.isNativePlatform?.() || !cap.isPluginAvailable?.('CFPaymentGateway')) return null;
+  if (!window.NAVERA_NATIVE || !cap.isPluginAvailable?.('CFPaymentGateway')) return null;
   return cap.Plugins.CFPaymentGateway || null;
 }
 async function cashfreeStart(w, f) {
@@ -303,7 +309,7 @@ function cashfreeRecheck(w) {
     .catch(() => {}); // offline or not reachable: the next opening tries again
 }
 const walletActions = {
-  walletFromBanner() { nav.open({ k:'sub', s:'wallet' }); },
+  walletFromBanner() { if (walletOn()) nav.open({ k:'sub', s:'wallet' }); },
   walletDone() { nav.back(); },
   walletPreset(d) { S.wallet.amount = d.n; syncWalletAmount(); },
   walletAdd() {
