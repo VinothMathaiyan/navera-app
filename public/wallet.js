@@ -244,6 +244,7 @@ async function webCheckout(w, f, r) {
     // can consume Back, so offer an explicit return outside the frame.
     const exit = document.createElement('button');
     exit.type = 'button';
+    exit.popover = 'manual';
     exit.className = 'wallet-checkout-exit';
     exit.textContent = 'Close and check payment';
     exit.onclick = () => {
@@ -257,6 +258,9 @@ async function webCheckout(w, f, r) {
         paymentSessionId: r.payment_session_id, redirectTarget: '_modal',
       });
       document.body.appendChild(exit);
+      // The SDK appends its overlay asynchronously with the maximum z-index.
+      // A manual popover stays above it without making checkout inert.
+      exit.showPopover?.();
       result = await checkout;
     } finally {
       exit.remove();

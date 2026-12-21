@@ -64,7 +64,7 @@ button.wallet-low span{display:flex}
 @media (max-width: 767px) and (pointer: fine) {
   .wallet-checkout-exit {
     display: block; position: fixed; z-index: 2147483647;
-    bottom: 16px; left: 50%; transform: translateX(-50%);
+    inset: auto auto 16px 50%; margin: 0; transform: translateX(-50%);
     background: #fff; color: #1f3a26; font: inherit; font-weight: 600;
     border: 1px solid #2f5d3a; border-radius: 24px;
     white-space: nowrap; padding: 12px 20px;
