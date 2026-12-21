@@ -273,13 +273,13 @@ try {
     'the new-customer details do not skip the code either');
   console.log('A stored session does not stand in for the code');
 
-  // (review 3) Refer & Earn says Coming soon (round C); the wallet is checked in check-supabase-round-b.mjs
+  // Refer & Earn switched off (settings.referral_enabled = false, the default): an old link to the page says so; the wallet is checked in check-supabase-round-b.mjs
   await evaluate('nav.open({k:"sub",s:"refer"})'); await until('S.sub==="refer"'); await settle();
-  assert.match(await text(), /Refer & Earn .*Coming soon/);
+  assert.match(await text(), /Refer & Earn .*Not available right now/);
   assert.equal(await evaluate('reloadScreen().then(()=>"ok",e=>e.message)'), 'ok', 'Try again on the Refer page does not fail');
-  assert.match(await text(), /Coming soon/);
+  assert.match(await text(), /Not available right now/);
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
-  console.log('Refer & Earn: Coming soon');
+  console.log("Refer & Earn: not available while switched off");
 
   // 4. Sign out with no connection (review 1): the session saved on this phone is cleared all the same
   await evaluate('nav.tab("account")'); await until('S.tab==="account" && !topScreen() && !NAV.busy'); await settle();

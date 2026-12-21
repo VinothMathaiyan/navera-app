@@ -223,3 +223,10 @@ Back up `navera.db` daily.
 - The Supabase URL and publishable key come only from `public/config.js` (DEV in this repo).
 - Browser check: `node qa/check-web-safe.mjs` (desktop Chrome; DEV and local mode, 1280 px and 360 px) writes
   screenshots to `qa/web-safe/`. The order it places is cancelled at the end.
+
+## Refer & Earn, version 1 (December 2026)
+- **Off by default.** Owner switch: `settings.referral_enabled` (Supabase). Amounts: `settings.referral_referrer_reward` and `settings.referral_friend_reward` (₹20 each by default). The older `referral_bonus` column is not used.
+- **Rewards are not wallet money.** They live in `reward_ledger` (append-only: + earned, − used, + released) and only ever come off an order. The app never sends an amount: `app_place_order` works out the discount (the smaller of the available reward and the products' total), saves it as `orders.reward_discount` and takes it off `orders.total`, so the owner and delivery staff see what to collect. Weekly plan orders take an available reward on their own when they are made.
+- **Earning**: a friend signs up with a code (from the link `https://naverafresh.in/?ref=CODE`, which this phone remembers for 30 days, or typed in the optional sign-up box) while the feature is on. When the friend's first sale order is both delivered and paid (either order of updates), each person gets one "earned" row and an app notification. A cancelled or unpaid order never earns it. A wrong code is ignored and sign-up goes on. Existing customers cannot be referred.
+- **Cancel** gives a used reward back ("released"), whoever cancels.
+- Database: `db/refer-earn.sql` (copy to LIVE as is) and `db/refer-earn-test.sql` (runs every rule in one transaction and rolls it all back). Browser check: `node qa/check-refer-earn.mjs` (DEV, 9000000001, with the feature on and a test reward), then `REFER_OFF=1 node qa/check-refer-earn.mjs` with it off. Screenshots in `qa/refer-earn/`.

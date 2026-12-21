@@ -228,6 +228,15 @@ a.mrow{text-decoration:none}
 .codebox b{font-size:24px;font-weight:700;letter-spacing:.12em;color:var(--nv-green-700)}
 .codebox button{border:0;background:var(--nv-green-100);color:var(--nv-green-700);border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 
+/* Refer & Earn (Supabase): the rule line, the Home invite note, checkout's reward line */
+.earn.three b{font-size:20px}
+.earn.three span{font-size:12.5px}
+.ref-rule{font-size:14px;color:var(--nv-text);margin:0 0 6px}
+.refnote{display:flex;gap:10px;align-items:flex-start;margin:0 16px 14px;padding:12px 14px;border-radius:var(--r-card);background:var(--nv-green-100);color:var(--nv-green-900);font-size:14px;line-height:1.45}
+.refnote svg{flex:none;margin-top:1px;color:var(--nv-green-700)}
+.sumline.reward-line{color:var(--nv-green-700);font-weight:600}
+.reward-toggle{min-height:44px;font-size:14px}
+
 /* Contact Us */
 .contact{padding:32px 16px;text-align:center}
 .contact-circle{width:64px;height:64px;border-radius:50%;background:var(--nv-green-100);color:var(--nv-green-700);display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
@@ -676,7 +685,7 @@ function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } c
 const walletOn = () => S.cat?.wallet?.enabled !== false;
 const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
 const ME = () => S.me || GUEST_ME;
-const S = { offline: false, loading: true, guestSlots: null, slotsReady: false, manage: null, manageBreak: null, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: new URLSearchParams(location.search).get('ref') || '', token: SUPA ? '' : localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
+const S = { offline: false, loading: true, guestSlots: null, slotsReady: false, manage: null, manageBreak: null, confirmPlan: null, sub: null, fam: 1, dirty: false, refs: null, refPrefill: refCode(), token: SUPA ? '' : localStorage.nv_token || '', me: null, cat: null, trust: null, slots: [], cart: loadCart(), tab: 'shop', subs: [], orders: [], wallet: null,
   sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, confirmOrder: null,
   calOpen: false, datesOpen: false, // Home schedule and a plan's upcoming dates: closed on each launch, kept while the app is open
   bell: 0, inbox: null, pushState: null, pushAsk: false }; // notifications: unread count, the open list, this phone's push state, the ask after an order
@@ -852,7 +861,7 @@ function applyNav(tab, L, d, how) {
     refresh().then(render).catch(() => {}); // and the wallet notices on Home and Deliveries change
   }
   if (enteredSub && sub === 'profile') { S.fam = S.me.family || 1; S.dirty = !S.me.community_id; S.ap = null; }
-  if (enteredSub && sub === 'refer') api('/referrals').then(r => { S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
+  if (enteredSub && sub === 'refer') api(SUPA ? '/referral' : '/referrals').then(r => { if (SUPA) { if (r) S.me.referral = r; } else S.refs = r; if (S.sub === 'refer') render(); }).catch(() => {});
   // the Notifications list comes fresh from the server each time it is shown: opened, or come back to from an order
   const wasTop = before.findLast(l => SCREENS.has(l.k)), isInbox = l => l?.k === 'sub' && l.s === 'inbox';
   if (isInbox(topScreen()) && !isInbox(wasTop)) loadInbox(); // and opening it marks everything read
@@ -883,6 +892,23 @@ function logout(then = null) {
   if (NAV.busy) { NAV.pending = { tab: 'shop', then }; return; }
   nav.tab('shop', then);
 }
+
+// A friend's link (naverafresh.in/?ref=CODE): the code is kept on this phone for 30 days, through browsing and signing in
+// (fetching the WhatsApp code can reload the page), and fills the sign-up form's Referral code on its own. Forgotten once signed in.
+function refCode() {
+  const q = String(new URLSearchParams(location.search).get('ref') || '').trim().toUpperCase();
+  try {
+    if (/^[A-Z0-9]{4,12}$/.test(q)) { localStorage.nv_ref = JSON.stringify({ code: q, at: Date.now() }); return q; }
+    const k = JSON.parse(localStorage.nv_ref || 'null');
+    if (k?.code && Date.now() - k.at < 30 * 864e5) return String(k.code);
+  } catch { /* private mode */ }
+  return '';
+}
+function forgetRef() { S.refPrefill = ''; try { localStorage.removeItem('nv_ref'); } catch { /* private mode */ } }
+// Refer & Earn is shown only while the owner has it on (Supabase: app_catalog's referral.enabled); local mode as before
+const refOn = () => !SUPA || !!S.cat?.referral?.enabled;
+const REF_SITE = 'https://naverafresh.in'; // shared links always use the website, never this page's own address
+const bothGet = (b, f) => b === f ? `you both get ${inr(b)}` : `you get ${inr(b)} and they get ${inr(f)}`;
 
 // ---------- data ----------
 async function load() {
@@ -980,8 +1006,8 @@ function signupForm() {
   return `<div id="signup-name"><label for="name" class="sr-only">Your name</label>
     <input id="name" data-ap="name" autocomplete="name" maxlength="60" placeholder="Enter your name" value="${esc(S.ap?.name || '')}">
     ${areaField('s')}
-    <label for="ref">Referral code (optional)</label>
-    <input id="ref" placeholder="Referral code (optional)" maxlength="6" value="${esc(S.refPrefill.toUpperCase().slice(0, 6))}" style="text-transform:uppercase"></div>
+    ${refOn() ? `<label for="ref">Referral code (optional)</label>
+    <input id="ref" placeholder="Referral code (optional)" maxlength="12" autocapitalize="characters" value="${esc(S.refPrefill.toUpperCase().slice(0, 12))}" style="text-transform:uppercase">` : ''}</div>
     <button class="btn full" style="margin-top:12px" data-a="login">Continue</button>`;
 }
 // Apartment search, shared by the sign-up screen ('s') and Edit profile ('p'): type to list matching communities,
@@ -1100,10 +1126,20 @@ function shopView() {
   const sub = guest || !S.subs.length ? `<section class="card subpromo"><div class="pb rowcard">
       <div><b>${PLAN_NAME}</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause by ${dayBefore()}.</div></div>
       <button class="btn sm" data-a="startweekly">Order weekly</button></div></section>` : '';
-  return loc + walletNotice() + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2 id="products" tabindex="-1">Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
+  return loc + refBanner() + walletNotice() + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2 id="products" tabindex="-1">Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
     + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
 }
 
+// Home: "Your friend invited you" for someone who came through a friend's link (signed out), or a referred customer
+// with no order yet. Only while Refer & Earn is on.
+function refBanner() {
+  const r = S.cat.referral;
+  if (!SUPA || !r?.enabled) return '';
+  const show = S.me ? S.me.referral?.referred_status === 'pending' && !S.orders.some(o => o.status !== 'cancelled') : !!S.refPrefill;
+  if (!show) return '';
+  const both = r.friend_reward === r.referrer_reward ? `you'll both get ${inr(r.friend_reward)} off a later order` : `you'll get ${inr(r.friend_reward)} off a later order`;
+  return `<div class="refnote" role="note">${ICO.gift(18)}<span>Your friend invited you. Order your first paneer and ${both}.</span></div>`;
+}
 // Signed out: pick an apartment to see its next delivery day. The choice is kept on this phone for checkout.
 function apartmentPicker() {
   const id = guestComm(), slot = S.guestSlots?.[0];
@@ -1222,8 +1258,13 @@ function coWalletFits(available) {
   if (plan?.pay_method === 'wallet' && split.once.length) return available >= weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice) + split.onceTotal;
   return available >= checkoutPayable();
 }
+// The referral reward at checkout (Supabase): one-time orders show it and can keep it for later ("Don't use now");
+// weekly plan orders take it on their own. The server works it out again when the order is placed (never more than the
+// products' total), so this is only what the customer sees.
+const rewardAvail = () => SUPA && S.me ? Number(S.me.referral?.available) || 0 : 0;
+const rewardOff = () => weeklyOn() || S.co.noReward ? 0 : Math.min(rewardAvail(), cartTotal());
 function checkoutPayable() {
-  if (!weeklyOn()) return cartTotal();
+  if (!weeklyOn()) return cartTotal() - rewardOff();
   const { weeklyTotal, weeklyPrice, onceTotal } = cartSplit();
   return myPlan() ? onceTotal : weeklyPayable(weeklyTotal, weeklyPrice) + onceTotal;
 }
@@ -1279,9 +1320,12 @@ function checkoutPage() {
   // the flat is optional (business rule), so only a gentle nudge; the order is never blocked for it
   const noFlat = !guest && !noAddr && !tidy(me.flat) && !(isOtherArea(me.community_id) && tidy(me.address_line));
   let summary;
+  const avail = guest ? 0 : rewardAvail(), off = rewardOff();
   if (!repeat) summary = `<div class="sumline"><span>Product total</span><span>${inr(total)}</span></div>
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
-      <div class="sumline tot"><span>Total payable</span><span>${inr(pay)}</span></div>`;
+      ${avail ? `<div class="sumline reward-line"><span>Referral reward</span><span>${off ? '−' + inr(off) : 'Saved for later'}</span></div>` : ''}
+      <div class="sumline tot"><span>${co.pay === 'cod' ? 'Total to pay on delivery' : 'Total payable'}</span><span>${inr(pay)}</span></div>
+      ${avail ? `<button type="button" class="linkbtn reward-toggle" data-a="togglereward" aria-pressed="${!!co.noReward}">${co.noReward ? `Use my ${inr(avail)} reward` : "Don't use now"}</button>` : ''}`;
   else if (plan) {
     const after = weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice);
     summary = `<p class="plan-after">Your weekly plan becomes <b>${inr(after)}</b> per delivery (${esc(planAfterText(plan, split.weekly))})</p>
@@ -1333,7 +1377,7 @@ function checkoutPage() {
 
     <div class="ccard"><h3>Payment method</h3>${payCard}</div>
 
-    <div class="ccard"><h3>Price summary</h3>${summary}</div>
+    <div class="ccard"><h3>Price summary</h3>${summary}${repeat && avail ? `<p class="muted" style="margin-top:8px">Your ${inr(avail)} referral reward comes off your next order on its own.</p>` : ''}</div>
     ${policyLinks([['Delivery', 'delivery'], ['Refunds', 'refunds'], ['Terms', 'terms']])}
   </div>
   <div class="ctabar">${firstLine}<button class="btn full" data-a="place" ${!guest && ((!plan && !co.date) || (plan && (!from || plan.day_closed || planShort)) || S.busy || noAddr) ? 'disabled' : ''}>${cta}${guest || plan ? '' : ' · ' + inr(pay)}</button>
@@ -1627,7 +1671,7 @@ function dayCard(day, next) {
     total += o.total;
     parts.push(`<div class="part" data-part="order" data-o="${o.id}">${both ? `<div class="part-k">${o.sub_id ? 'Every week' : 'This delivery only'}</div>` : ''}
       <div class="part-items">${esc(orderText(o))}</div>
-      <div class="part-meta">${inr(o.total)} · ${walletShort(o) ? 'Not charged' : payText(o)} · <button class="linkbtn" style="min-height:0" data-a="detail" data-o="${o.id}" aria-label="Details for order ${oNo(o)}">Order ${oNo(o)}</button></div>
+      <div class="part-meta">${inr(o.total)}${o.reward ? ` after ${inr(o.reward)} reward` : ''} · ${walletShort(o) ? 'Not charged' : payText(o)} · <button class="linkbtn" style="min-height:0" data-a="detail" data-o="${o.id}" aria-label="Details for order ${oNo(o)}">Order ${oNo(o)}</button></div>
       ${walletShort(o) ? `<p class="short-note">${shortText(o)}</p>` : ''}
       ${o.can_cancel ? `<div class="part-act"><span class="pill-note">You can cancel until ${T(o.cutoff)}</span><button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel</button></div>` : tracker(o)}</div>`);
   }
@@ -1804,7 +1848,7 @@ function pastRow(o) {
     : o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` // a rating without its stars (local mode)
     : `<button class="btn ghost sm past-rate" data-a="rate" data-o="${o.id}" aria-label="Rate order ${oNo(o)}">Rate</button>`;
   return `<li class="past-row${cancelled ? ' cancelled' : ''}"><button type="button" class="past-main" data-a="detail" data-o="${o.id}">
-    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${inr(o.total)}${cancelled ? '' : ` · ${o.paid ? 'Paid' : 'Unpaid'}`}</button>${end}</li>`;
+    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${inr(o.total)}${o.reward ? ` (${inr(o.reward)} reward)` : ''}${cancelled ? '' : ` · ${o.paid ? 'Paid' : 'Unpaid'}`}</button>${end}</li>`;
 }
 function pastSection() {
   const done = S.orders.filter(o => o.status === 'delivered').sort(byNewest).slice(0, 5);
@@ -1829,6 +1873,7 @@ function orderDetailSheet() {
     ${(o.detail || []).map(l => `<div class="kv"><span>${l.qty} × ${esc(l.name)} ${esc(l.label)}</span><span>${inr(l.price * l.qty)}</span></div>`).join('') || esc(o.items)}
     ${o.discount ? `<div class="kv"><span>Weekly saving</span><span>-${inr(o.discount)}</span></div>` : ''}
     <div class="kv"><span>Delivery fee</span><span>Free</span></div>
+    ${o.reward ? `<div class="kv"><span>Referral reward${o.status === 'cancelled' ? ' (given back)' : ''}</span><span>−${inr(o.reward)}</span></div>` : ''}
     <div class="sumline tot"><span>Total</span><b>${inr(o.total)}</b></div></section>
     <section class="ccard"><div class="kv"><span>Deliver to</span><b>${esc(addrLine(S.me))}</b></div>
     <div class="kv"><span>Payment</span><b>${payText(o)}</b></div></section>
@@ -1970,7 +2015,7 @@ function ago(ms) {
   return s < 60 ? 'Just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago`
     : d === 1 ? 'Yesterday' : d < 7 ? `${d} days ago` : TS(ms).replace(/,.*$/, '');
 }
-const NOTICE_ICON = { milk_sourced: 'droplet', out_for_delivery: 'package', delivered: 'check', plan_reminder: 'repeat', admin: 'bell' };
+const NOTICE_ICON = { milk_sourced: 'droplet', out_for_delivery: 'package', delivered: 'check', plan_reminder: 'repeat', admin: 'bell', referral: 'gift' };
 // a notification leads somewhere when it is about an order or the weekly plan; a message from Navera (admin) is read here
 const noticeOpens = n => !!n.order_id || n.kind === 'plan_reminder';
 function inboxView() {
@@ -2090,7 +2135,7 @@ function accountView() {
   <div class="sect-title">My account</div>
   <div class="menu" style="margin-top:8px">
     ${row(ICO['map-pin'](20), 'Delivery address', S.me.community_id ? esc(addrLine(S.me)) : 'Add your delivery address', go_('addresses'))}
-    ${SUPA ? '' : row(ICO.gift(20), 'Refer &amp; earn', `Get ${inr(bonus)} for every friend`, go_('refer'))}
+    ${!refOn() ? '' : row(ICO.gift(20), 'Refer &amp; earn', SUPA ? `Share Navera Fresh: ${bothGet(S.cat.referral.referrer_reward, S.cat.referral.friend_reward)}` : `Get ${inr(bonus)} for every friend`, go_('refer'))}
     ${row(ICO.bell(20), 'Notifications', 'Order updates and reminders', go_('notifications'))}
   </div>
   <div class="sect-title">Help and information</div>
@@ -2131,9 +2176,27 @@ function contactView() {
 }
 
 // 3.2 Refer & Earn
-const refLink = () => `${location.origin}/?ref=${S.me.ref_code}`;
-const refMsg = () => `Hi! I order fresh paneer from Navera Fresh. It’s prepared only after you order. Use my code ${S.me.ref_code} when you sign up and we both get ${inr(S.cat.referral_bonus || 50)}. ${refLink()}`;
+const refLink = () => `${REF_SITE}/?ref=${encodeURIComponent(S.me.ref_code)}`;
+const refMsg = () => SUPA
+  ? `Hi! I've been getting fresh paneer from Navera Fresh – made from country cow milk and lemon, prepared only after you order. Thought you'd like it. Use my link and ${S.cat.referral.referrer_reward === S.cat.referral.friend_reward ? `we both get ${inr(S.cat.referral.friend_reward)}` : `you get ${inr(S.cat.referral.friend_reward)}`} off a later order after your first one is delivered: ${refLink()}`
+  : `Hi! I order fresh paneer from Navera Fresh. It’s prepared only after you order. Use my code ${S.me.ref_code} when you sign up and we both get ${inr(S.cat.referral_bonus || 50)}. ${refLink()}`;
+// Supabase: the amounts, reward and counts come from the server (app_referral, loaded with /me); nothing about other customers
+function referViewSupa() {
+  const r = S.me.referral || {}, c = S.cat.referral, b = c.referrer_reward, f = c.friend_reward;
+  return `<div class="hero"><small>Refer &amp; Earn</small><h2>Share fresh paneer with friends. ${b === f ? `You both get ${inr(b)}.` : `You get ${inr(b)}, they get ${inr(f)}.`}</h2></div>
+  <div class="earn three"><div><span class="muted">Your reward</span><b>${inr(r.available || 0)}</b></div><div><span class="muted">Friends joined</span><b>${r.invited || 0}</b></div><div><span class="muted">Earned for you</span><b>${r.earned || 0}</b></div></div>
+  <div class="pad">
+    <p class="ref-rule">You get ${inr(b)} when your friend's first order is delivered and paid. They get ${inr(f)} off a later order too.</p>
+    ${r.available ? `<p class="muted">Your ${inr(r.available)} comes off your next order at checkout.</p>` : r.pending ? `<p class="muted">${r.pending === 1 ? '1 friend has' : `${r.pending} friends have`} joined and not had a first delivery yet.</p>` : ''}
+    <h3 style="margin-top:18px">Your referral code</h3>
+    <div class="codebox"><b>${esc(S.me.ref_code)}</b><button data-a="copyref" aria-label="Copy your referral code">${S.copied === 'code' ? 'Copied ✓' : 'Copy'}</button></div>
+    <a class="btn lnk" href="https://wa.me/?text=${encodeURIComponent(refMsg())}" target="_blank" rel="noopener">Share on WhatsApp</a>
+    <button class="btn btn-secondary full" style="margin-top:10px" data-a="copylink">${S.copied === 'link' ? 'Link copied ✓' : 'Copy link'}</button>
+    <p class="muted" style="margin-top:12px;font-size:13px">WhatsApp opens with the message ready. You can change it before you send it; nothing is sent on its own.</p>
+  </div>`;
+}
 function referView() {
+  if (SUPA) return referViewSupa();
   const r = S.refs, b = S.cat.referral_bonus || 50;
   return `<div class="hero"><small>Refer a friend</small><h2>Give ${inr(b)}, get ${inr(b)}</h2></div>
   <div class="earn"><div><span class="muted">Earned so far</span><b>${inr(r ? r.earned : 0)}</b></div><div><span class="muted">Awaiting first delivery</span><b>${r ? r.pending : 0}</b></div></div>
@@ -2234,11 +2297,11 @@ function bellBtn() {
 const topBtns = withCart => `<div class="hbtns">${waBtn()}${bellBtn()}${withCart ? cartBtn() : ''}</div>`;
 const SUBPAGES = { profile: ['Edit Profile', profileView], contact: ['Help & support', contactView], refer: ['Refer & Earn', referView], farm: ['Our farm & promise', farmView],
   addresses: ['Delivery address', addressesView], notifications: ['Notifications', notifView], inbox: ['Notifications', inboxView], fssai: ['FSSAI & food safety', fssaiView], terms: ['Terms & policies', termsView] };
-// Supabase mode: Refer & Earn says it is coming (round C) instead of loading referrals that are not connected yet
+// Supabase mode with Refer & Earn switched off (an old link or Back to the page): it says so
 function soonPage() {
   return `<div class="page-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Refer &amp; Earn</h1>${topBtns(true)}</div>
-    <div class="pad" style="padding-top:12px"><section class="card"><div class="empty"><div class="empty-icon">${ICO.gift(24)}</div><h2 style="font-size:18px">${SOON}</h2>
-      <p class="muted" style="margin-top:4px">Refer &amp; Earn is on its way.</p></div></section></div>`;
+    <div class="pad" style="padding-top:12px"><section class="card"><div class="empty"><div class="empty-icon">${ICO.gift(24)}</div><h2 style="font-size:18px">Not available right now</h2>
+      <p class="muted" style="margin-top:4px">Refer &amp; Earn is switched off at the moment. Any reward you have still comes off your next order.</p></div></section></div>`;
 }
 function render() {
   const app = document.getElementById('app');
@@ -2279,7 +2342,7 @@ function renderScreen(app) {
   const screen = topScreen()?.k, n = cartCount();
   if (screen === 'login') { app.innerHTML = loginView(); updateResend(); return; }
   if (screen === 'done') { app.innerHTML = donePage(); return; }
-  if (SUPA && screen === 'sub' && S.sub === 'refer') { app.innerHTML = soonPage(); return; }
+  if (SUPA && screen === 'sub' && S.sub === 'refer' && (!refOn() || !S.me?.referral)) { app.innerHTML = soonPage(); return; }
   if (screen === 'topup') { renderWallet(app); return; }
   if (screen === 'co') {
     app.innerHTML = checkoutPage();
@@ -2446,7 +2509,7 @@ const act = {
     try {
       const body = { phone: S.phone, code };
       if (profile) { // the account is made with its name and address
-        body.name = val('name'); body.ref = val('ref');
+        body.name = val('name'); body.ref = val('ref') || ''; // a wrong code is ignored by the server; sign-up goes on
         if (body.name.trim().length < 2) throw new Error('Enter your name');
         Object.assign(body, areaBody('s'));
       }
@@ -2459,6 +2522,7 @@ const act = {
       }
       stopSmsAutofill();
       S.token = r.token; if (!SUPA) localStorage.nv_token = r.token;
+      forgetRef(); // the code went with sign-up (or this is an existing customer)
       const then = layerOf('login')?.then;
       S.loginMsg = ''; S.step = 1; nav.back(then ? () => nav.tab(then) : null); await load(); // the sign-in screen closes; what was under it (often checkout) shows
     } catch (e) {
@@ -2547,12 +2611,12 @@ const act = {
         return nav.open({ k: 'plan', date: planFrom(plan) });
       }
       // one reference per checkout: tapping twice, or retrying after a bad connection, can never create a second order
-      const b = { date: S.co.date, items, pay: S.co.pay, client_ref: S.co.ref || (S.co.ref = crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2, 12)) };
+      const b = { date: S.co.date, items, pay: S.co.pay, use_reward: !S.co.noReward, client_ref: S.co.ref || (S.co.ref = crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2, 12)) };
       const qtyText = list => list.map(i => { const v = variant(i.variant_id); return `${i.qty} × ${v.pname} ${v.label}`; }).join(', ');
       const finish = (id, kind, date = b.date) => {
         // a new plan's confirmation sums it up: "1 × Fresh Paneer 200 g, every Wednesday. First delivery Wed 23 Dec. Pay on delivery."
         const sum = kind === 'plan' ? { what: qtyText(split.weekly), once: qtyText(split.once), pay: S.co.pay } : {};
-        S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false;
+        S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false; S.co.noReward = false;
         finishOrder({ kind, id, date, ...sum });
         askAfterOrder();
       };
@@ -2710,10 +2774,12 @@ const act = {
       nav.back(() => { if (first && cartCount() && !layerOf('co')) openCheckout(); });
     } catch (e) { if (!e.shown) fail(e); }
   },
-  async copyref() {
-    const t = S.me.ref_code;
+  copyref() { return act.copyText(S.me.ref_code, 'code'); },
+  copylink() { return act.copyText(refLink(), 'link'); },
+  togglereward() { S.co.noReward = !S.co.noReward; render(); },
+  async copyText(t, what) {
     try { await navigator.clipboard.writeText(t); } catch { const x = document.createElement('textarea'); x.value = t; document.body.appendChild(x); x.select(); try { document.execCommand('copy'); } catch {} x.remove(); }
-    S.copied = true; render();
+    S.copied = what; render(); toast(what === 'link' ? 'Link copied' : 'Code copied');
     clearTimeout(act.copyT);
     act.copyT = setTimeout(() => { S.copied = false; if (S.sub === 'refer') render(); }, 2000);
   },
