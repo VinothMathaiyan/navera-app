@@ -1058,11 +1058,15 @@ function cartBtn() {
   return `<button class="cartbtn" data-a="open" aria-label="Cart, ${n} item${n === 1 ? '' : 's'}">${ICO['shopping-cart'](22)}${n ? `<i>${n}</i>` : ''}</button>`;
 }
 
+// one photo per kind of product: every paneer product shares the paneer photo, every ghee product the ghee jar
+const PHOTOS = { paneer: ['/img/navera-paneer.webp', 'Fresh paneer'], ghee: ['/img/navera-ghee.webp', 'Navera cow ghee'] };
+const photo = (kind, cls = '') => { const [src, alt] = PHOTOS[kind] || PHOTOS.paneer; return `<img${cls ? ` class="${cls}"` : ''} src="${src}" alt="${alt}">`; };
+
 // products are shown one under the other: large photo, pack sizes, one price per pack, one quantity control
 function productCard(p) {
   const isP = p.kind === 'paneer';
   return `<section class="card pcard">
-    <button type="button" class="pimg" data-a="product" data-kind="${esc(p.kind)}" aria-label="View ${esc(p.name)} details"><img src="/${esc(p.kind)}.webp" alt=""></button>
+    <button type="button" class="pimg" data-a="product" data-kind="${esc(p.kind)}" aria-label="View ${esc(p.name)} details">${photo(p.kind)}</button>
     <div class="pb">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3>${esc(p.name)}</h3><a class="lnk-sm" href="#product-${esc(p.kind)}" data-a="product" data-kind="${esc(p.kind)}" aria-label="Product details for ${esc(p.name)}">Product details ›</a></div>
       <div class="muted" style="margin-top:2px">${isP ? 'Milk and lemon only. Prepared after your order.' : 'Pure cow milk ghee, made in small batches.'}</div>
@@ -1246,7 +1250,7 @@ function checkoutPage() {
   const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : plan ? 'Add to weekly plan' : repeat ? 'Start weekly plan' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
   const gid = guest && guestComm(), gslot = gid && S.guestSlots?.[0];
   const itemRow = i => { const v = variant(i.variant_id);
-    return `<div class="citem"><div class="th"><img src="/${v.kind}.webp" alt=""></div>
+    return `<div class="citem"><div class="th">${photo(v.kind)}</div>
       <div style="flex:1;min-width:0"><div class="nm">${esc(v.pname)} · ${esc(v.label)}</div>${stepper(i.variant_id)}</div><b>${inr(v.price * i.qty)}</b></div>`; };
   const names = list => list.map(i => { const v = variant(i.variant_id); return `${v.pname} ${v.label}`; }).join(', ');
   const chips = list => `<div class="row">${list.map(s => `<button class="chip ${co.date === s.date ? 'on' : ''}" data-a="date" data-d="${s.date}">${D(s.date)}</button>`).join('') || '<span class="muted">No open days</span>'}</div>`;
@@ -1386,7 +1390,7 @@ function productDetailPage() {
       </div>
 
       <div style="padding:16px;">
-        <img class="product-photo" src="/${k}.webp" alt="${esc(p.name)}">
+        ${photo(k, 'product-photo')}
         <section class="product-packs"><h2>Pack sizes and prices</h2>
           ${vList.map(packRow).join('') || '<p class="muted">No packs available.</p>'}</section>
 
