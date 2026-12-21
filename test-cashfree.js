@@ -110,13 +110,28 @@ console.log('PASS failed and expired: "if money was taken" text, Try again makes
   assert.equal(w.flow.stage, 'succeeded');
   console.log('PASS foreground return checks once; Pay stays disabled while checkout is open');
 }
-// 6. not in the Android app: no top-up is started
-{
-  const { w, calls, A } = setup({ native: false });
+// 6. Browser checkout results are hints only. Server status controls the wallet.
+for (const status of ['succeeded', 'failed', 'review', 'pending']) {
+  const { ctx, w, calls, A, timers } = setup({ native: false, check: [status] });
+  ctx.location = { origin: 'https://preview.example' };
+  let options, mode;
+  ctx.document.createElement = () => ({ remove() {} });
+  ctx.document.body = { appendChild() {} };
+  ctx.window.Cashfree = config => ({ checkout: async o => {
+    mode = config.mode; options = o;
+    return status === 'pending' ? { error: { message: 'closed' } } : { paymentDetails: {} };
+  } });
   w.flow = { stage: 'confirm', amount: 500, key: 'k6' };
-  A.walletContinue(); await flush();
-  assert.equal(w.flow.stage, 'unavailable'); assert.equal(calls.length, 0);
-  console.log('PASS browser: no top-up started');
+  await A.walletContinue();
+  assert.equal(mode, 'sandbox');
+  assert.equal(options.redirectTarget, '_modal');
+  assert.equal(options.paymentSessionId, 'sess');
+  assert.equal(calls[0][1].return_url, 'https://preview.example/?topup={order_id}');
+  assert.equal(w.flow.stage, status);
+  if (status === 'pending') {
+    assert.match(html(ctx,w), /Payment not completed/);
+    assert.ok(timers.some(t => t.ms === 5000));
+  }
 }
 // 7. CASHFREE_CHECKOUT 'upi' uses the SDK's UPI intent screen
 {
@@ -264,4 +279,66 @@ const att = (id, provider, status = 'pending') => ({ id, amount: 100, status, pr
   vm.runInContext('cashfreeRecheck(S.wallet)', ctx); await flush();
   assert.equal(calls.filter(c => c[0] === '/wallet/cashfree/recheck').length, 1);
   console.log('PASS on opening Wallet: recheck only when a Cashfree top-up is pending');
+}
+
+// A redirect can arrive without a local numeric mapping. It must only check the
+// returned order, and the wallet history entry must be clean before opening the dialog.
+{
+  const { ctx, w, calls } = setup({ native: false, check: ['succeeded'] });
+  const id = 'deed0000-1234-4000-8123-123456789abc';
+  ctx.location = { href: 'https://example.org/?keep=1&topup=' + id + '#wallet' };
+  ctx.history = { replaceState(_, title, url) { ctx.location.href = url.href; } };
+  ctx.window.NaveraData = { topupNum(value) { assert.equal(value, id); return 7; } };
+  ctx.walletOn = () => false;
+  ctx.resumeWebTopup();
+  assert.equal(w.returnId, undefined);
+  ctx.walletOn = () => true;
+  ctx.nav = { tab(t, fn) { assert.equal(t, 'wallet'); fn(); },
+    open() { assert.equal(ctx.location.href, 'https://example.org/?keep=1#wallet'); } };
+  ctx.resumeWebTopup();
+  await ctx.verifyWebReturn(w);
+  assert.equal(calls[0][0], '/wallet/cashfree/7/check');
+  assert.equal(w.flow.stage, 'succeeded');
+  assert.equal(w.returnId, null);
+  console.log('PASS web return: wallet switch, check only, preserve other query and fragment');
+}
+
+// Load v3 only on Continue. Both duplicate taps and a forged success hint must
+// still produce a single create and a single authoritative check.
+{
+  const { ctx, w, calls, A } = setup({ native: false, check: ['failed'] });
+  const scripts = [];
+  ctx.location = { origin: 'https://preview.example' };
+  let exitVisible = false;
+  ctx.document.createElement = tag => tag === 'script' ? {} : { remove() { exitVisible = false; } };
+  ctx.document.head = { appendChild: el => scripts.push(el) };
+  ctx.document.body = { appendChild() { exitVisible = true; } };
+  w.flow = { stage: 'confirm', amount: 500, key: 'dedupe' };
+  assert.equal(scripts.length, 0);
+  const first = A.walletContinue();
+  A.walletContinue();
+  await tick();
+  assert.equal(scripts.length, 1);
+  assert.equal(scripts[0].src, 'https://sdk.cashfree.com/js/v3/cashfree.js');
+  ctx.window.Cashfree = () => ({ checkout: async () => ({ paymentDetails: { paymentMessage: 'success' } }) });
+  scripts[0].onload();
+  await first;
+  assert.equal(exitVisible, false);
+  assert.deepEqual(calls.map(c => c[0]), ['/wallet/cashfree', '/wallet/cashfree/7/check']);
+  assert.equal(w.flow.stage, 'failed');
+  console.log('PASS web lazy SDK, duplicate tap, server overrides checkout hint');
+}
+
+// Browser transport passes the URL through to create and sends only the
+// authenticated order ID to check, even if the URL contained extra fields.
+{
+  const { api, calls } = data({ invoke: () => ({ data: { topup_id: 'order-one', amount: 50, cf_env: 'sandbox', payment_session_id: 'session' } }) });
+  const request = { amount: 50, idempotency_key: 'web-key', return_url: 'https://preview.example/?topup={order_id}' };
+  const created = await api('/wallet/cashfree', 'POST', request);
+  await api('/wallet/cashfree/' + created.id + '/check', 'POST', { amount: 5000 });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ['fn', 'cashfree-topup', { action: 'create', ...request }],
+    ['fn', 'cashfree-topup', { action: 'check', topup_id: 'order-one' }],
+  ]);
+  console.log('PASS edge function create and check payloads');
 }

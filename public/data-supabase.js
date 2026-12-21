@@ -295,7 +295,8 @@
     return data || {};
   }
   async function cashfreeCreate(b) {
-    const r = await cashfree({ action: 'create', amount: Number(b.amount), idempotency_key: b.idempotency_key });
+    const r = await cashfree({ action: 'create', amount: Number(b.amount), idempotency_key: b.idempotency_key,
+      ...(b.return_url && !window.NAVERA_NATIVE && { return_url: b.return_url }) });
     return { id: num(r.topup_id), order_id: r.topup_id, amount: Number(r.amount ?? b.amount), status: r.status || 'pending',
       payment_session_id: r.payment_session_id || null, cf_env: r.cf_env === 'production' ? 'production' : 'sandbox' };
   }
@@ -473,5 +474,5 @@
     if (is('POST', '/push/unregister')) return pushUnregister(b);
     return fail(COMING_SOON, 501); // anything not in the database yet
   }
-  window.NaveraData = { source: 'supabase', api, hasSession, signOut, deleteAccountCheck, deleteAccount, orderNum };
+  window.NaveraData = { source: 'supabase', api, hasSession, signOut, deleteAccountCheck, deleteAccount, orderNum, topupNum: num };
 })();
