@@ -146,6 +146,10 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
 - Weekly plan: a summary on confirmation, *Change day* on the plan card and in Manage (`app_plan_save` with a new weekday), *Pause or cancel weekly plan*.
 - Browser check: `node qa/check-round-3.mjs` (DEV, 9000000001; screenshots in `qa/round-3/`). It never changes an existing plan: with one, the weekly-plan steps are skipped unless `QA_CANCEL_EXISTING_PLAN=1`, which cancels it first.
 
+## Product photos (December 2026)
+- Every paneer product uses `public/img/navera-paneer.webp` (alt "Fresh paneer"); every ghee product uses `public/img/navera-ghee.webp` (alt "Navera cow ghee"), shown only while `app_catalog` has an active ghee product. Same on the Home cards, the product details page and the checkout thumbnails (`photo()` in `index.html`); sizes unchanged.
+- Browser check: `node qa/check-product-photos.mjs` (DEV, signed out, nothing written; screenshots in `qa/product-photos/`).
+
 ## Build the Android app
 The customer app (`public/`) is also an Android app, **Navera Fresh** (`in.naverafresh.app`), made with Capacitor. It runs on Supabase DEV (`DATA_SOURCE: 'supabase'` in `public/config.js`) and needs no `server.js`.
 
