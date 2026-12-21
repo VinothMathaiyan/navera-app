@@ -7,7 +7,8 @@
 // Delete account: app_delete_account_check and app_delete_account (local mode has no account deletion).
 // Notifications: the bell's list (app_notifications, app_notifications_read) and this phone's push token
 // (app_push_register on sign-in, app_push_unregister on sign-out and when the customer turns this phone's switch off).
-// Not in the database yet: Refer & Earn (it says "Coming soon").
+// Refer & Earn: app_catalog's 'referral' (on/off and the amounts, signed out too) and app_referral (my code, link, reward
+// and counts). Rewards come off an order on the server: app_place_order's p_use_reward; the app never sends an amount.
 (() => {
   const cfg = window.NAVERA_CONFIG || {};
   if (cfg.DATA_SOURCE !== 'supabase') return;
@@ -69,10 +70,12 @@
       source: 'supabase', dev: false, sms_autofill: false, pay_mode: 'off', sub_discount_pct: 0, referral_bonus: 0,
       cutoff_hour: h + (m || 0) / 60, accepting_orders: cat.accepting_orders !== false, wallet: cat.wallet,
       whatsapp_number: cat.whatsapp_number || '', // the business number from settings (the address help line)
+      referral: referralOut(cat.referral), // Refer & Earn: shown only while the owner has it switched on
       products: Object.values(groups),
       communities: cat.areas.map(a => ({ id: num(a.id), name: a.name, days: (a.delivery_days || []).join(',') })),
     };
   }
+  const referralOut = r => ({ enabled: r?.enabled === true, referrer_reward: Number(r?.referrer_reward) || 0, friend_reward: Number(r?.friend_reward) || 0 });
   async function slots(cid) {
     const id = uuid(cid);
     if (!id) return [];
@@ -177,7 +180,15 @@
     });
     return me();
   }
-  const me = async () => { const c = await customer(); return meOut(c, await walletRaw()); };
+  // the referral answer rides along with /me: the available reward is needed at checkout even when the feature is off.
+  // A database without app_referral yet answers null, and the app then shows no reward.
+  const referral = () => rpc('app_referral').then(r => r && { ...referralOut(r), code: r.code || '', link: r.link || '', available: Number(r.available) || 0,
+    invited: Number(r.invited) || 0, pending: Number(r.pending) || 0, earned: Number(r.earned) || 0, earned_total: Number(r.earned_total) || 0,
+    referred_status: r.referred_status || null }).catch(e => { if (e.offline) throw e; return null; });
+  const me = async () => {
+    const c = await customer(), [w, ref] = await Promise.all([walletRaw(), referral()]);
+    return { ...meOut(c, w), referral: ref, ref_code: ref?.code || c.referral_code || '' };
+  };
 
   // ---- orders: Row Level Security returns only the signed-in customer's own rows ----
   // Tracker: Confirmed (created_at) > Milk sourced (sourced_at) > Freshly prepared and packed (prepared_at, or status preparing)
@@ -188,14 +199,14 @@
   async function orders() {
     if (!cat) await catalog();
     const r = await sb.from('orders')
-      .select('id,reference,delivery_date,status,total,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id,rating),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
+      .select('id,reference,delivery_date,status,total,reward_discount,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id,rating),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
       .order('delivery_date', { ascending: false }).order('created_at', { ascending: false }).limit(100); // Past deliveries › See all lists these
     if (r.error) raise(r.error, r.status);
     return r.data.map(o => {
       const detail = (o.order_items || []).map(i => ({ qty: i.quantity, price: Number(i.unit_price), name: productName(i.products?.name || 'Item'),
         label: packLabel(i.weight_grams, i.products?.unit || 'g'), kind: i.products?.kind || 'paneer' }));
       const status = stage(o), cutoff = cutoffOf(o.delivery_date);
-      return { id: num(o.id), ref: o.reference, date: o.delivery_date, status, total: Number(o.total), discount: 0,
+      return { id: num(o.id), ref: o.reference, date: o.delivery_date, status, total: Number(o.total), discount: 0, reward: Number(o.reward_discount) || 0,
         pay_method: o.payment_choice || 'cod', paid: o.payment_status === 'paid' ? 1 : 0, sub_id: num(o.subscription_id), wallet_short: o.wallet_short ? 1 : 0,
         created_at: ms(o.created_at), sourced_at: ms(o.sourced_at), made_at: ms(o.prepared_at), out_at: ms(o.dispatched_at), delivered_at: ms(o.delivered_at),
         items: detail.map(l => `${l.qty} × ${l.name} ${l.label}`).join(', '), detail,
@@ -209,8 +220,9 @@
     const items = (b.items || []).map(i => ({ product_id: uuid(i.variant_id), quantity: Number(i.qty) }));
     if (items.some(i => !i.product_id)) fail('That pack is not available.');
     // p_client_ref: one per checkout attempt, sent again on a retry, so a retry never makes a second order
-    const r = await rpc('app_place_order', { p_items: items, p_delivery_date: b.date, p_payment_choice: b.pay, p_client_ref: b.client_ref, p_address_note: b.address_note || null });
-    return { id: num(r.order_id), total: Number(r.total), ref: r.reference };
+    const r = await rpc('app_place_order', { p_items: items, p_delivery_date: b.date, p_payment_choice: b.pay, p_client_ref: b.client_ref, p_address_note: b.address_note || null,
+      p_use_reward: b.use_reward !== false }); // the server works out the reward; "Don't use now" sends false
+    return { id: num(r.order_id), total: Number(r.total), ref: r.reference, reward: Number(r.reward_discount) || 0 };
   }
   async function rateOrder(b) {
     const o = uuid(b.order_id) || fail('Order not found.', 404);
@@ -434,6 +446,7 @@
     if (is('POST', '/otp')) return otp(b);
     if (is('POST', '/login')) return login(b);
     if (is('GET', '/me')) return me();
+    if (is('GET', '/referral')) return referral();
     if (is('PUT', '/me')) return saveProfile(b);
     if (is('PUT', '/me/notifications')) return saveProfile({ sub_reminders: b.sub_reminders, offers: b.offers });
     if (is('GET', '/orders')) return orders();
@@ -458,7 +471,7 @@
     if (is('POST', '/notifications/read')) return notificationsRead(b);
     if (is('POST', '/push/register')) return pushRegister(b);
     if (is('POST', '/push/unregister')) return pushUnregister(b);
-    return fail(COMING_SOON, 501); // Refer & Earn and anything else not in the database yet
+    return fail(COMING_SOON, 501); // anything not in the database yet
   }
   window.NaveraData = { source: 'supabase', api, hasSession, signOut, deleteAccountCheck, deleteAccount, orderNum };
 })();
