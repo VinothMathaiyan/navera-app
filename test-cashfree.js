@@ -302,3 +302,44 @@ const att = (id, provider, status = 'pending') => ({ id, amount: 100, status, pr
   assert.equal(w.returnId, null);
   console.log('PASS web return: wallet switch, check only, preserve other query and fragment');
 }
+
+// Load v3 only on Continue. Both duplicate taps and a forged success hint must
+// still produce a single create and a single authoritative check.
+{
+  const { ctx, w, calls, A } = setup({ native: false, check: ['failed'] });
+  const scripts = [];
+  ctx.location = { origin: 'https://preview.example' };
+  ctx.document.createElement = tag => { assert.equal(tag, 'script'); return {}; };
+  ctx.document.head = { appendChild: el => scripts.push(el) };
+  let listener;
+  ctx.window.addEventListener = (type, fn) => { assert.equal(type, 'popstate'); listener = fn; };
+  ctx.window.removeEventListener = (type, fn) => { assert.equal(listener, fn); listener = null; };
+  w.flow = { stage: 'confirm', amount: 500, key: 'dedupe' };
+  assert.equal(scripts.length, 0);
+  const first = A.walletContinue();
+  A.walletContinue();
+  await tick();
+  assert.equal(scripts.length, 1);
+  assert.equal(scripts[0].src, 'https://sdk.cashfree.com/js/v3/cashfree.js');
+  ctx.window.Cashfree = () => ({ checkout: async () => ({ paymentDetails: { paymentMessage: 'success' } }) });
+  scripts[0].onload();
+  await first;
+  assert.equal(listener, null);
+  assert.deepEqual(calls.map(c => c[0]), ['/wallet/cashfree', '/wallet/cashfree/7/check']);
+  assert.equal(w.flow.stage, 'failed');
+  console.log('PASS web lazy SDK, duplicate tap, server overrides checkout hint');
+}
+
+// Browser transport passes the URL through to create and sends only the
+// authenticated order ID to check, even if the URL contained extra fields.
+{
+  const { api, calls } = data({ invoke: () => ({ data: { topup_id: 'order-one', amount: 50, cf_env: 'sandbox', payment_session_id: 'session' } }) });
+  const request = { amount: 50, idempotency_key: 'web-key', return_url: 'https://preview.example/?topup={order_id}' };
+  const created = await api('/wallet/cashfree', 'POST', request);
+  await api('/wallet/cashfree/' + created.id + '/check', 'POST', { amount: 5000 });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ['fn', 'cashfree-topup', { action: 'create', ...request }],
+    ['fn', 'cashfree-topup', { action: 'check', topup_id: 'order-one' }],
+  ]);
+  console.log('PASS edge function create and check payloads');
+}
