@@ -4,10 +4,6 @@ const offlinePanel = (retry = 'retryload') => `<section class="wallet-panel wall
   <p>${OFFLINE}</p><button type="button" class="btn" data-a="${retry}">Try again</button></section>`;
 // settings.wallet_provider, from app_wallet: 'test' (instant test top-up) or 'cashfree' (UPI through Cashfree, below)
 const cashfreeOn = w => w?.summary?.provider === 'cashfree';
-// Add money through Cashfree opens Cashfree's own Android screen, so on the website it cannot work: the form is not
-// offered there and the page says to use the app. The test provider (DEV, local) works anywhere.
-const webCashfree = w => cashfreeOn(w) && !window.NAVERA_NATIVE;
-const WEB_ADD = 'To add money, use the Navera app on your phone. You can always pay on delivery.';
 const isWalletPage = sub => sub === 'wallet' || sub === 'wallet-history';
 const walletActive = w => S.wallet === w && S.me && (w.inline ? layerOf('qtop')?.id === w.id : w.topup ? layerOf('topup')?.id === w.id
   : isWalletPage(S.sub) || (w.mode === 'wallet' && S.tab === 'wallet' && !S.sub && !topScreen()));
@@ -33,7 +29,10 @@ function openWalletPage(layer = null) {
   const amount = layer?.n ? String(layer.n) : null, inline = layer?.k === 'qtop';
   const w = S.wallet = { topup:!!layer && !inline, inline, for:layer?.for ?? null, s:layer?.s ?? null, chips:layer?.chips ?? null, per:layer?.per ?? null,
     id:layer?.id ?? null, mode:inline ? 'inline' : layer ? 'topup' : S.sub || 'wallet', loading:true, amount, prefilled:!!amount, entries:[], next:null, error:'', flow:null };
-  fetchWalletPage(w).then(() => { if (!layer && w.mode === 'wallet') cashfreeRecheck(w); })
+  fetchWalletPage(w).then(() => {
+    if (w.returnId) return verifyWebReturn(w);
+    if (!layer && w.mode === 'wallet') cashfreeRecheck(w);
+  })
     .catch(e => { w.error = e.offline ? OFFLINE : 'Couldn’t load your wallet. Please try again.'; })
     .finally(() => { w.loading = false; if (walletActive(w)) render(); });
 }
@@ -94,8 +93,7 @@ function walletBody(w, full) {
     ${reserved > 0 ? `<div class="wallet-funds"><p class="wallet-totals">Total <b>${inr(balance)}</b> · Held for upcoming orders <b>${inr(reserved)}</b></p>
       <p class="wallet-held-note">Held money is taken when the order is delivered.</p></div>` : ''}</section>
     ${lowWalletNotice(is_low)}
-    ${webCashfree(w) && settings.enabled ? `<p class="wallet-foot">${WEB_ADD}</p>` : ''}
-    ${settings.enabled && !webCashfree(w) ? `<section class="wallet-panel"><h2><label for="wallet-amount">Add money</label></h2>
+    ${settings.enabled ? `<section class="wallet-panel"><h2><label for="wallet-amount">Add money</label></h2>
       <div class="wallet-input"><span aria-hidden="true">₹</span><input id="wallet-amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="wallet-limit"></div>
       <p id="wallet-limit" class="wallet-limit" aria-live="polite"></p>
       <div class="wallet-presets">${settings.presets.map(n => `<button type="button" data-a="walletPreset" data-n="${n}">${inr(n)}${n === settings.recommended ? '<small>Recommended</small>' : ''}</button>`).join('')}</div>
@@ -136,7 +134,6 @@ function walletInlineSheet(w) {
   if (w.loading) body = '<div class="wallet-skeleton" role="status" aria-label="Loading wallet"><i></i><i></i></div>';
   else if (w.error) body = `<section class="wallet-panel wallet-error" role="alert"><p>${esc(w.error)}</p><button class="btn" data-a="walletRetry">Try again</button></section>`;
   else if (!w.summary.settings.enabled) body = '<p class="muted">Adding money is not available right now. You can pay on delivery.</p>';
-  else if (webCashfree(w)) body = `<p class="muted">${WEB_ADD}</p>`;
   else {
     const { min, max } = w.summary.settings, seen = new Set();
     const chips = (w.chips || []).map(([label, n]) => [label, Math.min(max, Math.max(min, n))]).filter(([, n]) => !seen.has(n) && seen.add(n));
@@ -153,7 +150,7 @@ function walletInlineSheet(w) {
 }
 function renderWalletInline(app) {
   const w = S.wallet;
-  if (!w?.inline || !walletActive(w)) return;
+  if (!w?.inline || !walletActive(w) || webModalOpen(w)) return;
   app.insertAdjacentHTML('beforeend', w.flow ? walletDialog(w.flow, w.summary.test_mode) : walletInlineSheet(w));
   const dialog = app.lastElementChild;
   dialog.addEventListener('cancel', e => { e.preventDefault(); w.flow ? walletActions.walletClose() : walletActions.walletInlineClose(); });
@@ -165,7 +162,7 @@ function renderWallet(app, asTab = false) {
   const w = S.wallet, full = w?.mode === 'wallet-history';
   app.innerHTML = (asTab ? `<header>${wordmark()}${topBtns(true)}</header><main class="wallet-page wallet-tab"><h1>Wallet</h1>${walletBody(w,full)}</main>${bottomNav()}`
     : `<div class="page-header wallet-header"><button data-a="back2" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>${w?.topup ? 'Add money' : full ? 'Wallet history' : 'Wallet'}</h1>${waBtn()}</div>
-    <main class="wallet-page">${walletBody(w,full)}</main>`) + (w?.flow ? walletDialog(w.flow,w.summary.test_mode) : '');
+    <main class="wallet-page">${walletBody(w,full)}</main>`) + (w?.flow && !webModalOpen(w) ? walletDialog(w.flow,w.summary.test_mode) : '');
   if (document.getElementById('wallet-amount')) syncWalletAmount();
   if (w?.added) document.querySelector('[data-a="walletDone"]')?.focus();
   const dialog = app.querySelector('dialog');
@@ -224,14 +221,68 @@ function cashfreeSdk() {
   if (!window.NAVERA_NATIVE || !cap.isPluginAvailable?.('CFPaymentGateway')) return null;
   return cap.Plugins.CFPaymentGateway || null;
 }
+// A native HTML dialog would make the SDK iframe inert.
+const webModalOpen = w => !window.NAVERA_NATIVE && w?.flow?.stage === 'checkout';
+let webSdk;
+function loadWebCashfree() {
+  if (window.Cashfree) return Promise.resolve(window.Cashfree);
+  if (!webSdk) webSdk = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+    script.onload = () => window.Cashfree ? resolve(window.Cashfree) : reject();
+    script.onerror = () => reject();
+    document.head.appendChild(script);
+  }).catch(() => { webSdk = null; throw new Error('Could not load Cashfree.'); });
+  return webSdk;
+}
+
+async function webCheckout(w, f, r) {
+  try {
+    const Cashfree = await loadWebCashfree();
+    if (!walletActive(w) || w.flow !== f || !f.open) return;
+    const result = await Cashfree({ mode: r.cf_env }).checkout({
+      paymentSessionId: r.payment_session_id, redirectTarget: '_modal',
+    });
+    f.closed = !result?.paymentDetails && !result?.redirect;
+  } catch {
+    f.closed = true;
+  }
+  // Closing, SDK errors and successful callbacks all require server verification.
+  if (w.flow === f && f.open) await cashfreeCheck(w, f);
+}
+
+function resumeWebTopup() {
+  if (window.NAVERA_NATIVE || !window.NaveraData || !walletOn()) return;
+  const id = new URL(location.href).searchParams.get('topup');
+  if (!id || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return;
+  nav.tab('wallet', () => {
+    const w = S.wallet;
+    if (w) w.returnId = id;
+  });
+}
+
+async function verifyWebReturn(w) {
+  if (!walletActive(w) || !w.summary?.settings.enabled || !cashfreeOn(w)) return;
+  const f = { cf: true, stage: 'checking', id: window.NaveraData.topupNum(w.returnId) };
+  openWalletFlow(f);
+  await cashfreeCheck(w, f);
+  const url = new URL(location.href);
+  if (url.searchParams.get('topup') === w.returnId) {
+    url.searchParams.delete('topup');
+    history.replaceState(history.state, '', url);
+  }
+  w.returnId = null;
+}
+
 async function cashfreeStart(w, f) {
   if (f.busy || w.flow !== f) return;
   f.cf = true; f.error = '';
   const sdk = cashfreeSdk();
-  if (!sdk) { f.stage = 'unavailable'; f.error = 'Adding money by UPI works in the Navera app on your phone.'; return render(); }
+  if (window.NAVERA_NATIVE && !sdk) { f.stage = 'unavailable'; f.error = 'Adding money by UPI works in the Navera app on your phone.'; return render(); }
   f.busy = true; render(); // Pay stays disabled from here until the server has answered
   let r;
-  try { r = await api('/wallet/cashfree', 'POST', { amount: f.amount, idempotency_key: f.key }); } // a second tap sends the same key
+  try { r = await api('/wallet/cashfree', 'POST', { amount: f.amount, idempotency_key: f.key,
+    ...(!window.NAVERA_NATIVE && { return_url: location.origin + '/?topup={order_id}' }) }); } // a second tap sends the same key
   catch (e) {
     f.busy = false; f.stage = 'unavailable'; f.error = e.offline ? OFFLINE : e.message;
     if (walletActive(w) && w.flow === f) render();
@@ -242,6 +293,7 @@ async function cashfreeStart(w, f) {
   if (r.status === 'succeeded' || !r.payment_session_id) { f.busy = false; return cashfreeCheck(w, f); } // already paid with this key
   f.stage = 'checkout'; f.open = true;
   if (walletActive(w)) render();
+  if (!window.NAVERA_NATIVE) return webCheckout(w, f, r);
   const session = { payment_session_id: r.payment_session_id, orderID: r.order_id, environment: r.cf_env === 'production' ? 'PRODUCTION' : 'SANDBOX' };
   const upi = window.NAVERA_CONFIG?.CASHFREE_CHECKOUT === 'upi';
   const pay = upi ? sdk.doUPIPayment({ session, theme: { primaryTextColor: '#1F3A26', backgroundColor: '#FFFFFF' } })
@@ -283,9 +335,9 @@ function cashfreeDialog(f, button) {
   if (f.stage === 'checkout') return ['Complete your payment', `<p class="wallet-sheet-amount">${amount}</p>
     <p>Finish paying in Cashfree's window. Your UPI app opens from there.</p>`,
     '<button type="button" class="btn full ghost" data-a="walletCheck">I’ve paid, check now</button>'];
-  if (f.stage === 'checking') return ['Checking your payment', `<p class="wallet-sheet-amount">${amount}</p><p role="status">One moment…</p>`, ''];
+  if (f.stage === 'checking') return ['Checking your payment', `${f.amount ? '<p class="wallet-sheet-amount">' + amount + '</p>' : ''}<p role="status">One moment…</p>`, ''];
   if (f.stage === 'succeeded') return [`${amount} added to your wallet ✓`, '', button('walletClose', 'Done', true)];
-  if (f.stage === 'pending') return ['Payment pending', `<p>We're checking your ${amount} payment. If money was taken, please don't pay again — it will show here shortly.</p>`,
+  if (f.stage === 'pending') return [f.closed ? 'Payment not completed' : 'Payment pending', `<p>We're checking your ${f.amount ? amount + ' ' : ''}payment. If money was taken, please don't pay again — it will show here shortly.</p>`,
     button('walletCheck', 'Check again', true) + button('walletClose', 'Done')];
   if (f.stage === 'review') return ['Payment being checked', "<p>We're checking this payment with the bank. We'll WhatsApp you shortly.</p>",
     `<a class="btn full" href="${waLink(`Hi Navera, my wallet top-up of ${amount} is being checked.`)}" target="_blank" rel="noopener">WhatsApp us</a>`
@@ -298,7 +350,7 @@ function cashfreeDialog(f, button) {
 // Back in the app (from Cashfree's screen or a UPI app): an open checkout or a pending payment is checked at once.
 document.addEventListener('visibilitychange', () => {
   const w = S.wallet, f = w?.flow;
-  if (!document.hidden && f?.cf && (f.open || f.stage === 'pending') && walletActive(w)) cashfreeCheck(w, f);
+  if (!document.hidden && f?.cf && !webModalOpen(w) && (f.open || f.stage === 'pending') && walletActive(w)) cashfreeCheck(w, f);
 });
 // On opening the Wallet: this customer's Cashfree top-ups still pending are checked (at most 3); any that settled refresh the page.
 // (Unpaid Cashfree orders expire on the server after 30 minutes, so a pending one does not stay pending.)

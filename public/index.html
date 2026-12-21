@@ -924,6 +924,7 @@ async function load() {
     S.loading = false;
     if (!S.me.community_id) nav.open({ k: 'sub', s: 'profile' }); else render();
     pushSignedIn();
+    resumeWebTopup();
   } catch (e) { S.loading = false; render(); if (!e.offline) throw e; }
   finally { appReady(); }
 }

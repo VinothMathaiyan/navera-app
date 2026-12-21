@@ -110,13 +110,26 @@ console.log('PASS failed and expired: "if money was taken" text, Try again makes
   assert.equal(w.flow.stage, 'succeeded');
   console.log('PASS foreground return checks once; Pay stays disabled while checkout is open');
 }
-// 6. not in the Android app: no top-up is started
-{
-  const { w, calls, A } = setup({ native: false });
+// 6. Browser checkout results are hints only. Server status controls the wallet.
+for (const status of ['succeeded', 'failed', 'review', 'pending']) {
+  const { ctx, w, calls, A, timers } = setup({ native: false, check: [status] });
+  ctx.location = { origin: 'https://preview.example' };
+  let options, mode;
+  ctx.window.Cashfree = config => ({ checkout: async o => {
+    mode = config.mode; options = o;
+    return status === 'pending' ? { error: { message: 'closed' } } : { paymentDetails: {} };
+  } });
   w.flow = { stage: 'confirm', amount: 500, key: 'k6' };
-  A.walletContinue(); await flush();
-  assert.equal(w.flow.stage, 'unavailable'); assert.equal(calls.length, 0);
-  console.log('PASS browser: no top-up started');
+  await A.walletContinue();
+  assert.equal(mode, 'sandbox');
+  assert.equal(options.redirectTarget, '_modal');
+  assert.equal(options.paymentSessionId, 'sess');
+  assert.equal(calls[0][1].return_url, 'https://preview.example/?topup={order_id}');
+  assert.equal(w.flow.stage, status);
+  if (status === 'pending') {
+    assert.match(html(ctx,w), /Payment not completed/);
+    assert.ok(timers.some(t => t.ms === 5000));
+  }
 }
 // 7. CASHFREE_CHECKOUT 'upi' uses the SDK's UPI intent screen
 {
