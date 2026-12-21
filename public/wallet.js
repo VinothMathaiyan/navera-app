@@ -240,22 +240,26 @@ async function webCheckout(w, f, r) {
   try {
     const Cashfree = await loadWebCashfree();
     if (!walletActive(w) || w.flow !== f || !f.open) return;
-    // At narrow desktop widths the hosted iframe can hide its exit control.
-    // Back leaves the SDK document and uses the same verified return path.
-    const onBack = () => {
-      if (f.open && r.order_id) {
-        f.open = false;
-        location.replace('/?topup=' + encodeURIComponent(r.order_id) + '#checkout-closed');
-      }
+    // Cashfree hides its desktop close control in narrow windows. Its frame
+    // can consume Back, so offer an explicit return outside the frame.
+    const exit = document.createElement('button');
+    exit.type = 'button';
+    exit.className = 'wallet-checkout-exit';
+    exit.textContent = 'Close and check payment';
+    exit.onclick = () => {
+      if (!f.open || !r.order_id) return;
+      f.open = false;
+      location.replace('/?topup=' + encodeURIComponent(r.order_id) + '#checkout-closed');
     };
-    window.addEventListener('popstate', onBack);
     let result;
     try {
-      result = await Cashfree({ mode: r.cf_env }).checkout({
+      const checkout = Cashfree({ mode: r.cf_env }).checkout({
         paymentSessionId: r.payment_session_id, redirectTarget: '_modal',
       });
+      document.body.appendChild(exit);
+      result = await checkout;
     } finally {
-      window.removeEventListener('popstate', onBack);
+      exit.remove();
     }
     f.closed = !result?.paymentDetails && !result?.redirect;
   } catch {

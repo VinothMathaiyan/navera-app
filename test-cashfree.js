@@ -115,8 +115,8 @@ for (const status of ['succeeded', 'failed', 'review', 'pending']) {
   const { ctx, w, calls, A, timers } = setup({ native: false, check: [status] });
   ctx.location = { origin: 'https://preview.example' };
   let options, mode;
-  ctx.window.addEventListener = () => {};
-  ctx.window.removeEventListener = () => {};
+  ctx.document.createElement = () => ({ remove() {} });
+  ctx.document.body = { appendChild() {} };
   ctx.window.Cashfree = config => ({ checkout: async o => {
     mode = config.mode; options = o;
     return status === 'pending' ? { error: { message: 'closed' } } : { paymentDetails: {} };
@@ -309,11 +309,10 @@ const att = (id, provider, status = 'pending') => ({ id, amount: 100, status, pr
   const { ctx, w, calls, A } = setup({ native: false, check: ['failed'] });
   const scripts = [];
   ctx.location = { origin: 'https://preview.example' };
-  ctx.document.createElement = tag => { assert.equal(tag, 'script'); return {}; };
+  let exitVisible = false;
+  ctx.document.createElement = tag => tag === 'script' ? {} : { remove() { exitVisible = false; } };
   ctx.document.head = { appendChild: el => scripts.push(el) };
-  let listener;
-  ctx.window.addEventListener = (type, fn) => { assert.equal(type, 'popstate'); listener = fn; };
-  ctx.window.removeEventListener = (type, fn) => { assert.equal(listener, fn); listener = null; };
+  ctx.document.body = { appendChild() { exitVisible = true; } };
   w.flow = { stage: 'confirm', amount: 500, key: 'dedupe' };
   assert.equal(scripts.length, 0);
   const first = A.walletContinue();
@@ -324,7 +323,7 @@ const att = (id, provider, status = 'pending') => ({ id, amount: 100, status, pr
   ctx.window.Cashfree = () => ({ checkout: async () => ({ paymentDetails: { paymentMessage: 'success' } }) });
   scripts[0].onload();
   await first;
-  assert.equal(listener, null);
+  assert.equal(exitVisible, false);
   assert.deepEqual(calls.map(c => c[0]), ['/wallet/cashfree', '/wallet/cashfree/7/check']);
   assert.equal(w.flow.stage, 'failed');
   console.log('PASS web lazy SDK, duplicate tap, server overrides checkout hint');
