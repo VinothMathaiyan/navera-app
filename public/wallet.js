@@ -240,9 +240,23 @@ async function webCheckout(w, f, r) {
   try {
     const Cashfree = await loadWebCashfree();
     if (!walletActive(w) || w.flow !== f || !f.open) return;
-    const result = await Cashfree({ mode: r.cf_env }).checkout({
-      paymentSessionId: r.payment_session_id, redirectTarget: '_modal',
-    });
+    // At narrow desktop widths the hosted iframe can hide its exit control.
+    // Back leaves the SDK document and uses the same verified return path.
+    const onBack = () => {
+      if (f.open && r.order_id) {
+        f.open = false;
+        location.replace('/?topup=' + encodeURIComponent(r.order_id) + '#checkout-closed');
+      }
+    };
+    window.addEventListener('popstate', onBack);
+    let result;
+    try {
+      result = await Cashfree({ mode: r.cf_env }).checkout({
+        paymentSessionId: r.payment_session_id, redirectTarget: '_modal',
+      });
+    } finally {
+      window.removeEventListener('popstate', onBack);
+    }
     f.closed = !result?.paymentDetails && !result?.redirect;
   } catch {
     f.closed = true;
@@ -267,6 +281,10 @@ async function verifyWebReturn(w) {
   // Clean the underlying wallet entry before the dialog pushes its own history entry.
   const url = new URL(location.href);
   if (url.searchParams.get('topup') === w.returnId) {
+    if (url.hash === '#checkout-closed') {
+      f.closed = true;
+      url.hash = '';
+    }
     url.searchParams.delete('topup');
     history.replaceState(history.state, '', url);
   }

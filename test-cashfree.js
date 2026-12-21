@@ -115,6 +115,8 @@ for (const status of ['succeeded', 'failed', 'review', 'pending']) {
   const { ctx, w, calls, A, timers } = setup({ native: false, check: [status] });
   ctx.location = { origin: 'https://preview.example' };
   let options, mode;
+  ctx.window.addEventListener = () => {};
+  ctx.window.removeEventListener = () => {};
   ctx.window.Cashfree = config => ({ checkout: async o => {
     mode = config.mode; options = o;
     return status === 'pending' ? { error: { message: 'closed' } } : { paymentDetails: {} };
