@@ -148,7 +148,7 @@ try {
   await topup('Success');await until(chosen('wallet'));
   assert.equal(await title(),'Checkout');assert.equal(await evaluate('JSON.stringify(S.cart)'),cart);assert.equal(await evaluate('S.co.date'),date);
   assert.equal(await evaluate(q(walletOpt)+'.textContent'),'Pay from wallet (₹405 available)'); // selected: the note under it says when (qa/check-ux-prelaunch.mjs)
-  assert.match(await evaluate(q('.wallet-hold')+'.textContent'),/^₹[\d,]+ is set aside now and taken from your wallet after delivery\. Cancel before the cutoff and it's freed up again\.$/);
+  assert.match(await evaluate(q('.wallet-hold')+'.textContent'),/^₹[\d,]+ is set aside now and taken from your wallet after delivery\. Cancel by [A-Z][a-z]{2}, \d{1,2}:\d\d [ap]m and it's freed up again\.$/);
   await shot('01-checkout-wallet-selected',walletOpt);
   // Increase the existing cart, then make a successful partial top-up.
   await tap('[data-a=qty][data-id="2"][data-d="1"]');await tap('[data-p=cod]');await openShortfall();

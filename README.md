@@ -138,6 +138,14 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
 - **Only the apartment choice is needed**: the flat (*Flat / house no. (optional)*), the Other *Apartment / community name (optional)* and *Full address (optional)* can all be left empty, with no minimum length, in the app, the Supabase adapter and `server.js` (as in the DEV database's `app_link_account`, `app_update_profile`, `app_place_order` and `app_plan_save`). Under the fields: *Not sure what to fill in? Message us on WhatsApp and we'll note your address.*, opening WhatsApp to the business number from settings (`app_catalog.whatsapp_number`; locally the `whatsapp_number` setting) with *Hi, I'm signing up on the Navera app. Here's my delivery address: *. Wherever the address shows (Home, Account, Saved addresses, checkout, order details, the owner's delivery list), empty parts are left out; an Other customer who left everything blank reads *Other: address to be confirmed on WhatsApp*.
 - Browser check: `node qa/check-ux-prelaunch.mjs` (local mode, desktop Chrome). Screenshots in `qa/ux-prelaunch/`.
 
+## Round 3 wording and layout (December 2026)
+- Customers never see "cutoff": a delivery's deadline reads *Order or change by Tue, 6:00 pm* (its own day and the live cutoff time); general rules read *by 6:00 pm the day before delivery*.
+- Home's deadline is always the one of the delivery shown (`public/delivery-dates.js`, tested by `test-delivery-dates.js`). With nothing planned: *Next available delivery*. While dates load: *Checking delivery dates…*; *No open delivery days right now* only after the server returns none.
+- Ghee is mentioned only while `app_catalog` has an active ghee product. Refer & Earn is hidden in Supabase mode.
+- Sign-in and checkout link to naverafresh.in/terms, /refunds, /delivery (and /contact on sign-in). Checkout: *Pay on delivery — UPI or cash*, *Evening delivery. We'll confirm the time on WhatsApp.*, a gentle flat-number nudge (never blocks the order), *Change address* opens Edit profile at the address.
+- Weekly plan: a summary on confirmation, *Change day* on the plan card and in Manage (`app_plan_save` with a new weekday), *Pause or cancel weekly plan*.
+- Browser check: `node qa/check-round-3.mjs` (DEV, 9000000001; screenshots in `qa/round-3/`). It never changes an existing plan: with one, the weekly-plan steps are skipped unless `QA_CANCEL_EXISTING_PLAN=1`, which cancels it first.
+
 ## Build the Android app
 The customer app (`public/`) is also an Android app, **Navera Fresh** (`in.naverafresh.app`), made with Capacitor. It runs on Supabase DEV (`DATA_SOURCE: 'supabase'` in `public/config.js`) and needs no `server.js`.
 

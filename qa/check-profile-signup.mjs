@@ -208,7 +208,7 @@ try {
   await tap('[data-a="goto"][data-s="addresses"]'); await until('S.sub==="addresses"'); await settle();
   assert.match(await text(), new RegExp(`${LINE} Used automatically at checkout\\.`)); await shot('04-saved-address-other', null);
   await back(); await addToCart(1); await checkout();
-  assert.match(await text(), new RegExp(`Delivery address ${LINE} Change ›`));
+  assert.match(await text(), new RegExp(`Delivery address ${LINE} Change address`));
   assert.equal(await evaluate('!!' + q('.ccard .err')), false, 'no "add your flat" error');
   await shot('05-checkout-other-address', '.ccard:has(a[data-s="profile"])');
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
@@ -277,7 +277,7 @@ try {
   await tap('[data-a="goto"][data-s="addresses"]'); await until('S.sub==="addresses"'); await settle();
   assert.match(await text(), new RegExp(`^Saved addresses ${TBC} Used automatically at checkout\\. Edit address`)); await shot('07-saved-address-blank-other', null);
   await back(); await addToCart(1); await checkout();
-  assert.match(await text(), new RegExp(`Delivery address ${TBC} Change ›`)); assert.equal(await evaluate('!!' + q('.ccard .err')), false, 'nothing missing');
+  assert.match(await text(), new RegExp(`Delivery address ${TBC} Change address`)); assert.equal(await evaluate('!!' + q('.ccard .err')), false, 'nothing missing');
   await shot('08-checkout-blank-other', '.ccard:has(a[data-s="profile"])');
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
   const blankOrder = await evaluate('S.done.id');
@@ -290,7 +290,7 @@ try {
   await tap('nav.bottom-nav [data-t="account"]'); await until('S.tab==="account" && !topScreen()'); await settle();
   assert.equal(await text('[data-s="addresses"] .mhelp'), 'Casagrand Irene', 'no stray comma');
   await addToCart(1); await checkout();
-  assert.match(await text('.ccard:has(a[data-s="profile"])'), /^Delivery address Casagrand Irene Change ›$/, 'no empty "Flat" line');
+  assert.match(await text('.ccard:has(a[data-s="profile"])'), /^Delivery address Casagrand Irene Change address Add your flat number so we can find you\. Add$/, 'no empty "Flat" line');
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
   const noFlatOrder = await evaluate('S.done.id');
   const owner = (await api('/admin/delivery?date=' + (await api('/orders')).find(o => o.id === noFlatOrder).date, undefined, 'GET', true)).find(o => o.id === noFlatOrder);

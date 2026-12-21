@@ -1,7 +1,7 @@
 {
   "name": "Navera Fresh",
   "short_name": "Navera",
-  "description": "Fresh paneer and ghee, prepared after your order.",
+  "description": "Fresh paneer, prepared after your order.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F8F6F0",
