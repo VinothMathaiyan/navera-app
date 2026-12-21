@@ -406,3 +406,33 @@ create trigger orders_referral_earn after update of status, payment_status on pu
 drop trigger if exists orders_reward_release on public.orders;
 create trigger orders_reward_release after update of status on public.orders
   for each row execute function public._reward_on_cancel();
+
+CREATE OR REPLACE FUNCTION public.admin_set_referrer(p_customer_id uuid, p_referrer_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare s public.settings; r uuid;
+begin
+  if not public.is_admin() then raise exception 'Admins only.'; end if;
+  if p_customer_id is null or p_referrer_id is null then raise exception 'Pick both customers.'; end if;
+  if p_customer_id = p_referrer_id then raise exception 'A customer cannot refer themselves.'; end if;
+  if not exists (select 1 from public.customers where id = p_customer_id and deleted_at is null for update) then raise exception 'Customer not found.'; end if;
+  if not exists (select 1 from public.customers where id = p_referrer_id and deleted_at is null) then raise exception 'Referrer not found.'; end if;
+  if exists (select 1 from public.customers where id = p_customer_id and referred_by is not null)
+     or exists (select 1 from public.referrals where referred_id = p_customer_id) then raise exception 'This customer already has a referrer.'; end if;
+  if exists (select 1 from public.orders where customer_id = p_customer_id and order_type = 'sale'
+             and status = 'delivered' and payment_status = 'paid') then
+    raise exception 'This customer already has a paid delivery, so they are not a new customer.';
+  end if;
+  select * into s from public.settings limit 1;
+  insert into public.referrals (referrer_id, referred_id, referrer_reward, friend_reward, status)
+  values (p_referrer_id, p_customer_id, s.referral_referrer_reward, s.referral_friend_reward, 'pending')
+  returning id into r;
+  update public.customers set referred_by = p_referrer_id where id = p_customer_id;
+  return jsonb_build_object('ok', true, 'referral_id', r);
+end $function$;
+revoke all on function public.admin_set_referrer(uuid,uuid) from public, anon;
+grant execute on function public.admin_set_referrer(uuid,uuid) to authenticated;
+
