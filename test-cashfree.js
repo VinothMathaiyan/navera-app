@@ -278,3 +278,25 @@ const att = (id, provider, status = 'pending') => ({ id, amount: 100, status, pr
   assert.equal(calls.filter(c => c[0] === '/wallet/cashfree/recheck').length, 1);
   console.log('PASS on opening Wallet: recheck only when a Cashfree top-up is pending');
 }
+
+// A redirect can arrive without a local numeric mapping. It must only check the
+// returned order, and the wallet history entry must be clean before opening the dialog.
+{
+  const { ctx, w, calls } = setup({ native: false, check: ['succeeded'] });
+  const id = 'deed0000-1234-4000-8123-123456789abc';
+  ctx.location = { href: 'https://example.org/?keep=1&topup=' + id + '#wallet' };
+  ctx.history = { replaceState(_, title, url) { ctx.location.href = url.href; } };
+  ctx.window.NaveraData = { topupNum(value) { assert.equal(value, id); return 7; } };
+  ctx.walletOn = () => false;
+  ctx.resumeWebTopup();
+  assert.equal(w.returnId, undefined);
+  ctx.walletOn = () => true;
+  ctx.nav = { tab(t, fn) { assert.equal(t, 'wallet'); fn(); },
+    open() { assert.equal(ctx.location.href, 'https://example.org/?keep=1#wallet'); } };
+  ctx.resumeWebTopup();
+  await ctx.verifyWebReturn(w);
+  assert.equal(calls[0][0], '/wallet/cashfree/7/check');
+  assert.equal(w.flow.stage, 'succeeded');
+  assert.equal(w.returnId, null);
+  console.log('PASS web return: wallet switch, check only, preserve other query and fragment');
+}

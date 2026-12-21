@@ -264,14 +264,15 @@ function resumeWebTopup() {
 async function verifyWebReturn(w) {
   if (!walletActive(w) || !w.summary?.settings.enabled || !cashfreeOn(w)) return;
   const f = { cf: true, stage: 'checking', id: window.NaveraData.topupNum(w.returnId) };
-  openWalletFlow(f);
-  await cashfreeCheck(w, f);
+  // Clean the underlying wallet entry before the dialog pushes its own history entry.
   const url = new URL(location.href);
   if (url.searchParams.get('topup') === w.returnId) {
     url.searchParams.delete('topup');
     history.replaceState(history.state, '', url);
   }
   w.returnId = null;
+  openWalletFlow(f);
+  await cashfreeCheck(w, f);
 }
 
 async function cashfreeStart(w, f) {
@@ -331,7 +332,7 @@ async function cashfreeCheck(w, f) {
   if (walletActive(w) && w.flow === f) render();
 }
 function cashfreeDialog(f, button) {
-  const amount = inr(f.amount);
+  const amount = f.amount ? inr(f.amount) : '';
   if (f.stage === 'checkout') return ['Complete your payment', `<p class="wallet-sheet-amount">${amount}</p>
     <p>Finish paying in Cashfree's window. Your UPI app opens from there.</p>`,
     '<button type="button" class="btn full ghost" data-a="walletCheck">I’ve paid, check now</button>'];
@@ -342,7 +343,7 @@ function cashfreeDialog(f, button) {
   if (f.stage === 'review') return ['Payment being checked', "<p>We're checking this payment with the bank. We'll WhatsApp you shortly.</p>",
     `<a class="btn full" href="${waLink(`Hi Navera, my wallet top-up of ${amount} is being checked.`)}" target="_blank" rel="noopener">WhatsApp us</a>`
     + button('walletClose', 'Done')];
-  if (f.stage === 'failed') return ['Payment failed', "<p>Payment didn't go through. If money was taken from your bank, it will be added to your wallet automatically.</p>",
+  if (f.stage === 'failed') return [f.closed ? 'Payment not completed' : 'Payment failed', "<p>Payment didn't go through. If money was taken from your bank, it will be added to your wallet automatically.</p>",
     button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
   return ['Payment unavailable', '<p>You can still pay on delivery for your orders.</p>', // couldn't start: f.error shows the reason
     button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
