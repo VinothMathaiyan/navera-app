@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { setupWallet } from './wallet.js';
+import './public/deliveries.js'; // the cancel rule the app and Supabase mode share (globalThis.NaveraDeliveries)
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const ENV = process.env;
@@ -102,10 +103,12 @@ const SECOND_STORY = `At Navera, freshness begins with your order. We source fre
 const THIRD_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is crafted in small batches from pure cow milk, preserving its natural aroma, richness and nutrition.`;
 // The fourth draft named "our village dairy"; the milk now comes from free-roaming cared cows (the website's wording).
 const FOURTH_STORY = `At Navera, freshness begins with your order. We source fresh cow’s milk from our village dairy and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.`;
-const DEFAULT_STORY = `At Navera, freshness begins with your order. We source fresh milk from free-roaming cared cows, around 100 km away from Chennai, and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.`;
+// The fifth draft promised preparation "within an hour of sourcing the milk"; it is now "prepared after your order".
+const FIFTH_STORY = `At Navera, freshness begins with your order. We source fresh milk from free-roaming cared cows, around 100 km away from Chennai, and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.`;
+const DEFAULT_STORY = `At Navera, freshness begins with your order. We source fresh milk from free-roaming cared cows, around 100 km away from Chennai, and prepare your paneer only after you order.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.`;
 run('insert or ignore into content values(?,?)', 'story', DEFAULT_STORY);
 // move customers still on an earlier default to the current wording; text the owner edited is left alone
-for (const old of [OLD_STORY, SECOND_STORY, THIRD_STORY, FOURTH_STORY]) run('update content set value=? where key=? and value=?', DEFAULT_STORY, 'story', old);
+for (const old of [OLD_STORY, SECOND_STORY, THIRD_STORY, FOURTH_STORY, FIFTH_STORY]) run('update content set value=? where key=? and value=?', DEFAULT_STORY, 'story', old);
 run('insert or ignore into content values(?,?)', 'certs', 'FSSAI Lic. No. 22426358000260'); // from naverafresh.in. Add organic certificate in Owner > Trust once you have it
 
 if (!one('select 1 from products')) {
@@ -517,17 +520,21 @@ R('POST', '/api/orders', 'user', c => {
 });
 R('GET', '/api/orders', 'user', c => { reclaimShort(c.u.id); return ordersOut(c); });
 const ordersOut = c => q('select * from orders where user_id=? order by date desc, id desc limit 30', c.u.id)
-  .map(o => ({ ...o, wallet_refunded: o.status === 'cancelled' && (o.pay_method === 'wallet' || o.pay_method === 'upi') && !!(
+  .map(o => ({ ...o, paid_by: o.paid ? (o.pay_method === 'cod' ? 'cash' : o.pay_method) : null, // a paid pay-on-delivery order was paid in cash
+    wallet_refunded: o.status === 'cancelled' && o.pay_method === 'wallet' && !!(
       one("select 1 from wallet_ledger where order_id=? and entry_type='adjustment'", o.id) ||
       one('select 1 from wallet_tx where user_id=? and note=?', c.u.id, `Refund order #${o.id}`)),
     items: itemsText(o.id), lines: q('select variant_id, qty from order_items where order_id=?', o.id),
     detail: q(`select oi.qty, oi.price, v.label, p.name, p.kind from order_items oi join variants v on v.id=oi.variant_id
       join products p on p.id=v.product_id where oi.order_id=?`, o.id),
     cutoff: new Date(cutoffTs(o.date)).toISOString(),
-    reviewed: !!one('select 1 from reviews where order_id=?', o.id), can_cancel: o.status === 'placed' && !o.sub_id && isOpen(o.date) }));
+    reviewed: !!one('select 1 from reviews where order_id=?', o.id), can_cancel: o.status === 'placed' && !o.sub_id && isOpen(o.date)
+      && !NaveraDeliveries.paidElsewhere({ paid: o.paid, paid_by: o.paid ? (o.pay_method === 'cod' ? 'cash' : o.pay_method) : null, total: o.total }) }));
 R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
   const o = one('select * from orders where id=? and user_id=?', c.m[1], c.u.id) || bad('Not found', 404);
   if (o.status !== 'placed' || o.sub_id || !isOpen(o.date)) bad('This order can no longer be cancelled. Message us on WhatsApp.', 409);
+  // paid by UPI or cash: refunded by hand, so the customer messages us (the same answer as Supabase's app_cancel_order)
+  if (o.paid && o.pay_method !== 'wallet' && o.total > 0) bad('You have already paid for this order. Please message us on WhatsApp to cancel it.', 409);
   tx(() => {
     if (!run("update orders set status='cancelled' where id=? and status='placed'", o.id).changes)
       bad('Order already changed', 409);
@@ -537,10 +544,6 @@ R('POST', '/api/orders/(\\d+)/cancel', 'user', c => {
         || one("select amount from wallet_tx where user_id=? and note=? and amount<0", c.u.id, `Order #${o.id}`);
       if (debit) adjustment(c.u.id, -debit.amount, `Refund order #${o.id}`, o.id);
       run('update orders set paid=0 where id=?', o.id);
-    } else if (o.paid && o.pay_method === 'upi' && o.total > 0) {
-      // Paid online: the refund goes to the wallet only, never back to the UPI source. One refund per order is
-      // enforced by the unique ledger index. The order keeps paid=1 so the payment record stays for the audit trail.
-      adjustment(c.u.id, o.total, `Refund order #${o.id}`, o.id);
     }
   });
   return { ok: true };
