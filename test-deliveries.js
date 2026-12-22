@@ -67,4 +67,13 @@ assert.deepEqual(upcomingDays(orders, [paused]).map(d => d.date), ['2026-12-29',
 assert.equal(upcomingDays(orders, [paused]).find(d => d.date === '2027-01-02').off.length, 1);
 // a plan whose day has stopped is shown as a notice, not in the list
 assert.deepEqual(upcomingDays([], [{ ...plan, day_closed: true }]), []);
+
+// ---- Home's one line: Next delivery, Being prepared, On the way ----
+const { homeLabel } = NaveraDeliveries;
+const dayWith = status => ({ date: '2026-12-26', plan: [], off: [], orders: [{ id: 9, date: '2026-12-26', status }] });
+assert.equal(homeLabel(dayWith('placed'), true), 'Next delivery', 'can still be changed');
+assert.equal(homeLabel(dayWith('made'), false), 'Being prepared', 'too late to change');
+assert.equal(homeLabel(dayWith('sourced'), false), 'Being prepared');
+assert.equal(homeLabel(dayWith('out'), false), 'On the way', 'out for delivery');
+assert.equal(homeLabel({ date: '2026-12-26', plan: [{}], off: [], orders: [] }, false), 'Being prepared', 'weekly date past its cutoff');
 console.log('deliveries: all checks passed');

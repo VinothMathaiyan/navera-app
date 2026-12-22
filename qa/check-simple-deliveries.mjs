@@ -182,7 +182,12 @@ try {
   await deliveries();
   assert.ok(await evaluate('!!' + q(`.part[data-o="${upi.id}"] .track`)), 'tracker');
   assert.ok(!(await evaluate('!!' + q(`.part[data-o="${upi.id}"] button.btn`))), 'no button while being prepared');
-  console.log('3b. Being prepared: Home line and tracker');
+  // out for delivery: Home says "On the way"
+  await api('/admin/orders/' + upi.id, { stage: 'out' }, 'POST', true);
+  await home(); await evaluate('reloadScreen()'); await settle();
+  assert.equal(await text('.next-line'), 'On the way: ' + await Dx(dates[1]));
+  await both('03e-on-the-way-home', null);
+  console.log('3b. Being prepared and On the way: Home line and tracker');
 
   // 4. Weekly plan: dated cards earliest first, 4 then Show more, no date twice, one Weekly plan card with Manage
   await signIn('9876531003', 'Chitra');

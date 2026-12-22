@@ -1135,13 +1135,13 @@ async function loadGuestSlots() {
   try { S.guestSlots = await api('/slots?community_id=' + id); } catch { S.guestSlots = []; }
 }
 // Signed in with a delivery coming: one line, "Next delivery: Sat, 26 Dec ›" ("Being prepared: …" once it is too late to
-// change), in place of the "Next available delivery" strip. It opens Deliveries. Nothing coming: the strip as before.
+// change, "On the way: …" once it is out for delivery), in place of the "Next available delivery" strip. It opens Deliveries. Nothing coming: the strip as before.
 function homeNext() {
   if (!S.me) return '';
   const day = upcomingDays().find(NaveraDeliveries.isComing);
   if (!day) return '';
   return `<button type="button" class="later-link next-line" data-a="tab" data-t="deliveries">
-    <span>${dayOpen(day) ? 'Next delivery' : 'Being prepared'}: ${D(day.date)}</span><span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>`;
+    <span>${NaveraDeliveries.homeLabel(day, dayOpen(day))}: ${D(day.date)}</span><span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>`;
 }
 
 window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };

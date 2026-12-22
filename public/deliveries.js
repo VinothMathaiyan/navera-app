@@ -25,5 +25,8 @@
   }
   // a date with a delivery actually coming (not only a skipped weekly delivery)
   const isComing = d => d.plan.length > 0 || d.orders.length > 0;
-  root.NaveraDeliveries = { isPast, paidElsewhere, canCancel, upcomingDays, isComing };
+  // Home's one line for that date: "On the way" once an order is out for delivery, "Being prepared" once it is too late to
+  // change, otherwise "Next delivery". open: the date can still be changed (the app's dayOpen).
+  const homeLabel = (d, open) => d.orders.some(o => o.status === 'out') ? 'On the way' : open ? 'Next delivery' : 'Being prepared';
+  root.NaveraDeliveries = { isPast, paidElsewhere, canCancel, upcomingDays, isComing, homeLabel };
 })(globalThis);
