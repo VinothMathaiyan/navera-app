@@ -336,7 +336,7 @@ assert.equal((await call('GET', '/orders', null, G.h)).j.length, 2);
 const gl = (await call('GET', '/orders', null, G.h)).j;
 assert.deepEqual(gl[0].detail.map(l => [l.name, l.label, l.qty, l.price, l.kind]), [['Fresh Paneer', '200 g', 1, 165, 'paneer']]);
 assert.equal(gl[0].cutoff, new Date(IST('2026-11-28T18:00:00')).toISOString());
-assert.equal(gl[0].can_cancel, true);
+assert.equal(gl[0].paid_by, 'upi'); assert.equal(gl[0].can_cancel, false); // paid by UPI: cancelled on WhatsApp, refunded by hand
 const wc = (await call('GET', '/wallet', null, C.h)).j;
 assert.ok(wc.tx.some(t => t.kind === 'added'));
 assert.ok(!wc.tx.some(t => t.order_id === oc.id)); // cancelled before any debit

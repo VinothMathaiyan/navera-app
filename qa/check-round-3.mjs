@@ -137,8 +137,8 @@ try {
   // ---------- Home signed in ----------
   const DEADLINE = 'Order or change by [A-Z][a-z]{2}, \\d{1,2}:\\d\\d [ap]m';
   if (!hadPlan && await evaluate('upcomingDays().length===0')) {
-    // with past orders Home shows the schedule card: nothing planned, then the next available delivery and its deadline
-    if (await evaluate('calShown()')) assert.match(await text('.cal-card .cal-cut'), new RegExp(`^Next available delivery: [A-Z][a-z]{2} \\d{1,2} [A-Z][a-z]{2} · ${DEADLINE}$`));
+    // nothing coming (2026-12-22): no next-delivery line, only the "Next available delivery" strip
+    assert.ok(!(await evaluate('!!' + q('.next-line'))), 'no next-delivery line with nothing coming');
     // with no orders at all (shown in the page): the strip, "Checking delivery dates…" until the dates are in
     await evaluate('window.__o=S.orders; S.orders=[]; S.slotsReady=false; render()');
     assert.match(await text('.strip'), /^Next available delivery Checking delivery dates…$/); assert.doesNotMatch(await text(), /No open delivery days/);
@@ -217,7 +217,7 @@ try {
   await evaluate('nav.back()'); await until('topScreen()?.k==="co" && !NAV.busy'); await settle();
   // "None of these days work?": the example text
   await tap('[data-a="dayreq"]'); await until('!!' + q('dialog.dayreq'));
-  assert.equal(await evaluate(q('#dr-note') + '.placeholder'), 'For example: Friday evening'); ok(24, 'day-request example');
+  assert.equal(await evaluate(q('#dr-note') + '.placeholder'), 'For example: evenings work best'); ok(24, 'day-request example');
   await evaluate('nav.back()'); await until('!' + q('dialog.dayreq') + ' && !NAV.busy');
   await tap('.ctabar .btn'); await until('topScreen()?.k==="done"'); await settle();
   const order = await evaluate(`S.orders.filter(o=>o.status==='placed' && !o.sub_id).sort((a,b)=>b.id-a.id)[0]?.id`);
@@ -263,17 +263,13 @@ try {
     const planDate = await evaluate(`S.subs[0].upcoming.find(u=>!u.skipped&&!u.paused).date`);
     const want = await evaluate(`NaveraDates.deadlineText(S.subs[0].upcoming.find(u=>!u.skipped&&!u.paused).cutoff)`);
     const first = await evaluate('NaveraDates.deadlineText(S.slots[0].cutoff)');
-    if (await evaluate(`calDays()[${JSON.stringify(planDate)}] && Object.values(calDays()).filter(d=>d.status==='upcoming'&&d.date>=todayIST()).sort((a,b)=>a.date<b.date?-1:1)[0]?.date===${JSON.stringify(planDate)}`)) {
-      assert.match(await text('.cal-card .cal-next'), new RegExp(`^Next delivery: ${ds} ·`));
-    } else { // an earlier delivery is next: open the schedule and pick the plan's day
-      await tap('[data-a="caltoggle"]'); await until('!!' + q('.cal-strip'));
-      await tap(`[data-a="calday"][data-d="${planDate}"]`); await until(`S.cal.sel===${JSON.stringify(planDate)}`); await settle();
-      assert.match(await text('.cal-card .cal-day'), new RegExp(`^${ds} · Upcoming`));
-    }
-    assert.equal(await text('.cal-card .cal-cut'), want);
-    if (await evaluate('S.slots.length>1')) assert.notEqual(want, first, 'a later day than the first open one');
-    await shot('06a-home-plan-deadline', '.cal-card');
-    ok(3, `Home: next delivery ${ds} with its own deadline "${want}"` + (want !== first ? ` (the first open day's would be "${first}")` : ''));
+    // Home (2026-12-22): one line, "Next delivery: Sat, 26 Dec ›", for the first date with something coming; the
+    // deadline itself is now on that date's card in Deliveries ("Change by …")
+    const firstComing = await evaluate('upcomingDays().find(NaveraDeliveries.isComing).date');
+    assert.equal(await text('.next-line'), 'Next delivery: ' + await evaluate(`D(${JSON.stringify(firstComing)})`));
+    void first;
+    await shot('06a-home-plan-deadline', '.next-line');
+    ok(3, `Home: one line, "Next delivery" on ${firstComing} (deadline "${want}" is on its card in Deliveries)`);
     await evaluate('nav.tab("deliveries")'); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy && S.subs.length===1'); await settle();
     await clean('Deliveries with a plan');
     if (await evaluate('!!' + q('.next-card .linkbtn[data-t="shop"]'))) { assert.equal(await text('.next-card .linkbtn[data-t="shop"]'), 'Add more to this delivery ›'); ok(26, '"Add more to this delivery"'); }
@@ -281,7 +277,8 @@ try {
     // Change day from the plan card
     const before = await evaluate('new Date(S.subs[0].start_date).getUTCDay()');
     await both('07-deliveries-plan', '.plan-card');
-    await tap('.plan-card [data-a="manageday"]'); await until('!!' + q('dialog.manage #manage-day')); await settle();
+    await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog.manage')); await settle(); // Change day lives in Manage only (2026-12-22)
+    await tap('dialog.manage [data-a="managedaytoggle"]'); await until('!!' + q('dialog.manage #manage-day')); await settle();
     const other = await evaluate(`weekdayChips().find(d=>d!==${before})`);
     assert.ok(other != null, 'the apartment has another delivery day');
     assert.match(await text('dialog.manage'), /Delivery day [A-Z][a-z]+days Change day .*Pause or cancel weekly plan/);
@@ -291,10 +288,9 @@ try {
     ok(23, `Change day in the plan card and Manage: moved from ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][before]} to ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][other]} through app_plan_save`);
     assert.equal(await text('dialog.manage [data-a="managebreak"]'), 'Pause or cancel weekly plan'); ok(21, '"Pause or cancel weekly plan"');
     await evaluate('nav.back()'); await until('!S.manage && !NAV.busy'); await settle();
-    // skip a date
-    if (!(await evaluate('S.datesOpen'))) await tap('[data-a="datestoggle"]');
-    const skipDate = await evaluate(`${q('.plan-card [data-a="skip"]:not([data-u])')}?.dataset.d`);
-    await tap(`.plan-card [data-a="skip"][data-d="${skipDate}"]`);
+    // skip a date (on its own card in the one list since 2026-12-22)
+    const skipDate = await evaluate(`${q('.next-card [data-a="skip"]:not([data-u])')}?.dataset.d`);
+    await tap(`.next-card [data-a="skip"][data-d="${skipDate}"]`);
     await until(`S.subs[0].upcoming.find(u=>u.date==='${skipDate}')?.skipped`); await settle();
     console.log('  skipped ' + skipDate);
     // pause 2 deliveries, then cancel

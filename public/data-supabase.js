@@ -85,7 +85,7 @@
   }
   // The farm story and licence: the database has no table for these yet, so the app keeps its own copy for now.
   const trust = () => ({ images: [], count: 0, avg: null, reviews: [], certs: ['FSSAI Lic. No. 22426358000260'],
-    story: 'At Navera, freshness begins with your order. We source fresh milk from free-roaming cared cows, around 100 km away from Chennai, and begin preparing your paneer within an hour of sourcing the milk.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.' });
+    story: 'At Navera, freshness begins with your order. We source fresh milk from free-roaming cared cows, around 100 km away from Chennai, and prepare your paneer only after you order.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.' });
 
   // ---- sign in ----
   const normPhone = v => /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/.exec(String(v ?? '').trim().replace(/[\s()-]/g, ''))?.[1] ?? null;
@@ -199,7 +199,7 @@
   async function orders() {
     if (!cat) await catalog();
     const r = await sb.from('orders')
-      .select('id,reference,delivery_date,status,total,reward_discount,payment_choice,payment_status,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id,rating),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
+      .select('id,reference,delivery_date,status,total,reward_discount,payment_choice,payment_status,payment_method,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id,rating),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
       .order('delivery_date', { ascending: false }).order('created_at', { ascending: false }).limit(100); // Past deliveries › See all lists these
     if (r.error) raise(r.error, r.status);
     return r.data.map(o => {
@@ -207,12 +207,16 @@
         label: packLabel(i.weight_grams, i.products?.unit || 'g'), kind: i.products?.kind || 'paneer' }));
       const status = stage(o), cutoff = cutoffOf(o.delivery_date);
       return { id: num(o.id), ref: o.reference, date: o.delivery_date, status, total: Number(o.total), discount: 0, reward: Number(o.reward_discount) || 0,
-        pay_method: o.payment_choice || 'cod', paid: o.payment_status === 'paid' ? 1 : 0, sub_id: num(o.subscription_id), wallet_short: o.wallet_short ? 1 : 0,
+        pay_method: o.payment_choice || 'cod', paid: o.payment_status === 'paid' ? 1 : 0, paid_by: o.payment_method || null, // paid_by: cash, upi or wallet
+        sub_id: num(o.subscription_id), wallet_short: o.wallet_short ? 1 : 0,
         created_at: ms(o.created_at), sourced_at: ms(o.sourced_at), made_at: ms(o.prepared_at), out_at: ms(o.dispatched_at), delivered_at: ms(o.delivered_at),
         items: detail.map(l => `${l.qty} × ${l.name} ${l.label}`).join(', '), detail,
         lines: (o.order_items || []).map(i => ({ variant_id: num(i.product_id), qty: i.quantity })),
-        cutoff, wallet_refunded: false, reviewed: [].concat(o.reviews || []).length > 0, rating: Number([].concat(o.reviews || [])[0]?.rating) || null,
-        can_cancel: o.status === 'confirmed' && !o.subscription_id && Date.now() < Date.parse(cutoff) };
+        cutoff, reviewed: [].concat(o.reviews || []).length > 0, rating: Number([].concat(o.reviews || [])[0]?.rating) || null,
+        // a cancelled order paid from the wallet went back to the wallet (app_cancel_order / admin_cancel_order)
+        wallet_refunded: o.status === 'cancelled' && o.payment_status === 'paid' && o.payment_method === 'wallet' && Number(o.total) > 0,
+        can_cancel: NaveraDeliveries.canCancel({ open: o.status === 'confirmed', sub_id: o.subscription_id, cutoff, paid: o.payment_status === 'paid',
+          paid_by: o.payment_method, total: o.total }) };
     });
   }
   async function placeOrder(b) {
