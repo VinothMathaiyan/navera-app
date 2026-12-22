@@ -7,6 +7,7 @@
 // Delete account: app_delete_account_check and app_delete_account (local mode has no account deletion).
 // Notifications: the bell's list (app_notifications, app_notifications_read) and this phone's push token
 // (app_push_register on sign-in, app_push_unregister on sign-out and when the customer turns this phone's switch off).
+// Paying for orders: app_dues, app_claim_paid and the edge function cashfree-order (Pay now), with the Pay screen in pay.js.
 // Refer & Earn: app_catalog's 'referral' (on/off and the amounts, signed out too) and app_referral (my code, link, reward
 // and counts). Rewards come off an order on the server: app_place_order's p_use_reward; the app never sends an amount.
 (() => {
@@ -287,8 +288,8 @@
 
   // ---- Add money by UPI through Cashfree: the edge function cashfree-topup (signed-in customer's token) ----
   // The app only ever gets a payment_session_id. The wallet is credited only by the server, once Cashfree says PAID.
-  async function cashfree(body) {
-    const { data, error } = await sb.functions.invoke('cashfree-topup', { body });
+  async function cashfree(body, fn = 'cashfree-topup') {
+    const { data, error } = await sb.functions.invoke(fn, { body });
     if (error) {
       if (error.name === 'FunctionsFetchError') throw Object.assign(new Error('offline'), { offline: true });
       let message = '';
@@ -319,6 +320,46 @@
       catch (e) { if (e.offline) throw e; } // one the server cannot check now is left for the next opening
     }
     return { checked: open.length, settled };
+  }
+
+  // ---- paying for orders: app_dues (what is owed and the ways to pay), app_claim_paid ("I've paid", for an admin to
+  // check; it never marks anything paid) and Pay now through the edge function cashfree-order. The amount always comes
+  // from the database; orders are marked paid only by the server (Cashfree said PAID) or by an admin. ----
+  const PAY_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+  async function dues() {
+    const r = await rpc('app_dues') || {};
+    return { direct_enabled: !!r.direct_enabled, online_enabled: !!r.online_enabled, upi_id: r.upi_id || '', upi_name: r.upi_name || '',
+      qr_path: r.qr_path || '', due_total: Number(r.due_total) || 0,
+      orders: (r.orders || []).map(o => ({ id: num(o.id), ref: o.reference, date: o.date, status: o.status, total: Number(o.total),
+        is_due: !!o.is_due, checking: !!o.checking })),
+      open_online: (r.open_online || []).map(String).filter(x => PAY_ID.test(x)) };
+  }
+  const orderUuids = ids => {
+    const out = (Array.isArray(ids) ? ids : []).map(uuid);
+    if (!out.length || out.some(x => !x)) fail('Please choose an order to pay.');
+    return out;
+  };
+  async function payClaim(b) {
+    const r = await rpc('app_claim_paid', { p_order_ids: orderUuids(b.order_ids), p_idempotency_key: String(b.idempotency_key || ''),
+      p_payer_name: String(b.payer_name || '').trim().slice(0, 60) || null });
+    return { payment_id: r.payment_id, status: r.status, amount: Number(r.amount) };
+  }
+  async function payOnline(b) {
+    const r = await cashfree({ action: 'create', order_ids: orderUuids(b.order_ids), idempotency_key: String(b.idempotency_key || ''),
+      ...(b.return_url && !window.NAVERA_NATIVE && { return_url: b.return_url }) }, 'cashfree-order');
+    return { payment_id: r.payment_id, amount: Number(r.amount), status: r.status || 'pending', payment_session_id: r.payment_session_id || null,
+      cf_env: r.cf_env === 'production' ? 'production' : 'sandbox' };
+  }
+  async function payCheck(b) {
+    if (!PAY_ID.test(String(b.payment_id || ''))) fail('Payment not found.', 404);
+    const r = await cashfree({ action: 'check', payment_id: String(b.payment_id) }, 'cashfree-order');
+    return { status: r.status || 'pending', amount: Number(r.amount) || null, unapplied: Number(r.unapplied) || 0 };
+  }
+  // Terms for someone not signed in: which ways to pay are switched on (the settings row anyone can read)
+  async function paySwitches() {
+    const r = await sb.from('settings').select('pay_direct_enabled,pay_online_enabled,pay_upi_id').limit(1).maybeSingle();
+    if (r.error) raise(r.error, r.status);
+    return { direct_enabled: !!r.data?.pay_direct_enabled && !!r.data?.pay_upi_id, online_enabled: !!r.data?.pay_online_enabled };
   }
 
   // ---- weekly plan: app_plan gives the plan and its next 4 dates; the app's screens read server.js's plan shape ----
@@ -464,6 +505,11 @@
     if (is('POST', '/wallet/cashfree')) return cashfreeCreate(b);
     if (is('POST', '/wallet/cashfree/recheck')) return cashfreeRecheck();
     if (method === 'POST' && (m = /^\/wallet\/cashfree\/(\d+)\/check$/.exec(p))) return cashfreeCheck(m[1]);
+    if (is('GET', '/dues')) return dues();
+    if (is('GET', '/pay/switches')) return paySwitches();
+    if (is('POST', '/pay/claim')) return payClaim(b);
+    if (is('POST', '/pay/online')) return payOnline(b);
+    if (is('POST', '/pay/online/check')) return payCheck(b);
     if (is('GET', '/subs')) return plan();
     if (is('POST', '/subs')) return startPlan(b);
     if ((method === 'PATCH' || method === 'PUT') && (m = /^\/subs\/(\d+)$/.exec(p))) return method === 'PATCH' ? patchPlan(m[1], b) : putPlan(m[1], b);

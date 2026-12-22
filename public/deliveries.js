@@ -8,7 +8,8 @@
   // A one-time order can be cancelled before its cutoff while it is not yet being prepared, and only when it is unpaid or was
   // paid from the wallet (the money then goes back to the wallet). The database checks all of this again (app_cancel_order).
   // o.open: the order is still only confirmed (nothing started yet).
-  const canCancel = (o, now = Date.now()) => !!o.open && !o.sub_id && !!o.cutoff && now < Date.parse(o.cutoff) && !paidElsewhere(o);
+  // o.checking: "I've paid" was sent and the team has not checked it yet; it is cancelled on WhatsApp too.
+  const canCancel = (o, now = Date.now()) => !!o.open && !o.sub_id && !!o.cutoff && now < Date.parse(o.cutoff) && !paidElsewhere(o) && !o.checking;
   // Everything still to come, one entry per date, earliest first: orders, and weekly plan dates that are not an order yet.
   // A weekly delivery and a one-time order on the same date share one entry. A skipped weekly date has its own entry (with
   // Undo skip); a paused one shows only on a date that has something else coming (the plan card has Resume).

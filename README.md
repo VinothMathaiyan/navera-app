@@ -150,6 +150,19 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
 - Every paneer product uses `public/img/navera-paneer.webp` (alt "Fresh paneer"); every ghee product uses `public/img/navera-ghee.webp` (alt "Navera cow ghee"), shown only while `app_catalog` has an active ghee product. Same on the Home cards, the product details page and the checkout thumbnails (`photo()` in `index.html`); sizes unchanged.
 - Browser check: `node qa/check-product-photos.mjs` (DEV, signed out, nothing written; screenshots in `qa/product-photos/`).
 
+## Pay for orders in the app (December 2026)
+- Pay opens from Deliveries ("₹565 to pay for 2 orders"), Home ("₹565 to pay ›"), the small Pay link on an unpaid order,
+  and the order confirmation ("Pay on delivery, or pay now"). Ordering is never blocked, and pay on delivery stays the default.
+- **Pay from your UPI app**: copy our UPI ID (or show the QR), pay in any UPI app, tap "I've paid". That only tells the
+  team (`app_claim_paid`); an admin checks the UPI app and marks the orders paid. No buttons or `upi://` links open a UPI
+  app directly: Google Pay blocks them.
+- **Pay now**: Cashfree (edge function `cashfree-order`), with the same checkout code as Add money
+  (`public/cashfree-checkout.js`). Orders are marked paid by the server once Cashfree says PAID; the app shows only what
+  the server's check says.
+- Files: `public/pay-rules.js` (rules, tested in `test-pay.js`), `public/pay.js` (the screen), `public/pay.css`.
+  Switches: Admin › Settings › Payments (`pay_direct_enabled`, `pay_online_enabled`). Both off: Pay shows nowhere.
+- DEV check: `node qa/check-pay-orders-dev.mjs` (Cashfree sandbox, test number 9000000001).
+
 ## Build the Android app
 The customer app (`public/`) is also an Android app, **Navera Fresh** (`in.naverafresh.app`), made with Capacitor. It runs on Supabase DEV (`DATA_SOURCE: 'supabase'` in `public/config.js`) and needs no `server.js`.
 
