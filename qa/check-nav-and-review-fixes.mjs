@@ -228,7 +228,7 @@ try {
   await sweep('7. Home notice > Add money, header Back', async () => { await tap('.dnotice [data-a="walletTopup"]'); await until('!!S.wallet?.topup'); }, 1, ['.wallet-header [data-a="back2"]']);
   console.log('7. Back after Home "Add money" returns to Home');
 
-  // 2. Adding to a wallet plan the wallet would not cover at the new amount: add money or switch to pay on delivery.
+  // 2. Adding to a wallet plan the wallet would not cover at the new amount: add money or switch to pay after delivery.
   await cartOf({ 2: 1 }); await openCheckout(); await evaluate("pickFreq('1')"); await settle();
   const need2 = await evaluate('weeklyPayable(S.subs[0].full_price + 400)'), have2 = await evaluate('S.me.available');
   assert.match(await text('.short-note'), new RegExp(`Your wallet has ₹${have2} available\\. With these items your plan needs ₹${need2} a delivery\\.`));
@@ -247,7 +247,7 @@ try {
   await until('topScreen()?.k==="co" && !' + q('.short-note') + ' && !' + q('.ctabar .btn') + '.disabled');
   await tap('.ctabar .btn'); await until('!!' + q('dialog[open] [data-a="addplan"]')); await tap('[data-a="addplan"]'); await until('S.done?.kind==="add"');
   assert.equal((await api('/subs'))[0].per_delivery, need2, 'joined at the new amount');
-  // the wallet is lowered again: Switch plan to pay on delivery, right in checkout
+  // the wallet is lowered again: Switch plan to pay after delivery, right in checkout
   await api('/admin/wallet', { phone: '9876531002', amount: -Math.max(50, Math.ceil((need2 - have2) / 10) * 10) }, 'POST', true);
   await tap('[data-a="donego"]'); await until('S.tab==="deliveries"');
   await cartOf({ 1: 1 }); await tabTo('shop'); await evaluate('refresh().then(render)'); await openCheckout(); await evaluate("pickFreq('1')"); await settle();
@@ -281,14 +281,14 @@ try {
   const short = (await api('/orders')).find(o => o.sub_id === ePlan.id);
   assert.deepEqual([short.pay_method, short.wallet_short, short.status], ['cod', 1, 'placed']);
   await evaluate('refresh().then(render)'); await tabTo('deliveries');
-  assert.equal(await text('.dnotice p'), 'Not charged: your wallet was short. Add money or pay on delivery.');
+  assert.equal(await text('.dnotice p'), 'Not charged: your wallet was short. Add money or pay after delivery.');
   await tap('.dnotice [data-a="walletTopup"]'); await until('!!S.wallet?.topup && !S.wallet.loading');
   assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(Math.max(50, Math.ceil((short.total - 100) / 10) * 10)), 'asks for what is missing, rounded up to ₹10 (at least ₹50)');
   await tap('#wallet-add'); await tap('[data-a="walletContinue"]'); await until('S.wallet.flow?.stage==="provider" && !S.wallet.flow.busy');
   await tap('[data-result="Success"]'); await until('!!S.wallet?.added'); await shot('03a-money-added', '.wallet-added');
   await tap('[data-a="walletDone"]'); await until('S.tab==="deliveries" && !topScreen() && !' + q('.short-note') + ' && !/was short/.test(' + q('.dl-page') + '.innerText)');
   // the wallet is now at ₹0 with the delivery reserved, so the plan's own "does not cover your next delivery" notice is right
-  assert.equal(await text('.dnotice p'), 'Your wallet does not cover your next delivery. Add money or switch to pay on delivery.');
+  assert.equal(await text('.dnotice p'), 'Your wallet does not cover your next delivery. Add money or switch to pay after delivery.');
   assert.match(await text('.next-card'), /Held in wallet/);
   const fixed = (await api('/orders')).find(o => o.id === short.id);
   assert.deepEqual([fixed.pay_method, fixed.wallet_short], ['wallet', 0]);
@@ -305,14 +305,14 @@ try {
   await tabTo('deliveries');
   console.log('4. Notice top-up left unpaid; a later Wallet page top-up: Done stays on the Wallet page');
 
-  // 3, continued: a short delivery already being prepared stays pay on delivery, and nothing offers Add money for it
+  // 3, continued: a short delivery already being prepared stays pay after delivery, and nothing offers Add money for it
   await api('/admin/orders/' + short.id, { stage: 'sourced' }, 'POST', true);
   const db = new DatabaseSync(process.env.DB); db.prepare("update orders set pay_method='cod', wallet_short=1 where id=?").run(short.id); db.close();
   await evaluate('refresh().then(render)'); await settle();
-  assert.equal(await text('.dnotice'), 'Not charged: your wallet was short. This delivery is pay on delivery.');
+  assert.equal(await text('.dnotice'), 'Not charged: your wallet was short. You can pay for this one after delivery.');
   assert.equal((await api('/orders')).find(o => o.id === short.id).pay_method, 'cod', 'not switched once being prepared');
 
-  assert.equal(await text('.next-card .short-note'), 'Not charged: your wallet was short. This delivery is pay on delivery.');
+  assert.equal(await text('.next-card .short-note'), 'Not charged: your wallet was short. You can pay for this one after delivery.');
   console.log('3. Short delivery back on the wallet after adding money; one being prepared stays pay on delivery');
 
   // 9. Checkout looks as far ahead as the server: five weekly dates skipped, the sixth is offered.

@@ -235,8 +235,8 @@ try {
     await tap('.bar'); await until('topScreen()?.k==="co"'); await supaSettle();
     await tap('[data-a="place"]'); await until('topScreen()?.k==="done"', 'order confirmed', 300); await supaSettle(); await sleep(1500);
     const id = await evaluate('S.done.id'), o = await due(id);
-    assert.equal(await text('.ctabar'), 'Pay now or by UPI Pay on delivery'); await both('30-order-confirmed', null);
-    await tap('.ctabar [data-a="openpay"]'); await until('!!' + q('.pay-panel')); await sleep(300);
+    assert.equal(await text('.ctabar'), 'View in Deliveries Pay now'); await both('30-order-confirmed', null);
+    await tap('.ctabar [data-a="payplaced"]'); await until('!!' + q('.pay-panel')); await sleep(300);
     assert.deepEqual(await evaluate('S.pay.ticks'), [id]);
     const hook = `delete window.Cashfree; window.__sess=null; NaveraCashfree.loadWeb().then(()=>{const R=window.Cashfree;window.Cashfree=c=>{const x=R(c);return{checkout:o=>{window.__sess=o.paymentSessionId;return x.checkout(o)}}}})`;
     const answer = async expect => { const t = await evaluate(`NaveraPay.RESULT.${expect}`); await until(`document.querySelector('.pay-result')?.innerText.trim()===${JSON.stringify(t)}`, 'result ' + expect, 200, 500); };
@@ -286,7 +286,7 @@ try {
 
   // Terms with DEV's switches
   await evaluate(`nav.open({k:'sub',s:'terms'})`); await until('!!' + q('.sec')); await supaSettle();
-  assert.match(await text(), /Payments Pay on delivery by UPI or cash, or pay in the app by UPI/);
+  assert.match(await text(), /Payments Pay after delivery by UPI or cash, or pay in the app by UPI/);
   assert.deepEqual(errors, [], 'no console errors');
   console.log('PASS DEV (' + [...STEPS].join(', ') + '): bell, Terms, 360 and 1280 px, no console errors');
 } finally {

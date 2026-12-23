@@ -15,7 +15,8 @@ const payQrSrc = path => window.NAVERA_NATIVE && /^\/(?!\/)/.test(path) ? 'https
 // ---- What this phone remembers, each with whose it is; without browser storage (private mode), until the page closes ----
 // nv_pay_copied: our UPI ID, QR or amount was taken for these orders. nv_pay_open: the orders each open Pay now is for.
 // nv_pay_watch: orders whose payment is being checked. nv_pay_received: one was confirmed and the customer not told yet.
-const PAY_KEYS = ['nv_pay_copied', 'nv_pay_open', 'nv_pay_watch', 'nv_pay_received'], payMem = {};
+// nv_pay_placed: the payment that checkout's Pay now started, so a return from Cashfree's page can say the order is placed.
+const PAY_KEYS = ['nv_pay_placed', 'nv_pay_copied', 'nv_pay_open', 'nv_pay_watch', 'nv_pay_received'], payMem = {};
 function payGet(k) {
   let v; try { v = JSON.parse(localStorage.getItem(k) || 'null'); } catch { v = payMem[k]; }
   return v && v.me === S.me?.id ? v : null;
@@ -24,7 +25,7 @@ function paySet(k, v) {
   if (v) payMem[k] = v = { ...v, me: S.me.id }; else delete payMem[k];
   try { if (v) localStorage.setItem(k, JSON.stringify(v)); else localStorage.removeItem(k); } catch { /* private mode */ }
 }
-function payForget() { for (const k of PAY_KEYS) paySet(k, null); S.payReceived = false; payClaimAttempt = null; } // signed out
+function payForget() { for (const k of PAY_KEYS) paySet(k, null); S.payReceived = false; payClaimAttempt = payOnlineAttempt = null; } // signed out
 const payCopied = () => payGet('nv_pay_copied');
 function payNoteCopied(p) {
   if (NaveraPay.ticked(S.dues, p.ticks).length) paySet('nv_pay_copied', NaveraPay.copiedNote(S.me.id, S.dues, p.ticks, Date.now()));
@@ -87,7 +88,8 @@ function newPay(layer) {
   const ret = layer.ret || null, back = ret ? payOpenNotes()[ret] : null; // back from Cashfree's page: the orders that payment was for
   const ticks = back ? back.filter(id => NaveraPay.ticked(S.dues, [id]).length) : NaveraPay.initialTicks(S.dues, layer.o ?? null);
   const p = S.pay = { id: layer.id, from: layer.o ?? null, ticks, touched: !!back, step: 1, via: '', change: false, sending: false, error: '', done: null,
-    online: { attempt: null, stage: ret ? 'checking' : null, paymentId: ret, closed: !!layer.closed, result: null, error: '', busy: false, open: false } };
+    placed: !!layer.placed || (!!ret && payGet('nv_pay_placed')?.id === ret), // for an order just placed at checkout
+    online: { attempt: payOnlineAttempt, stage: ret ? 'checking' : null, paymentId: ret, closed: !!layer.closed, result: null, error: '', busy: false, open: false } };
   if (ret) { setTimeout(() => payCheck(p), 0); return; } // ask the server what happened
   if (payAdoptPending(p)) return;
   if (S.dues?.direct_enabled && NaveraPay.copiedFor(payCopied(), S.me.id, S.dues, ticks, Date.now())) { p.step = 2; p.via = 'ask'; } // copied before
@@ -170,6 +172,9 @@ function payPanel() {
     const failed = r === 'failed' && p.step === 1 && !p.change ? `<section class="pay-result pay-failed" role="status"><p>${esc(o.result.text)}</p></section>` : '';
     const error = p.error ? `<p class="err" role="alert">${esc(p.error)}</p>` : '';
     const change = !p.change && NaveraPay.dueOrders(d).length + NaveraPay.earlyOrders(d).length ? '<button type="button" class="linkbtn" data-a="paychange">Change</button>' : '';
+    if (p.placed && orders.length && p.step === 1 && !p.change) {
+      return payFrame(p, 'Order placed', payPlacedStep(p), `<p class="pay-total"><strong>${inr(amount)}</strong></p>`);
+    }
     if (p.step === 1 || p.change) head = `<p class="pay-total" aria-live="polite"><strong>${inr(amount)}</strong><span>${NaveraPay.ordersWord(orders.length)} ${change}</span></p>`;
     if (p.change) { title = 'What are you paying for?'; body = payChangeStep(p); }
     else if (!orders.length) body = `${error}<p>${change ? 'Tap Change to choose an order.' : 'Nothing to pay right now.'}</p>${payDone}`;
@@ -179,8 +184,17 @@ function payPanel() {
     } else body = failed + error + payChooseStep(p, amount);
   }
   const ok = p.done || (p.step === 2 && !p.change && title === 'UPI ID copied') ? payTick() : '';
-  return `<dialog class="pay-panel${p.entered ? '' : ' enter'}" aria-labelledby="pay-title"><div class="pay-head"><h2 id="pay-title" tabindex="-1">${ok}${esc(title)}</h2>
+  return payFrame(p, title, body, head, ok);
+}
+const payFrame = (p, title, body, head = '', ok = '') => `<dialog class="pay-panel${p.entered ? '' : ' enter'}" aria-labelledby="pay-title"><div class="pay-head"><h2 id="pay-title" tabindex="-1">${ok}${esc(title)}</h2>
     <button type="button" class="sheet-x" data-a="payclose" aria-label="Close">${PAY_X(22)}</button></div>${head}${body}</dialog>`;
+// Checkout's Pay now: starting, or closed, failed or not started. The order itself is placed either way.
+function payPlacedStep(p) {
+  const o = p.online;
+  if (o.busy) return '<p role="status">Starting the payment…</p>';
+  return `<p role="status">${COPY.placedUnpaid}</p>${o.error ? `<p class="err" role="alert">${esc(o.error)}</p>` : ''}
+    ${S.dues.online_enabled ? '<button type="button" class="btn full pay-main" data-a="paynow">Try again</button>' : ''}
+    <button type="button" class="btn full outline" data-a="donego">View in Deliveries</button>`;
 }
 // Cashfree's web checkout lies over the page, and an open HTML dialog would leave it dead to taps, so the panel steps
 // aside while it is open.
@@ -228,7 +242,7 @@ async function payCopy(text) {
 }
 // "I've paid", sent straight away. The same orders keep the same key even if the panel is closed and opened again, so a
 // retry never makes a second claim.
-let payClaimAttempt = null;
+let payClaimAttempt = null, payOnlineAttempt = null; // payOnlineAttempt: the same for Pay now
 async function payClaim(p) {
   const orders = NaveraPay.ticked(S.dues, p.ticks), ids = orders.map(x => x.id);
   if (p.sending || p.done || !ids.length || !S.dues.direct_enabled || p.online.open || p.online.busy) return;
@@ -252,7 +266,7 @@ async function payStart(p) {
   const o = p.online, ids = NaveraPay.ticked(S.dues, p.ticks).map(x => x.id);
   if (o.busy || o.open || p.sending || !ids.length) return;
   if (payPendingFor(ids)) { payAdoptPending(p); return render(); } // the last one is still with the bank: never a second payment
-  o.attempt = NaveraPay.attempt(o.attempt, ids, () => crypto.randomUUID());
+  o.attempt = payOnlineAttempt = NaveraPay.attempt(o.attempt, ids, () => crypto.randomUUID());
   o.error = ''; o.result = null; o.closed = false; clearTimeout(o.timer); o.pollEnd = null; o.late = 0;
   const sdk = NaveraCashfree.sdk();
   if (window.NAVERA_NATIVE && !sdk) { o.error = 'Pay now works in the Navera app on your phone. You can also pay from your UPI app.'; return render(); }
@@ -267,6 +281,7 @@ async function payStart(p) {
     return;
   }
   o.paymentId = r.payment_id;
+  if (p.placed) paySet('nv_pay_placed', { id: r.payment_id });
   payNoteOpen(r.payment_id, ids); // for the return from Cashfree's page, and so "I've paid" is not offered meanwhile
   if (S.pay !== p) return;
   if (!r.payment_session_id) { o.busy = false; return payCheck(p); } // already finished with this key
@@ -291,6 +306,18 @@ async function payStart(p) {
       o.open = false; o.busy = false; o.stage = null; o.error = 'Couldn’t open the payment. Please try again.';
       if (payShown(p)) render();
     });
+}
+// Checkout's Pay now, and the confirmation's Pay now, Try again and Check again: the Pay panel for that one order, with the
+// payment started straight away. Only from the confirmation itself: a customer who has gone elsewhere is not interrupted.
+async function payPlaced(id) {
+  const here = () => topLayer()?.k === 'done' && topLayer().id === id;
+  if (payPlaced.busy || S.pay) return;
+  payPlaced.busy = true;
+  try { if (!dueOf({ id })) { await refresh().catch(() => {}); render(); } } // what is owed could not be loaded before
+  finally { payPlaced.busy = false; }
+  if (!here() || S.pay || !S.dues?.online_enabled || !dueOf({ id })) return;
+  nav.open({ k: 'pay', id: navId(), o: id, placed: true });
+  if (S.pay && !S.pay.online.paymentId) return payStart(S.pay); // a payment still with the bank is asked about instead
 }
 // quiet: a late re-check after "didn't go through" (see below); it changes nothing on screen unless the answer changes.
 async function payCheck(p, quiet = false) {
@@ -416,5 +443,6 @@ const payActions = {
   },
   payclaim() { if (S.pay) payClaim(S.pay); },
   paynow() { if (S.pay && S.dues?.online_enabled) payStart(S.pay); },
+  payplaced(d) { payPlaced(Number(d.o)); },
   paycheck() { if (S.pay) payCheck(S.pay); },
 };

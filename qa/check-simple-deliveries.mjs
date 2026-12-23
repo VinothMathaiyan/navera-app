@@ -134,7 +134,7 @@ try {
   await both('02b-nothing-deliveries', null);
   console.log('2. Nothing planned: strip on Home, empty Deliveries');
 
-  // 3. One order (pay on delivery, unpaid): one line on Home that opens Deliveries; the card with Change by and Cancel
+  // 3. One order (pay after delivery, unpaid): one line on Home that opens Deliveries; the card with Change by and Cancel
   await signIn('9876531002', 'Bala');
   const o1 = await api('/orders', { date: dates[0], items: [{ variant_id: 1, qty: 1 }], pay: 'cod' });
   await evaluate('reloadScreen()'); await settle();
@@ -252,7 +252,7 @@ try {
   // wallet and online payment both off
   await evaluate(`S.cat.wallet={...(S.cat.wallet||{}),enabled:false}; S.cat.pay_mode='off'; render()`);
   const terms2 = await text();
-  assert.match(terms2, /Payments Pay on delivery, by UPI or cash\. /);
+  assert.match(terms2, /Payments Pay after delivery, by UPI or cash\. /);
   assert.ok(!/wallet|online/i.test(terms2.split('Payments')[1].split('Fresh Paneer')[0]), terms2);
   await back();
   await evaluate(`nav.open({k:'sub',s:'farm'})`); await until('!!' + q('.tstep')); await settle();

@@ -88,14 +88,14 @@ for (const st of ['failed', 'expired']) {
   assert.equal(w.flow.stage, 'confirm'); assert.notEqual(w.flow.key, 'k3');
 }
 console.log('PASS failed and expired: "if money was taken" text, Try again makes a new key');
-// 4. server error on create: message + pay on delivery, no checkout
+// 4. server error on create: message + pay after delivery, no checkout
 {
   const { ctx, w, calls, A } = setup({ create: Object.assign(new Error('Online top-up is not set up yet.'), { status: 503 }) });
   w.flow = { stage: 'confirm', amount: 500, key: 'k4' };
   A.walletContinue(); await flush();
   assert.equal(w.flow.stage, 'unavailable');
   assert.match(html(ctx, w), /Online top-up is not set up yet\./);
-  assert.match(html(ctx, w), /pay on delivery/);
+  assert.match(html(ctx, w), /pay after delivery/);
   assert.equal(calls.filter(c => c[0] === 'sdk').length, 0);
   console.log('PASS server error shows its message and the pay-on-delivery fallback');
 }

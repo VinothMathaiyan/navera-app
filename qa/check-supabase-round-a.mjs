@@ -215,7 +215,7 @@ try {
   const created1 = await signIn(C1, 'QA Customer One', 'c1', { wrongCode: true });
   assert.ok(await evaluate('!!S.me.community_id && !!S.me.flat'), 'the account has an apartment and flat');
   await until('topScreen()?.k==="co"'); await settle();
-  // Supabase mode: pay on delivery (the default) or the wallet; no UPI; Every week is offered (checked in round C)
+  // Supabase mode: pay after delivery (the default) or the wallet; no UPI; Every week is offered (checked in round C)
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-a="pay"]')].map(b=>b.dataset.p+':'+b.getAttribute('aria-pressed'))`), ['cod:true', 'wallet:false']);
   assert.equal(await evaluate(`[...document.querySelectorAll('.seg button')].find(b=>/Every week/.test(b.textContent)).disabled`), false);
   assert.match(await text(), /None of these days work\?/, 'day requests are on (round C)');
@@ -319,7 +319,7 @@ try {
     const already = await evaluate('refresh().then(()=>S.orders.filter(o=>o.status!=="cancelled" && !o.sub_id && o.created_at>=Date.now()-864e5).length)');
     for (let i = already; i < 5; i++) { const r = await one(); if (typeof r === 'number') placed.push(r); else assert.fail('order ' + (i + 1) + ': ' + r); }
     await evaluate('S.cart={' + paneer + ':1};saveCart();refresh().then(render)'); await settle();
-    // (review 4) checkout starts on Pay on delivery, even when the last order was paid from the wallet
+    // (review 4) checkout starts on Pay after delivery, even when the last order was paid from the wallet
     await evaluate(`S.orders.push({id:999999,pay_method:'wallet',sub_id:null,status:'cancelled',date:'2026-01-01',total:0,detail:[],lines:[],created_at:Date.now()});S.co.pay='wallet';S.co.picked=false`);
     await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
     assert.equal(await evaluate('S.co.pay'), 'cod');

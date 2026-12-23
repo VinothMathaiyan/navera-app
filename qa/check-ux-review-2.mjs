@@ -160,18 +160,18 @@ try {
   assert.ok(farm.includes('From our village to your kitchen') && !/village dairy/.test(farm), 'heading kept, village dairy gone');
   await noSideways('farm'); await back();
 
-  // 6. Checkout payment default. Asha has a weekly plan but no one-time order yet: Pay on delivery.
+  // 6. Checkout payment default. Asha has a weekly plan but no one-time order yet: Pay after delivery.
   const onCheckout = async () => { await tap('[data-a="tab"][data-t="shop"]'); await tap('.pcard [data-a="qty"][data-id="1"]');
     await tap('header [data-a="open"]'); await until('S.sheet && !!' + q('.radio.on[data-a="pay"]')); await settle(); };
   const chosen = () => evaluate(`[S.co.pay, ${q('.radio.on[data-a="pay"]')}.dataset.p, document.querySelectorAll('[data-p="upi"]').length]`);
   await onCheckout();
-  assert.deepEqual(await chosen(), ['cod', 'cod', 1], 'first one-time order starts on Pay on delivery, UPI offered ' + JSON.stringify(await evaluate('[S.co, S.cat.pay_mode]')));
+  assert.deepEqual(await chosen(), ['cod', 'cod', 1], 'first one-time order starts on Pay after delivery, UPI offered ' + JSON.stringify(await evaluate('[S.co, S.cat.pay_mode]')));
   assert.equal(await evaluate(q('[data-p="upi"] small') + '.textContent'), 'Pay now by UPI. If you cancel by 6:00 pm the day before delivery, the refund goes to your Navera wallet.');
   await shot('06a-checkout-one-time', '[data-p="upi"]');
   await evaluate("pickFreq('1')"); await settle();
   // Asha already has a plan, so Every week adds to it: no UPI, paid like the plan
   assert.equal(await evaluate('document.querySelectorAll("[data-p=upi]").length'), 0, 'weekly: no UPI');
-  assert.match(await evaluate(`[...document.querySelectorAll('.ccard')].find(c=>c.querySelector('h3')?.textContent==='Payment method').innerText`), /Paid like your plan: on delivery\./);
+  assert.match(await evaluate(`[...document.querySelectorAll('.ccard')].find(c=>c.querySelector('h3')?.textContent==='Payment method').innerText`), /Paid like your plan: after delivery\./);
   await shot('06b-checkout-weekly', '.ctabar');
   await evaluate("pickFreq('once')"); await settle();
   // pay by UPI (test mode), then the next checkout remembers it, also after a reload
@@ -183,7 +183,7 @@ try {
   assert.deepEqual(await chosen(), ['upi', 'upi', 1], 'remembers UPI after a reload');
   await tap('[data-p="cod"]'); await tap('.ctabar .btn'); await until('!!S.done && S.orders[0]?.pay_method==="cod"');
   await evaluate('nav.back()'); await until('!S.done');
-  await onCheckout(); assert.deepEqual(await chosen(), ['cod', 'cod', 1], 'remembers Pay on delivery');
+  await onCheckout(); assert.deepEqual(await chosen(), ['cod', 'cod', 1], 'remembers Pay after delivery');
   await back(); await until('!S.sheet'); await evaluate('S.cart={};saveCart();render()');
 
   // 7. Orders tracker: every step the owner can set, Milk sourced included, lights up.
@@ -198,7 +198,7 @@ try {
 
   // 8. The plan strip with Manage; Skip on the next delivery. Paused: "Paused · Back on <date>" with Resume.
   const sub0 = await evaluate('S.subs[0]');
-  assert.equal(await evaluate(q('.plan-card .muted') + '.textContent'), `1 × Fresh Paneer 200 g · ₹${sub0.per_delivery} · Pay on delivery`);
+  assert.equal(await evaluate(q('.plan-card .muted') + '.textContent'), `1 × Fresh Paneer 200 g · ₹${sub0.per_delivery} · Pay after delivery`);
   assert.ok(await evaluate('!!' + q('.next-card [data-a="skip"]')), 'Skip on the next delivery');
   await shot('08-active-plan-card', '.plan-card');
   const days = await evaluate('S.subs[0].upcoming.filter(u=>!u.locked).map(u=>DS(u.date))');

@@ -1,7 +1,7 @@
 // Supabase round C in the browser, at 360 px, against the Supabase DEV project (navera-dev): the weekly plan, the
 // Deliveries tab, day requests and ratings. Run with Node 22.13+ and desktop Chrome: node qa/check-supabase-round-c.mjs.
 // Needs internet. CHROME_PATH can override the executable. public/config.js is answered with DATA_SOURCE 'supabase'.
-// Test number 9000000002, code 123456: start a plan (2 x 200 g, Saturday, pay on delivery), skip and undo a date, pause
+// Test number 9000000002, code 123456: start a plan (2 x 200 g, Saturday, pay after delivery), skip and undo a date, pause
 // 2 deliveries, resume, switch payment to the wallet with the inline Add money, add ghee to the next delivery, send a day
 // request, cancel the plan. Each run adds test money to the wallet (one delivery) and one day request, and leaves the
 // plan cancelled and the ghee orders cancelled. A delivered order is rated when there is one not yet rated; rating it
@@ -171,7 +171,7 @@ try {
     assert.doesNotMatch(await text(), /Rate/, 'a rated order offers no Rate button'); await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy');
   }
 
-  // 1. Start a plan from checkout: 2 x 200 g, Every week, Saturday, pay on delivery
+  // 1. Start a plan from checkout: 2 x 200 g, Every week, Saturday, pay after delivery
   const p200 = await evaluate('S.cat.products.flatMap(p=>p.variants).find(v=>v.price===165).id');
   const per = 2 * await evaluate(`variant(${p200}).weekly_price`);
   const ghee = await evaluate('S.cat.products.find(p=>p.kind==="ghee").variants[0].id');
@@ -196,7 +196,7 @@ try {
     console.log('Day request sent (Thursday, with a note)');
   }
   await tap('.seg button:nth-child(2)'); await until('S.co.mode==="repeat"'); await settle();
-  assert.equal(await evaluate('S.co.pay'), 'cod', 'Pay on delivery');
+  assert.equal(await evaluate('S.co.pay'), 'cod', 'Pay after delivery');
   assert.doesNotMatch(await text(), /Weekly saving|save \d+%|You save/i, 'no saving: the weekly price equals the normal price today');
   const sat = await evaluate(`S.slots.find(s=>new Date(s.date).getUTCDay()===6)?.date`);
   assert.ok(sat, 'a Saturday is open');
@@ -221,7 +221,7 @@ try {
 
   // Deliveries: the plan card and its upcoming dates; Home's calendar shows them
   await toDeliveries();
-  assert.match(await text('.plan-card'), new RegExp(`Your weekly plan Manage Saturdays 2 × Fresh Paneer 200 g · ${inr(per)} · Pay on delivery`));
+  assert.match(await text('.plan-card'), new RegExp(`Your weekly plan Manage Saturdays 2 × Fresh Paneer 200 g · ${inr(per)} · Pay after delivery`));
   assert.deepEqual(await evaluate(`(()=>{const d=upcomingDays().find(x=>x.date===${JSON.stringify(sat)});return [d.plan.length,d.orders.length]})()`), [1, 1], 'the first delivery: plan and ghee in one card');
   await uniqueDates();
   await shot('05-deliveries-plan');

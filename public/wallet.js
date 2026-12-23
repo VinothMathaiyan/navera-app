@@ -99,7 +99,7 @@ function walletBody(w, full) {
       <div class="wallet-presets">${settings.presets.map(n => `<button type="button" data-a="walletPreset" data-n="${n}">${inr(n)}${n === settings.recommended ? '<small>Recommended</small>' : ''}</button>`).join('')}</div>
       <button type="button" class="btn full" id="wallet-add" data-a="walletAdd">Add money</button>
       ${w.summary.test_mode && !cashfreeOn(w) ? '<p class="wallet-mode">Test mode - no real money</p>' : ''}</section>` : ''}
-    <p class="wallet-foot">The wallet is optional. You can always pay on delivery.</p>${w.topup ? '' : walletList(w, false)}`;
+    <p class="wallet-foot">The wallet is optional. You can always pay after delivery.</p>${w.topup ? '' : walletList(w, false)}`;
 }
 function walletDialog(f, testMode) {
   const button = (action, label, primary = false, extra = '') =>
@@ -133,7 +133,7 @@ function walletInlineSheet(w) {
   let body;
   if (w.loading) body = '<div class="wallet-skeleton" role="status" aria-label="Loading wallet"><i></i><i></i></div>';
   else if (w.error) body = `<section class="wallet-panel wallet-error" role="alert"><p>${esc(w.error)}</p><button class="btn" data-a="walletRetry">Try again</button></section>`;
-  else if (!w.summary.settings.enabled) body = '<p class="muted">Adding money is not available right now. You can pay on delivery.</p>';
+  else if (!w.summary.settings.enabled) body = '<p class="muted">Adding money is not available right now. You can pay after delivery.</p>';
   else {
     const { min, max } = w.summary.settings, seen = new Set();
     const chips = (w.chips || []).map(([label, n]) => [label, Math.min(max, Math.max(min, n))]).filter(([, n]) => !seen.has(n) && seen.add(n));
@@ -318,7 +318,7 @@ function cashfreeDialog(f, button) {
     + button('walletClose', 'Done')];
   if (f.stage === 'failed') return [f.closed ? 'Payment not completed' : 'Payment failed', "<p>Payment didn't go through. If money was taken from your bank, it will be added to your wallet automatically.</p>",
     button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
-  return ['Payment unavailable', '<p>You can still pay on delivery for your orders.</p>', // couldn't start: f.error shows the reason
+  return ['Payment unavailable', '<p>You can still pay after delivery for your orders.</p>', // couldn't start: f.error shows the reason
     button('walletAgain', 'Try again', true) + button('walletClose', 'Done')];
 }
 // Back in the app (from Cashfree's screen or a UPI app): an open checkout or a pending payment is checked at once.

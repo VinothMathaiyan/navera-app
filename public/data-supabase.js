@@ -221,7 +221,7 @@
     });
   }
   async function placeOrder(b) {
-    if (b.pay !== 'cod' && b.pay !== 'wallet') fail('Please choose pay on delivery or wallet.');
+    if (b.pay !== 'cod' && b.pay !== 'wallet') fail('Please choose pay after delivery or wallet.');
     const items = (b.items || []).map(i => ({ product_id: uuid(i.variant_id), quantity: Number(i.qty) }));
     if (items.some(i => !i.product_id)) fail('That pack is not available.');
     // p_client_ref: one per checkout attempt, sent again on a retry, so a retry never makes a second order

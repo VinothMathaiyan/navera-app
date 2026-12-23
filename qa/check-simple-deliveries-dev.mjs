@@ -159,7 +159,7 @@ try {
   await evaluate(`nav.open({k:'sub',s:'terms'})`); await until('!!' + q('.sec')); await supaSettle();
   const terms = await text(), wallet = await evaluate('walletOn()'), online = await evaluate("S.cat.pay_mode!=='off'");
   console.log(`Terms on DEV (wallet ${wallet ? 'on' : 'off'}, online ${online ? 'on' : 'off'}): ` + terms.split('Payments')[1].split('Fresh Paneer')[0].trim());
-  if (!wallet && !online) assert.match(terms, /Payments Pay on delivery, by UPI or cash\. /);
+  if (!wallet && !online) assert.match(terms, /Payments Pay after delivery, by UPI or cash\. /);
   await both('04-terms', '.card');
   assert.deepEqual(errors, [], 'no console errors');
   console.log('PASS DEV: Home line, one list, cancel an unpaid order, terms, 360 and 1280 px, no console errors');

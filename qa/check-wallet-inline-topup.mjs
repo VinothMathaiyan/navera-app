@@ -166,23 +166,23 @@ try {
   assert.equal(await evaluate(q('#wallet-amount') + '.value'), String(sug(3 * per)), 'enough for 3 deliveries');
   assert.deepEqual(await chipLabels(), [`1 delivery (${await inrx(sug(per))})`, `3 deliveries (${await inrx(sug(3 * per))})`, '₹500', '₹1,000']);
   await shot('02-plan-add-money-sheet', 'dialog.qtop', 'end');
-  // failed: nothing changes, Pay on delivery stays
+  // failed: nothing changes, Pay after delivery stays
   await pay('Failed'); await until('S.wallet?.flow?.stage==="failed"');
   await tap('[data-a="walletClose"]'); await until('topLayer()?.k==="qtop" && !S.wallet.flow && !NAV.busy');
   await tap('dialog.qtop [data-a="walletInlineClose"]'); await until('topLayer()?.k==="manage" && !S.wallet && !NAV.busy'); await settle();
   assert.equal((await api('/subs'))[0].pay_method, 'cod'); assert.equal((await api('/wallet/summary')).available, 0);
-  assert.equal(await evaluate(q('dialog.manage [data-p="cod"]') + '.getAttribute("aria-pressed")'), 'true', 'Pay on delivery stays selected');
+  assert.equal(await evaluate(q('dialog.manage [data-p="cod"]') + '.getAttribute("aria-pressed")'), 'true', 'Pay after delivery stays selected');
   // pending: nothing changes either
   await openSheet(walletChip); await pay('Pending'); await until('S.wallet?.flow?.stage==="pending"');
   await tap('[data-a="walletClose"]'); await until('topLayer()?.k==="qtop" && !NAV.busy');
   await back(); await until('topLayer()?.k==="manage" && !S.wallet && !NAV.busy');
   assert.equal((await api('/subs'))[0].pay_method, 'cod');
-  // a top-up that still does not cover one delivery: the money is added, the plan stays Pay on delivery, the reason is shown
+  // a top-up that still does not cover one delivery: the money is added, the plan stays Pay after delivery, the reason is shown
   await openSheet(walletChip);
   await evaluate(`(()=>{const i=${q('#wallet-amount')};i.value='50';i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   await pay('Success');
   await until('!S.wallet && topLayer()?.k==="manage" && !NAV.busy && /added/.test(document.getElementById("toast").textContent)'); await settle();
-  assert.equal(await toastText(), '₹50 added. Your wallet does not cover one delivery. Add money first, or keep Pay on delivery.');
+  assert.equal(await toastText(), '₹50 added. Your wallet does not cover one delivery. Add money first, or keep Pay after delivery.');
   assert.equal((await api('/subs'))[0].pay_method, 'cod'); assert.equal((await api('/wallet/summary')).available, 50);
   assert.equal(await text(walletChip), 'Wallet ₹50 · Tap to add money');
   assert.equal(await evaluate(q('dialog.manage [data-p="cod"]') + '.getAttribute("aria-pressed")'), 'true');
@@ -234,7 +234,7 @@ try {
   await pay('Failed'); await until('S.wallet?.flow?.stage==="failed"');
   await tap('[data-a="walletClose"]'); await until('topLayer()?.k==="qtop" && !NAV.busy');
   await back(); await until('topLayer()?.k==="co" && !S.wallet && !NAV.busy'); await settle();
-  assert.equal(await evaluate('S.co.pay'), 'cod', 'failed: Pay on delivery stays');
+  assert.equal(await evaluate('S.co.pay'), 'cod', 'failed: Pay after delivery stays');
   await openSheet(walletOpt); await pay('Success');
   await until('!S.wallet && S.co.pay==="wallet" && topLayer()?.k==="co" && !NAV.busy'); await settle();
   assert.equal(await toastText(), `${await inrx(short)} added. You can pay from wallet.`);
@@ -247,7 +247,7 @@ try {
   console.log('2. Checkout: Wallet ₹100 > Add ₹' + short + ' > failed keeps Pay on delivery > success selects Wallet > order #' + placed.id + ' placed on wallet');
 
   // 4. (review finding 4) A wallet plan with paneer and ghee in the cart: after "Add ₹X" for the plan, checkout keeps
-  // Pay on delivery for the ghee, so the plan's top-up is not undone by also counting the ghee.
+  // Pay after delivery for the ghee, so the plan's top-up is not undone by also counting the ghee.
   await tap('[data-a="donego"]'); await until('!topScreen() && !NAV.busy');
   await signIn('9876533004', 'Pavithra');
   await api('/admin/wallet', { phone: '9876533004', amount: per }, 'POST', true);
@@ -259,7 +259,7 @@ try {
   await tap('#wallet-add'); await tap('[data-a="walletContinue"]'); await until('S.wallet?.flow?.stage==="provider"');
   await tap('[data-a="walletOutcome"][data-result="Success"]'); await until('!!' + q('[data-a="walletDone"]'));
   await tap('[data-a="walletDone"]'); await until('topScreen()?.k==="co" && !S.wallet && !NAV.busy'); await sleep(400); await settle();
-  assert.equal(await evaluate('S.co.pay'), 'cod', 'Pay on delivery kept for the ghee');
+  assert.equal(await evaluate('S.co.pay'), 'cod', 'Pay after delivery kept for the ghee');
   assert.equal(await evaluate(q('.ctabar .btn') + '.disabled'), false, 'Add to weekly plan is not blocked again');
   assert.equal(await evaluate('!!' + q('.ccard .short-note')), false, 'no new shortfall');
   await pressBack('4. leave checkout'); await cartOf({});

@@ -296,17 +296,17 @@ try {
   assert.equal(await coPay(), 'wallet,wallet', '₹165 order, ₹335 available: Pay from wallet');
   await shot('12-checkout-wallet-default', '[data-a="pay"][data-p="wallet"]');
   await tap('.citem .step [data-a="qty"][data-id="1"][data-d="1"]'); await tap('.citem .step [data-a="qty"][data-id="1"][data-d="1"]'); await settle();
-  assert.equal(await coPay(), 'cod,cod', '₹495 order, ₹335 available: Pay on delivery');
+  assert.equal(await coPay(), 'cod,cod', '₹495 order, ₹335 available: Pay after delivery');
   await tap('.citem .step [data-a="qty"][data-id="1"][data-d="-1"]'); await tap('.citem .step [data-a="qty"][data-id="1"][data-d="-1"]'); await settle();
   assert.equal(await coPay(), 'wallet,wallet', 'covered again: back to the default');
   await tap('[data-a="pay"][data-p="cod"]'); await until('S.co.pay==="cod"'); await settle();
   await tap('.citem .step [data-a="qty"][data-id="1"][data-d="1"]'); await tap('.citem .step [data-a="qty"][data-id="1"][data-d="-1"]'); await settle();
   assert.equal(await coPay(), 'cod,cod', 'a choice the customer made is kept');
   await evaluate('history.back()'); await until('!S.sheet && !NAV.busy'); await settle();
-  // a plan that pays on delivery: checkout starts on Pay on delivery even though the wallet covers it
+  // a plan that pays on delivery: checkout starts on Pay after delivery even though the wallet covers it
   await api(`/subs/${wPlan.id}`, { pay: 'cod' }, 'PUT');
   await evaluate('S.co.picked=false'); await reload(); await checkout();
-  assert.equal(await coPay(), 'cod,cod', 'plan pays on delivery: Pay on delivery');
+  assert.equal(await coPay(), 'cod,cod', 'plan pays on delivery: Pay after delivery');
   await evaluate('history.back()'); await until('!S.sheet && !NAV.busy'); await evaluate('S.cart={};saveCart();render()'); await settle();
   console.log('Checkout default: Wallet only when the plan pays from it and it covers the order');
 

@@ -133,7 +133,7 @@ try {
   await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !!' + q('.next-card'));
   const gheeOrder = (await api('/orders'))[0];
   assert.equal(gheeOrder.total, 350); assert.equal(gheeOrder.sub_id, null); assert.equal((await api('/subs')).length, 0);
-  assert.match(await text('.next-card'), /Ghee 250 ml.*₹350 · Pay on delivery.*You can cancel until.*Cancel/);
+  assert.match(await text('.next-card'), /Ghee 250 ml.*₹350 · Pay after delivery.*You can cancel until.*Cancel/);
   await shot('13c-ghee-only-in-deliveries', '.next-card');
   console.log('Ghee-only order: one-time, ₹350');
 
@@ -163,7 +163,7 @@ try {
   await shot('11a-mixed-cart-every-week', '.ccard', 'start');
   await shot('11b-mixed-cart-price-summary', '.ccard:last-of-type', 'end');
   await tap('.ctabar .btn'); await until('!!S.done');
-  assert.match(await text('.done-next'), /^\d+ × Fresh Paneer 200 g, every Saturday\. First delivery Sat \d+ [A-Z][a-z]{2}\. Pay on delivery\. Once, with the first delivery: 1 × Ghee 250 ml\.$/); // round 3: the plan's summary
+  assert.match(await text('.done-next'), /^\d+ × Fresh Paneer 200 g, every Saturday\. First delivery Sat \d+ [A-Z][a-z]{2}\. Pay after delivery\. Once, with the first delivery: 1 × Ghee 250 ml\.$/); // round 3: the plan's summary
   await shot('11c-weekly-plan-started', null);
   const [bPlan] = await api('/subs'), bOrders = await api('/orders');
   assert.deepEqual(bPlan.items.map(i => [i.variant_id, i.qty]), [[1, 1]]); assert.equal(bPlan.per_delivery, 157);
@@ -174,10 +174,10 @@ try {
   await tap('[data-a="donego"]'); await until('S.tab==="deliveries" && !!' + q('.next-card'));
   assert.equal(await evaluate(`document.querySelectorAll('.next-card[data-date="${sat}"]').length`), 1);
   const both = await text('.next-card');
-  assert.match(both, new RegExp(`^Next delivery ${await DLx(sat)} Every week 1 × Fresh Paneer 200 g ₹157 · Pay on delivery .*Skip This delivery only 1 × Ghee 250 ml ₹350 · Pay on delivery .*Cancel Total ₹507 Add more to this delivery ›$`), both);
+  assert.match(both, new RegExp(`^Next delivery ${await DLx(sat)} Every week 1 × Fresh Paneer 200 g ₹157 · Pay after delivery .*Skip This delivery only 1 × Ghee 250 ml ₹350 · Pay after delivery .*Cancel Total ₹507 Add more to this delivery ›$`), both);
   // c. the weekly plan strip
   await evaluate('S.datesOpen=true;render()'); await settle(); // the dates start collapsed (qa/check-collapse-sections.mjs)
-  assert.match(await text('.plan-card'), /^Your weekly plan Manage Saturdays 1 × Fresh Paneer 200 g · ₹157 · Pay on delivery Upcoming dates \(\d\) .* Changes apply to deliveries not yet being prepared\.$/);
+  assert.match(await text('.plan-card'), /^Your weekly plan Manage Saturdays 1 × Fresh Paneer 200 g · ₹157 · Pay after delivery Upcoming dates \(\d\) .* Changes apply to deliveries not yet being prepared\.$/);
   await shot('03-plan-and-one-time-same-date', null);
 
   // 4. Skip, then Undo from the toast.
@@ -206,7 +206,7 @@ try {
   await tap('.plan-card [data-a="manage"]'); await until('!!' + q('dialog.manage[open]'));
   const manage = await text('dialog.manage');
   // Manage order: Change items, Payment method, Delivery day, then "Pause or cancel weekly plan", collapsed
-  assert.match(manage, /^Your weekly plan Change items Fresh Paneer 200 g.*Add a product › Payment method Wallet( ₹\d+ · Tap to add money)? Pay on delivery Delivery day [A-Z][a-z]+days Change day Pause or cancel weekly plan$/, manage);
+  assert.match(manage, /^Your weekly plan Change items Fresh Paneer 200 g.*Add a product › Payment method Wallet( ₹\d+ · Tap to add money)? Pay after delivery Delivery day [A-Z][a-z]+days Change day Pause or cancel weekly plan$/, manage);
   assert.equal(await evaluate(q('dialog.manage [data-a="managebreak"]') + '.getAttribute("aria-expanded")'), 'false');
   await tap('dialog.manage [data-a="managebreak"]'); await until(q('#manage-break') + '.hidden===false');
   assert.match(await text('dialog.manage'), /Pause or cancel weekly plan Pause .*Pause 2 deliveries.*Until I resume.*Cancel plan$/);
@@ -251,7 +251,7 @@ try {
   await api('/subs', { date: sat, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'cod' });
   await evaluate('refresh().then(render)'); await deliveries();
   // 2. plan only
-  assert.match(await text('.next-card'), new RegExp(`^Next delivery ${await DLx(sat)} 1 × Fresh Paneer 200 g ₹157 · Pay on delivery You can skip until .* Skip Add more to this delivery ›$`));
+  assert.match(await text('.next-card'), new RegExp(`^Next delivery ${await DLx(sat)} 1 × Fresh Paneer 200 g ₹157 · Pay after delivery You can skip until .* Skip Add more to this delivery ›$`));
   await shot('02-plan-only', null);
   await tap('.next-card [data-a="tab"][data-t="shop"]'); await until('S.tab==="shop"');
   await tap('.pcard [data-a="qty"][data-id="3"]'); await checkout();
@@ -285,9 +285,9 @@ try {
   await api('/admin/wallet', { phone: '9876521004', amount: 400 }, 'POST', true);
   await api('/subs', { date: sat, items: [{ variant_id: 1, qty: 1 }], every: 1, pay: 'wallet' });
   await evaluate('refresh().then(render)'); await deliveries();
-  const note = 'Your wallet covers 2 more deliveries. Add money or switch to pay on delivery.';
+  const note = 'Your wallet covers 2 more deliveries. Add money or switch to pay after delivery.';
   assert.equal(await text('.dnotice p'), note);
-  assert.deepEqual(await evaluate('[...document.querySelectorAll(".dnotice .btn")].map(b=>b.textContent)'), ['Add ₹80', 'Switch to pay on delivery']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".dnotice .btn")].map(b=>b.textContent)'), ['Add ₹80', 'Switch to pay after delivery']);
   assert.equal(await evaluate('document.querySelectorAll(".dnotice,.wallet-low").length'), 1, 'one wallet notice');
   await shot('08a-wallet-notice-deliveries', '.dnotice');
   await tap('nav.bottom-nav [data-t="shop"]'); await until('!!' + q('.dnotice'));
@@ -303,10 +303,10 @@ try {
   await tap('[data-a="walletDone"]'); await until('S.tab==="shop" && !S.wallet && !!' + q('.pcard')); await settle();
   assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0, '₹480 covers 3 deliveries: no notice');
   await deliveries(); assert.equal(await evaluate('document.querySelectorAll(".dnotice").length'), 0);
-  // switch to pay on delivery from the notice (balance lowered again)
+  // switch to pay after delivery from the notice (balance lowered again)
   await api('/admin/wallet', { phone: '9876521004', amount: -200 }, 'POST', true);
   await evaluate('refresh().then(render)'); await until('!!' + q('.dnotice [data-a="switchcod"]'));
-  assert.equal(await text('.dnotice p'), 'Your wallet covers 1 more delivery. Add money or switch to pay on delivery.');
+  assert.equal(await text('.dnotice p'), 'Your wallet covers 1 more delivery. Add money or switch to pay after delivery.');
   await tap('.dnotice [data-a="switchcod"]'); await until('S.subs[0].pay_method==="cod" && !' + q('.dnotice'));
   // Manage: below one delivery, Wallet is not disabled; it offers to add money (qa/check-wallet-inline-topup.mjs)
   await api('/admin/wallet', { phone: '9876521004', amount: -200 }, 'POST', true); await evaluate('refresh().then(render)'); await settle();
@@ -314,7 +314,7 @@ try {
   assert.equal(await evaluate(q('dialog.manage [data-p="wallet"]') + '.disabled'), false, 'wallet never disabled');
   assert.match(await text('dialog.manage [data-p="wallet"]'), /^Wallet ₹\d+ · Tap to add money$/);
   await back(); await until('!S.manage');
-  console.log('Wallet notice, Add ₹80 (prefilled), back to Home, Switch to pay on delivery');
+  console.log('Wallet notice, Add ₹80 (prefilled), back to Home, Switch to pay after delivery');
 
   // 9. A weekly delivery the wallet could not pay: not charged, and the customer is told on that delivery.
   await signIn('9876521005', 'Esha');
@@ -328,16 +328,16 @@ try {
   const shortOrder = (await api('/orders')).find(o => o.sub_id === ePlan.id);
   assert.deepEqual([shortOrder.pay_method, shortOrder.paid, shortOrder.wallet_short], ['cod', 0, 1]);
   await evaluate('refresh().then(render)'); await deliveries();
-  const msg = 'Not charged: your wallet was short. Add money or pay on delivery.';
+  const msg = 'Not charged: your wallet was short. Add money or pay after delivery.';
   assert.equal(await text('.next-card .short-note'), msg);
   assert.equal(await text('.dnotice p'), msg); assert.equal(await evaluate('document.querySelectorAll(".dnotice,.wallet-low").length'), 1);
   await shot('09-wallet-short-delivery', null);
   console.log('Wallet-short delivery: not charged, message on the delivery and one notice');
-  // (review) on its delivery day adding money no longer helps: the notice and the card say pay on delivery, no Add money
+  // (review) on its delivery day adding money no longer helps: the notice and the card say pay after delivery, no Add money
   const todayIst = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   let sdb = new DatabaseSync(process.env.DB); sdb.prepare('update orders set date=? where id=?').run(todayIst, shortOrder.id); sdb.close();
   await evaluate('refresh().then(render)'); await settle();
-  const podMsg = 'Not charged: your wallet was short. This delivery is pay on delivery.';
+  const podMsg = 'Not charged: your wallet was short. You can pay for this one after delivery.';
   assert.equal(await text('.dnotice p'), podMsg);
   assert.equal(await evaluate('!!' + q('.dnotice [data-a="walletTopup"]')), false, 'no Add money on the delivery day');
   assert.equal(await text(`.next-card[data-date="${todayIst}"] .short-note`), podMsg);
@@ -346,13 +346,13 @@ try {
   await evaluate('refresh().then(render)'); await settle();
   assert.equal(await text('.dnotice p'), msg, 'before the day: Add money is offered again');
   console.log('Wallet-short delivery on its day: pay-on-delivery wording, no Add money');
-  // (review) the plan switched to Pay on delivery: adding money would not move the order back, so it isn't offered
+  // (review) the plan switched to Pay after delivery: adding money would not move the order back, so it isn't offered
   await api(`/subs/${ePlan.id}`, { pay: 'cod' }, 'PUT');
   await evaluate('refresh().then(render)'); await until('S.subs[0]?.pay_method==="cod"'); await settle();
   assert.equal(await text('.dnotice p'), podMsg);
   assert.equal(await evaluate('!!' + q('.dnotice [data-a="walletTopup"]')), false, 'no Add money once the plan pays on delivery');
   assert.equal(await text(`.next-card[data-date="${sat}"] .short-note`), podMsg);
-  console.log('Wallet-short delivery after switching the plan to pay on delivery: no Add money');
+  console.log('Wallet-short delivery after switching the plan to pay after delivery: no Add money');
 
   assert.deepEqual(errors, []);
   console.log('PASS deliveries tab');

@@ -158,7 +158,7 @@ async function run(mode) {
     await until('topScreen()?.k==="co"'); await settle();
     if (!(await evaluate('addrComplete(S.me)'))) throw Error('the test account has no complete address');
     const opts = await payOptions();
-    assert.ok(opts.includes('cod'), 'Pay on delivery is offered: ' + opts);
+    assert.ok(opts.includes('cod'), 'Pay after delivery is offered: ' + opts);
     assert.ok(opts.includes('wallet'), 'the wallet is offered while enabled: ' + opts);
     await tap('[data-a="pay"][data-p="cod"]'); await until('S.co.pay==="cod"');
     await shot('02-checkout');
@@ -213,7 +213,7 @@ async function run(mode) {
     await evaluate(`S.cart={[${paneer}]:1};saveCart();S.co.pay='wallet';S.co.picked=true`);
     await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
     assert.deepEqual((await payOptions()).filter(p => p === 'wallet'), [], 'no wallet at checkout');
-    assert.equal(await evaluate('S.co.pay'), 'cod', 'a wallet choice falls back to pay on delivery');
+    assert.equal(await evaluate('S.co.pay'), 'cod', 'a wallet choice falls back to pay after delivery');
     assert.doesNotMatch(await text('.cwrap'), /wallet/i, 'checkout never mentions the wallet');
     await shot('07-wallet-off-checkout', '[data-a="pay"]');
     await size(1280); await shot('07-wallet-off-checkout', '[data-a="pay"]');

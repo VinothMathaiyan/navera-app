@@ -642,7 +642,8 @@ const myComm = () => S.me?.community_id || guestComm();
 // cancelled; one paid from the wallet goes back to the wallet; one paid by UPI or cash is cancelled on WhatsApp and
 // refunded by hand.
 const COPY = {
-  upiNote: () => 'Pay now by UPI. To cancel a paid order, message us on WhatsApp.',
+  upiNote: () => 'By UPI. To cancel a paid order, message us on WhatsApp.',
+  placedUnpaid: 'Your order is placed. You can pay now or after delivery.',
   cancelOther: 'Cancel this order?',
   cancelWallet: total => `${inr(total)} will go back to your Navera wallet.`,
   refunded: 'Refunded to wallet',
@@ -661,7 +662,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 function loadCart() { try { return JSON.parse(sessionStorage.nv_cart || '{}'); } catch { return {}; } }
 function saveCart() { try { sessionStorage.nv_cart = JSON.stringify(S.cart); } catch { /* private mode */ } }
 // The wallet as a whole (Wallet tab, the wallet at checkout and in a plan's payment, every wallet notice and Add money):
-// off when app_catalog says wallet.enabled = false, on the website and in the Android app alike. Pay on delivery is then
+// off when app_catalog says wallet.enabled = false, on the website and in the Android app alike. Pay after delivery is then
 // the only choice. Local mode's catalog has no such flag, so the wallet stays on there. Switched on again, it all comes back.
 const walletOn = () => S.cat?.wallet?.enabled !== false;
 const GUEST_ME = { community_id: null, flat: '', balance: 0, name: '', phone: '', family: 1, notif: {} };
@@ -853,6 +854,8 @@ function applyNav(tab, L, d, how) {
   if (enteredSub && sub === 'notifications') refreshPushState();
   if (enteredSub && sub === 'terms' && SUPA && !S.me && !S.paySwitches) // a guest's Terms: which ways to pay are on
     api('/pay/switches').then(r => { S.paySwitches = r; if (S.sub === 'terms') render(); }).catch(() => {});
+  if (SUPA && !S.me && topScreen()?.k === 'co' && !before.some(l => l.k === 'co')) // a guest's checkout: is Pay now switched on
+    api('/pay/switches').then(r => { S.paySwitches = r; if (topScreen()?.k === 'co') render(); }).catch(() => {});
   render();
   if (topScreen()?.k === 'co' && (leftWallet || !before.some(l => l.k === 'co'))) updateCheckoutFunds(leftWallet && wallet.added && !wallet.inline ? payBefore : null); // funds may have changed elsewhere
   if (how === 'open') {
@@ -1176,6 +1179,10 @@ function payBtn(o) {
 
 window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
 
+// "Pay now" at checkout: one-time orders only, while the server says online payment is on (app_dues signed in, the settings
+// row for a guest) and there is something to pay. Local mode: pay_mode. S.co.pay is then 'upi'; in Supabase mode the order
+// itself is still saved as pay after delivery ('cod') and paid right after through the Pay panel (payPlaced in pay.js).
+const payNowOffered = pay => !weeklyOn() && pay > 0 && (SUPA ? !!((S.me && S.dues) || S.paySwitches)?.online_enabled : S.cat.pay_mode !== 'off');
 // one simple checkout page: items, delivery, payment and the price summary together
 // The weekly-plan price: the discount is rounded once on the whole total, exactly as the server's subDiscount does.
 // Supabase mode: each pack has its own weekly price, so the caller passes the weekly-price total as well.
@@ -1219,12 +1226,11 @@ function checkoutPage() {
   const addTo = !repeat && !guest ? addToDay() : null;
   const pay = checkoutPayable(), weeklyPay = weeklyPayable(split.weeklyTotal, split.weeklyPrice);
   const slot = S.slots.find(s => s.date === co.date);
-  const shortfall = Math.max(0, pay - available), noAddr = !guest && !addrComplete(me), onlineOk = S.cat.pay_mode !== 'off' && !repeat;
+  const shortfall = Math.max(0, pay - available), noAddr = !guest && !addrComplete(me), onlineOk = payNowOffered(pay);
   if (!guest && !co.picked) co.pay = defaultPay(); // until the customer picks, the default follows the cart, date and wallet
-  if ((co.pay === 'wallet' && (shortfall || !walletOn())) || (SUPA && co.pay === 'upi')) co.pay = 'cod'; // never Wallet when it does not cover the order
-  if (repeat && co.pay === 'upi') co.pay = 'cod';
+  if ((co.pay === 'wallet' && (shortfall || !walletOn())) || (co.pay === 'upi' && !onlineOk)) co.pay = 'cod'; // never Wallet when it does not cover the order, nor Pay now when it is not offered
   const opt = (k, title, sub, disabled = false) => `<button type="button" class="radio ${co.pay === k ? 'on' : ''}" data-a="pay" data-p="${k}" aria-pressed="${co.pay === k}" ${disabled ? 'disabled' : ''}><span class="dot"></span><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
-  const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : plan ? 'Add to weekly plan' : repeat ? 'Start weekly plan' : co.pay === 'upi' ? 'Pay & place order' : 'Place order';
+  const cta = guest ? 'Sign in to place order' : S.busy ? 'Placing…' : plan ? 'Add to weekly plan' : repeat ? 'Start weekly plan' : co.pay === 'upi' ? 'Place order and pay' : 'Place order';
   const gid = guest && guestComm(), gslot = gid && S.guestSlots?.[0];
   const itemRow = i => { const v = variant(i.variant_id);
     return `<div class="citem"><div class="th">${photo(v.kind)}</div>
@@ -1260,7 +1266,7 @@ function checkoutPage() {
   if (!repeat) summary = `<div class="sumline"><span>Product total</span><span>${inr(total)}</span></div>
       <div class="sumline"><span>Delivery fee</span><span>Free</span></div>
       ${avail ? `<div class="sumline reward-line"><span>Referral reward</span><span>${off ? '−' + inr(off) : 'Saved for later'}</span></div>` : ''}
-      <div class="sumline tot"><span>${co.pay === 'cod' ? 'Total to pay on delivery' : 'Total payable'}</span><span>${inr(pay)}</span></div>
+      <div class="sumline tot"><span>${co.pay === 'cod' ? 'Total to pay after delivery' : 'Total payable'}</span><span>${inr(pay)}</span></div>
       ${avail ? `<button type="button" class="linkbtn reward-toggle" data-a="togglereward" aria-pressed="${!!co.noReward}">${co.noReward ? `Use my ${inr(avail)} reward` : "Don't use now"}</button>` : ''}`;
   else if (plan) {
     const after = weeklyPayable(plan.full_price + split.weeklyTotal, plan.per_delivery + split.weeklyPrice);
@@ -1281,11 +1287,11 @@ function checkoutPage() {
   const firstLine = !guest && firstWeekly && firstWeekly.first !== firstWeekly.weekly
     ? `<p class="first-then">First delivery ${inr(firstWeekly.first)} · then ${inr(firstWeekly.weekly)} every ${weekdayOf(firstWeekly.day)}</p>` : '';
   const planShortNote = planShort ? `<p class="short-note" role="status">Your wallet has ${inr(Math.max(0, available))} available. With these items your plan needs ${inr(planNeed)} a delivery.</p>
-      <div class="row">${walletOn() ? `<button type="button" class="btn sm" data-a="walletTopup" data-n="${suggestAdd(planShort)}">Add ${inr(suggestAdd(planShort))}</button>` : ''}<button type="button" class="btn ghost sm" data-a="switchcod" data-s="${plan.id}">Switch plan to pay on delivery</button></div>` : '';
-  const payCard = plan && !mixed ? `<p class="muted">Paid like your plan: ${plan.pay_method === 'wallet' ? 'from your wallet' : 'on delivery'}. You can change it in Deliveries.</p>${planShortNote}`
+      <div class="row">${walletOn() ? `<button type="button" class="btn sm" data-a="walletTopup" data-n="${suggestAdd(planShort)}">Add ${inr(suggestAdd(planShort))}</button>` : ''}<button type="button" class="btn ghost sm" data-a="switchcod" data-s="${plan.id}">Switch plan to pay after delivery</button></div>` : '';
+  const payCard = plan && !mixed ? `<p class="muted">Paid like your plan: ${plan.pay_method === 'wallet' ? 'from your wallet' : 'after delivery'}. You can change it in Deliveries.</p>${planShortNote}`
     : `${plan ? '<p class="muted" style="margin-bottom:4px">For the items that come once.</p>' : ''}
-      ${onlineOk ? opt('upi', 'UPI / Online payment', COPY.upiNote()) : ''}
-      ${opt('cod', 'Pay on delivery — UPI or cash', '')}
+      ${onlineOk ? opt('upi', 'Pay now', COPY.upiNote()) : ''}
+      ${opt('cod', 'Pay after delivery', 'UPI or cash')}
       ${guest || !walletOn() ? '' : shortfall ? opt('wallet', 'Pay from wallet', `${inr(Math.max(0, available))} · Tap to add money`) : opt('wallet', `Pay from wallet (${inr(available)} available)`, co.pay === 'wallet' ? '' : 'Deducted after delivery.')}
       ${!guest && !shortfall && co.pay === 'wallet' && walletOn() ? `<p class="wallet-hold" role="status">${walletHoldText(repeat, split, pay, slot?.cutoff)}</p>` : ''}
       ${planShortNote}`;
@@ -1316,7 +1322,7 @@ function checkoutPage() {
     <div class="ccard"><h3>Price summary</h3>${summary}${repeat && avail ? `<p class="muted" style="margin-top:8px">Your ${inr(avail)} referral reward comes off your next order on its own.</p>` : ''}</div>
     ${policyLinks([['Delivery', 'delivery'], ['Refunds', 'refunds'], ['Terms', 'terms']])}
   </div>
-  <div class="ctabar">${firstLine}<button class="btn full" data-a="place" ${!guest && ((!plan && !co.date) || (plan && (!from || plan.day_closed || planShort)) || S.busy || noAddr) ? 'disabled' : ''}>${cta}${guest || plan ? '' : ' · ' + inr(pay)}</button>
+  <div class="ctabar">${firstLine}<button class="btn full" data-a="place" ${!guest && ((!plan && !co.date) || (plan && (!from || plan.day_closed || planShort)) || S.busy || noAddr) ? 'disabled' : ''}>${cta}${guest || plan ? '' : (co.pay === 'upi' && !S.busy ? ' ' : ' · ') + inr(pay)}</button>
     <div class="note">Prepared only after order confirmation.</div></div>
   ${S.confirmPlan ? planConfirmSheet() : ''}`;
 }
@@ -1333,28 +1339,37 @@ function planConfirmSheet() {
 // Order confirmed: only the next step.
 function donePage() {
   const d = S.done;
-  const pay = d.pay === 'wallet' ? 'Paid from your wallet after each delivery.' : 'Pay on delivery.';
+  const pay = d.pay === 'wallet' ? 'Paid from your wallet after each delivery.' : 'Pay after delivery.';
   const [title, line] = d.kind === 'plan' ? ['Your weekly plan has started', d.what
       ? `${esc(d.what)}, every ${weekdayOf(d.date)}. First delivery ${DS(d.date)}. ${pay}${d.once ? ` Once, with the first delivery: ${esc(d.once)}.` : ''}`
       : `First delivery ${DS(d.date)}.`]
     : d.kind === 'add' ? ['Added to your weekly plan', `From ${DL(d.date)}.`]
     : ['Order confirmed', `Delivery on ${DL(d.date)}`];
-  // a one-time order not paid yet, when paying in the app is on: pay on delivery stays the default
-  const due = d.kind === 'once' && payOn() && S.dues.orders.find(x => x.id === d.id);
+  // A one-time order not paid yet, while online payment is on, can be paid from here. One placed with "Pay now" whose payment
+  // did not happen says so, also when what is owed could not be loaded (Try again loads it first).
+  const once = SUPA && d.kind === 'once', o = once && S.orders.find(x => x.id === d.id), due = once && S.dues?.orders.find(x => x.id === d.id);
+  const opening = once && d.pay === 'upi' && S.busy, pending = !!due && !due.checking && !!payPendingFor([d.id]);
+  const canPay = !!due && !due.checking && !!S.dues.online_enabled;
+  const unpaid = once && d.pay === 'upi' && !opening && !pending && !o?.paid && (canPay || !o || !S.dues);
+  const deliveries = (cls = '') => `<button class="btn full ${cls}" data-a="donego">View in Deliveries</button>`;
+  const payAgain = (label, cls = '') => `<button class="btn full ${cls}" data-a="payplaced" data-o="${d.id}">${label}</button>`;
+  const buttons = opening ? '<button class="btn full" disabled aria-busy="true">Opening payment…</button>'
+    : unpaid ? payAgain('Try again') + '\n    ' + deliveries('outline')
+    : deliveries() + '\n    ' + (pending ? payAgain('Check again', 'outline') : canPay ? payAgain('Pay now', 'outline') : '');
   const info = d.kind === 'once' ? '' : '<p class="done-info">Manage, skip or pause your weekly deliveries from Deliveries.</p>';
   return `<header>${wordmark()}${topBtns(false)}</header>
   <div style="padding:0 20px 190px;text-align:center">
     <div class="done-ico">${ICO.check(36)}</div>
     <h2>${title}</h2>
     <p class="done-next" style="margin-top:6px;font-size:16px">${line}</p>${info}
-    ${due?.checking ? '<p class="done-pay pay-checking">Checking your payment</p>' : ''}
+    ${due?.checking || pending ? '<p class="done-pay pay-checking">Checking your payment</p>' : unpaid ? `<p class="done-pay" role="status">${COPY.placedUnpaid}</p>`
+      : once && d.pay === 'upi' && o?.paid ? `<p class="done-pay">${NaveraPay.RESULT.succeeded}</p>` : ''}
     ${S.pushAsk ? `<section class="card push-ask" aria-labelledby="push-ask-q"><div class="pb">
       <p id="push-ask-q"><b>Get updates when your paneer is prepared and on its way?</b></p>
       <div class="row"><button class="btn" data-a="pushallow">Allow</button><button class="btn ghost" data-a="pushlater">Not now</button></div>
     </div></section>` : ''}
   </div>
-  <div class="ctabar">${due && !due.checking ? `<button class="btn full outline" data-a="openpay" data-o="${d.id}">Pay now or by UPI</button>
-    <button class="btn full" style="margin-top:8px" data-a="donego">Pay on delivery</button>` : '<button class="btn full" data-a="donego">View in Deliveries</button>'}</div>`;
+  <div class="ctabar done-bar">${buttons}</div>`;
 }
 
 
@@ -1569,12 +1584,12 @@ async function walletToppedUp(w) {
   if (topScreen()?.k === 'co' && coWalletFits(S.me.available ?? 0)) { S.co.pay = 'wallet'; S.co.picked = true; render(); toast(`${added} added. You can pay from wallet.`); }
   else { render(); toast(`${added} added.`); }
 }
-const DONE_SHORT = 'Not charged: your wallet was short. Add money or pay on delivery.';
-// once it is being prepared it can no longer go back to the wallet, so only pay on delivery is offered
-// Add money helps only before the delivery day (the server moves it back to the wallet only then); from that day it is pay on delivery
-// and only while the order's plan still pays from the wallet: switched to Pay on delivery, the order stays that way
+const DONE_SHORT = 'Not charged: your wallet was short. Add money or pay after delivery.';
+// once it is being prepared it can no longer go back to the wallet, so only pay after delivery is offered
+// Add money helps only before the delivery day (the server moves it back to the wallet only then); from that day it is pay after delivery
+// and only while the order's plan still pays from the wallet: switched to Pay after delivery, the order stays that way
 const shortCanTopUp = o => walletOn() && o.status === 'placed' && o.date > todayIST() && S.subs.some(s => s.id === o.sub_id && s.pay_method === 'wallet');
-const shortText = o => shortCanTopUp(o) ? DONE_SHORT : 'Not charged: your wallet was short. This delivery is pay on delivery.';
+const shortText = o => shortCanTopUp(o) ? DONE_SHORT : 'Not charged: your wallet was short. You can pay for this one after delivery.';
 const walletShort = o => !!o.wallet_short && !o.paid && !isPastOrder(o);
 // Paid by UPI or cash and still before its cutoff: instead of Cancel, a WhatsApp link with the order number filled in
 // The same for an order whose "I've paid" the team is still checking: "To cancel, message us on WhatsApp."
@@ -1599,7 +1614,7 @@ function dayCard(day) {
     total += sum;
     parts.push(`<div class="part" data-part="weekly">${both ? '<div class="part-k">Every week</div>' : ''}
       <div class="part-items">${esc(es.map(e => lineText(e.s.items)).join(', '))}</div>
-      <div class="part-meta">${inr(sum)} · ${es[0].s.pay_method === 'wallet' ? 'Pay from wallet' : 'Pay on delivery'}</div>
+      <div class="part-meta">${inr(sum)} · ${es[0].s.pay_method === 'wallet' ? 'Pay from wallet' : 'Pay after delivery'}</div>
       <div class="part-act">${locked ? '<span class="pill-note">Being prepared</span>' : `${changeBy(es[0].u.cutoff)}<button class="btn ghost sm" data-a="skip" data-s="${ids}" data-d="${day.date}" aria-label="Skip the weekly delivery on ${DS(day.date)}">Skip</button>`}</div></div>`);
   }
   for (const o of day.orders) {
@@ -1624,7 +1639,7 @@ function planCard(g) {
   const s0 = g[0], ids = g.map(s => s.id).join(','), paused = g.every(s => s.paused), pausedOpen = paused && g.some(s => s.paused_open);
   const backOn = g.map(s => s.back_on).filter(Boolean).sort().pop(), per = g.reduce((t, s) => t + s.per_delivery, 0);
   const days = DAY_LONG[new Date(s0.start_date).getUTCDay()] + 's';
-  const what = `${esc(g.map(s => lineText(s.items)).join(', '))} · ${inr(per)} · ${s0.pay_method === 'wallet' ? 'Wallet' : 'Pay on delivery'}`;
+  const what = `${esc(g.map(s => lineText(s.items)).join(', '))} · ${inr(per)} · ${s0.pay_method === 'wallet' ? 'Wallet' : 'Pay after delivery'}`;
   return `<section class="card plan-card" aria-labelledby="plan-title-${s0.id}"><div class="pb">
     <div class="rowcard"><h2 id="plan-title-${s0.id}" class="plan-title">Weekly plan</h2>
       ${paused ? `<button class="btn sm" data-a="resume" data-s="${ids}">Resume</button>` : `<button class="btn ghost sm" data-a="manage" data-s="${ids}">Manage</button>`}</div>
@@ -1646,8 +1661,8 @@ function walletNotice() {
     const per = plans.reduce((t, s) => t + s.per_delivery, 0), have = Math.max(0, S.me.available ?? 0), n = Math.floor(have / per);
     if (n >= 3) return '';
     const need = suggestAdd(3 * per - have);
-    return box(n ? `Your wallet covers ${n} more deliver${n === 1 ? 'y' : 'ies'}. Add money or switch to pay on delivery.` : 'Your wallet does not cover your next delivery. Add money or switch to pay on delivery.',
-      `<button class="btn sm" data-a="walletTopup" data-n="${need}">Add ${inr(need)}</button><button class="btn ghost sm" data-a="switchcod" data-s="${plans.map(s => s.id).join(',')}">Switch to pay on delivery</button>`);
+    return box(n ? `Your wallet covers ${n} more deliver${n === 1 ? 'y' : 'ies'}. Add money or switch to pay after delivery.` : 'Your wallet does not cover your next delivery. Add money or switch to pay after delivery.',
+      `<button class="btn sm" data-a="walletTopup" data-n="${need}">Add ${inr(need)}</button><button class="btn ghost sm" data-a="switchcod" data-s="${plans.map(s => s.id).join(',')}">Switch to pay after delivery</button>`);
   }
   return S.subs.some(s => s.pay_method === 'wallet') ? '' : lowWalletNotice(S.me.is_low, true);
 }
@@ -1705,7 +1720,7 @@ function manageSheet() {
       : change ? `<p class="pill-note" style="margin-top:6px">Changes apply from ${DS(change)}.</p>` : ''}
     <button class="linkbtn" data-a="manageadd">Add a product ›</button>
     <div class="sec">Payment method</div>
-    <div class="row">${walletOn() ? `<button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet" aria-pressed="${wallet}">Wallet${walletOk ? '' : `<small class="chip-sub">${inr(Math.max(0, S.me.available ?? 0))} · Tap to add money</small>`}</button>` : ''}<button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod" aria-pressed="${!wallet}">Pay on delivery</button></div>
+    <div class="row">${walletOn() ? `<button class="chip ${wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="wallet" aria-pressed="${wallet}">Wallet${walletOk ? '' : `<small class="chip-sub">${inr(Math.max(0, S.me.available ?? 0))} · Tap to add money</small>`}</button>` : ''}<button class="chip ${!wallet ? 'on' : ''}" data-a="subpay" data-s="${ids}" data-p="cod" aria-pressed="${!wallet}">Pay after delivery</button></div>
     <div class="sec">Delivery day</div>
     <div class="day-row"><b>${DAY_LONG[cur]}s</b><button type="button" class="btn ghost sm" data-a="managedaytoggle" aria-expanded="${!!S.manageDay}" aria-controls="manage-day">Change day</button></div>
     ${S.manageDay ? `<div id="manage-day">${days.length ? `<div class="row" role="group" aria-label="New delivery day">${days.map(d => `<button type="button" class="chip ${d === cur ? 'on' : ''}" aria-pressed="${d === cur}" data-a="planday" data-s="${ids}" data-day="${d}"${d === cur ? ' data-cur="1"' : ''}>${DAY_LONG[d]}s</button>`).join('')}</div>
@@ -1732,7 +1747,7 @@ const STEPS_GHEE = ['Confirmed', 'Packed', 'Out for delivery', 'Delivered']; // 
 const isGheeOnly = o => (o.detail || []).length > 0 && o.detail.every(l => l.kind === 'ghee');
 const payText = o => o.status === 'cancelled' ? (o.wallet_refunded ? COPY.refunded : NaveraDeliveries.paidElsewhere(o) ? COPY.refundByHand : 'No payment due') : o.paid ? (o.pay_method === 'wallet' ? 'Paid from wallet' : o.paid_by === 'cash' ? 'Paid in cash' : 'Paid online') : o.pay_method === 'wallet'
   ? (o.status === 'delivered' ? 'Wallet payment outstanding' : 'Held in wallet')
-  : o.status === 'delivered' ? 'Payment due on delivery' : 'Pay on delivery';
+  : o.status === 'delivered' ? 'Payment due' : 'Pay after delivery';
 function tracker(o) {
   const ghee = isGheeOnly(o), steps = ghee ? STEPS_GHEE : STEPS_PANEER;
   const i = ghee ? [0, 0, 1, 2, 3][IDX[o.status] ?? 0] : IDX[o.status] ?? 0;
@@ -1860,7 +1875,7 @@ function fssaiView() {
 // row for a guest; local mode: pay_mode) and the wallet
 function paymentsText() {
   const inApp = SUPA ? NaveraPay.payOn(S.me ? S.dues : S.paySwitches) : !!S.cat?.pay_mode && S.cat.pay_mode !== 'off', wallet = walletOn();
-  const ways = inApp ? 'Pay on delivery by UPI or cash, or pay in the app by UPI' : 'Pay on delivery, by UPI or cash';
+  const ways = inApp ? 'Pay after delivery by UPI or cash, or pay in the app by UPI' : 'Pay after delivery, by UPI or cash';
   return wallet ? `${ways}, or use the optional Navera Wallet. You never need to add money to the wallet to place an order.` : `${ways}.`;
 }
 function termsView() {
@@ -2324,14 +2339,25 @@ function loadRazorpay() {
 const ids = d => String(d.s).split(',').map(Number);
 const cartText = () => cartItems().map(i => { const v = variant(i.variant_id); return `${i.qty} × ${v.pname} ${v.label}`; }).join(', ');
 // Checkout's payment until the customer picks one: Wallet when their weekly plan pays from it and what is available covers
-// this checkout; otherwise Pay on delivery (local mode: UPI if the last one-time order used it; weekly plans cannot use UPI).
+// this checkout; otherwise Pay after delivery (local mode: UPI if the last one-time order used it; weekly plans cannot use UPI).
 function defaultPay() {
   // a weekly plan that pays from the wallet: Wallet, but only when what is available covers this checkout
   if (walletOn() && myPlan()?.pay_method === 'wallet') return coWalletFits(S.me?.available ?? 0) ? 'wallet' : 'cod';
-  if (SUPA) return 'cod'; // Supabase mode: otherwise checkout starts on pay on delivery; the customer can choose the wallet
+  if (SUPA) return 'cod'; // Supabase mode: otherwise checkout starts on pay after delivery; the customer can choose the wallet
   // local mode also remembers UPI from the last one-time order; Wallet is only ever the default through the plan rule above
   const last = S.orders.filter(o => !o.sub_id).reduce((a, o) => !a || o.id > a.id ? o : a, null)?.pay_method;
   return last === 'upi' && S.cat.pay_mode !== 'off' && S.co.mode !== 'repeat' ? 'upi' : 'cod';
+}
+// One reference per checkout, sent again on a retry. It is also kept for this browser tab with its cart and day, so a page
+// refresh while the order was being sent cannot make a second order either: the server answers with the first one.
+function keepRef(v) { try { if (v) sessionStorage.nv_co_ref = JSON.stringify(v); else sessionStorage.removeItem('nv_co_ref'); } catch { /* private mode */ } }
+function checkoutRef(items) {
+  if (S.co.ref) return S.co.ref;
+  const of = JSON.stringify([S.me.id, S.co.mode, S.co.date, items]);
+  let kept = null; try { kept = JSON.parse(sessionStorage.nv_co_ref || 'null'); } catch { /* private mode */ }
+  S.co.ref = kept?.of === of ? kept.ref : crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2, 12);
+  keepRef({ of, ref: S.co.ref });
+  return S.co.ref;
 }
 function openCheckout(replace = false) {
   if (!cartCount()) return toast('Your cart is empty');
@@ -2514,7 +2540,7 @@ const act = {
     S.co.pay = d.p; S.co.picked = true; render();
   },
   async place() {
-    if (S.busy) return;
+    if (S.busy || !cartCount()) return; // nothing in the cart: this checkout has already become an order
     if (!S.me) { S.step = 1; S.loginMsg = 'Sign in to place your order. Your cart is saved.'; return nav.open({ k: 'login', from: 'co' }); }
     if (!addrComplete(S.me)) { nav.open({ k: 'sub', s: 'profile' }); return toast('Choose your apartment to place an order'); } // Back returns to checkout
     S.busy = true; render();
@@ -2525,17 +2551,19 @@ const act = {
         return nav.open({ k: 'plan', date: planFrom(plan) });
       }
       // one reference per checkout: tapping twice, or retrying after a bad connection, can never create a second order
-      const b = { date: S.co.date, items, pay: S.co.pay, use_reward: !S.co.noReward, client_ref: S.co.ref || (S.co.ref = crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2, 12)) };
+      // Pay now (Supabase mode): the order is saved exactly like Pay after delivery ('cod'), then paid through the Pay panel
+      const payNow = SUPA && !sub && S.co.pay === 'upi';
+      const b = { date: S.co.date, items, pay: payNow ? 'cod' : S.co.pay, use_reward: !S.co.noReward, client_ref: checkoutRef(items) };
       const qtyText = list => list.map(i => { const v = variant(i.variant_id); return `${i.qty} × ${v.pname} ${v.label}`; }).join(', ');
       const finish = (id, kind, date = b.date) => {
-        // a new plan's confirmation sums it up: "1 × Fresh Paneer 200 g, every Wednesday. First delivery Wed 23 Dec. Pay on delivery."
-        const sum = kind === 'plan' ? { what: qtyText(split.weekly), once: qtyText(split.once), pay: S.co.pay } : {};
-        S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; S.co.picked = S.co.dateTouched = false; S.co.noReward = false;
+        // a new plan's confirmation sums it up: "1 × Fresh Paneer 200 g, every Wednesday. First delivery Wed 23 Dec. Pay after delivery."
+        const sum = kind === 'plan' ? { what: qtyText(split.weekly), once: qtyText(split.once), pay: S.co.pay } : { pay: S.co.pay };
+        S.cart = {}; saveCart(); S.co.mode = 'once'; S.co.ref = null; keepRef(null); S.co.picked = S.co.dateTouched = false; S.co.noReward = false;
         finishOrder({ kind, id, date, ...sum });
         askAfterOrder();
       };
 
-      if (!sub && S.co.pay === 'upi') {
+      if (!SUPA && !sub && S.co.pay === 'upi') {
         const p = await api('/orders/pay/create', 'POST', { date: b.date, items });
         if (p.test) {
           const r = await api('/orders/pay/verify', 'POST', { date: b.date, items, test_mode: true, client_ref: b.client_ref });
@@ -2559,7 +2587,9 @@ const act = {
 
       // Every week: paneer becomes the plan; ghee in the same cart comes once, with the first delivery
       const r = sub ? await api('/subs', 'POST', { date: b.date, items: split.weekly, extra: split.once, pay: S.co.pay, every: 1, client_ref: b.client_ref }) : await api('/orders', 'POST', b);
-      finish(r.id, sub ? 'plan' : 'once', r.first_delivery || b.date); await refresh();
+      finish(r.id, sub ? 'plan' : 'once', r.first_delivery || b.date);
+      if (payNow) { await refresh().catch(() => {}); S.busy = false; render(); return payPlaced(r.id); } // the order stays placed whatever happens next
+      await refresh();
     } catch (e) {
       toast(e.message);
       if (S.co.pay === 'wallet') { S.busy = false; await updateCheckoutFunds(); }
@@ -2659,7 +2689,7 @@ const act = {
     } catch (e) { toast(e.message); await refresh().then(render).catch(() => render()); }
   },
   async switchcod(d) {
-    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PUT', { pay: 'cod' }); await refresh(); render(); toast('Your weekly plan is now pay on delivery'); } catch (e) { toast(e.message); }
+    try { for (const id of ids(d)) await api(`/subs/${id}`, 'PUT', { pay: 'cod' }); await refresh(); render(); toast("You'll now pay after delivery for your weekly plan"); } catch (e) { toast(e.message); }
   },
   reorder(d) {
     if (cartCount()) return nav.open({ k: 'confirm', kind: 'replace', o: +d.o });
@@ -2760,7 +2790,7 @@ const act = {
       S.manageDraft = null; S.manageBusy = false; await refresh(); render();
       document.querySelector('dialog.manage [data-a="subqty"]')?.focus();
       toast(from ? `Saved. Applies from ${DS(from)}.` : 'Saved');
-    } catch (e) { // a wallet plan the wallet would no longer cover: offer to add the difference (or switch below to pay on delivery)
+    } catch (e) { // a wallet plan the wallet would no longer cover: offer to add the difference (or switch below to pay after delivery)
       S.manageBusy = false; await refresh().catch(() => {}); render();
       const need = e.status === 402 ? next - (S.me.available ?? 0) : 0; // walletTopup rounds it up
       toast(e.message, need > 0 && next > per && walletOn() ? { label: 'Add money', run: () => act.walletTopup({ n: need }) } : null);
