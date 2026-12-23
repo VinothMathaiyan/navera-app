@@ -670,7 +670,7 @@ const S = { offline: false, loading: true, guestSlots: null, slotsReady: false, 
   sheet: false, review: null, done: null, step: 1, phone: '', devCode: '', co: { mode: 'once', every: 1, date: null, pay: 'cod' }, busy: false, copied: false, loginOpen: false, loginMsg: '', detail: null, confirmOrder: null,
   dlMore: false, // Deliveries: "Show more" was tapped (kept while the app is open)
   bell: 0, inbox: null, pushState: null, pushAsk: false, // notifications: unread count, the open list, this phone's push state, the ask after an order
-  dues: null, pay: null, paySwitches: null }; // paying in the app (pay.js): app_dues, the open Pay screen, and Terms' ways to pay for a guest
+  dues: null, pay: null, paySwitches: null }; // paying in the app (pay.js): app_dues, the open Pay panel, and Terms' ways to pay for a guest
 
 async function api(p, m = 'GET', b) {
   if (SUPA) {
@@ -710,7 +710,7 @@ const TAB = t => t === 'orders' || t === 'subs' ? 'deliveries' : t === 'wallet' 
 // - The popstate handler only renders the entry it lands on. It never calls history.back() itself.
 // - nav.tab switches tabs: it returns to the root entry, replaces it with the new tab, and so closes anything open.
 // A layer whose data is gone (an order no longer listed, an empty cart) is left out when its entry is shown.
-const SCREENS = new Set(['login', 'done', 'co', 'topup', 'detail', 'prod', 'sub', 'pay']); // full screens; the other kinds are sheets over them
+const SCREENS = new Set(['login', 'done', 'co', 'topup', 'detail', 'prod', 'sub']); // full screens; the other kinds are sheets over them
 const ROOTS = ['shop', 'deliveries', 'wallet', 'account'];
 const OPEN_SUBS = new Set(['farm', 'fssai', 'terms', 'contact']); // pages a signed-out visitor can open
 const NAV = { tab: 'shop', L: [], d: 0, busy: false, pending: null, after: null, timer: 0 };
@@ -830,7 +830,7 @@ function applyNav(tab, L, d, how) {
   S.skipAsk = has('skipask') ? { s: has('skipask').s, d: has('skipask').d } : null;
   S.cancelPlan = has('cancelplan') ? (S.cancelPlan?.s === has('cancelplan').s ? S.cancelPlan : { s: has('cancelplan').s, busy: false }) : null;
   S.detail = has('detail')?.o ?? null;
-  const pl = has('pay'); // the Pay screen (pay.js): a new one each time it is opened
+  const pl = has('pay'); // the Pay panel (pay.js): a new one each time it is opened
   if (!pl) { clearTimeout(S.pay?.online.timer); S.pay = null; } else if (S.pay?.id !== pl.id) newPay(pl);
   const rv = has('review'); S.review = rv ? (S.review?.order_id === rv.o ? S.review : { order_id: rv.o, rating: rv.n || 0, text: '' }) : null;
   const cf = has('confirm'); S.confirmOrder = cf ? (S.confirmOrder?.id === cf.o && S.confirmOrder.kind === cf.kind ? S.confirmOrder : { kind: cf.kind, id: cf.o }) : null;
@@ -871,6 +871,7 @@ function applyNav(tab, L, d, how) {
   } else scrollTo(0, 0);
 }
 function logout(then = null) {
+  payForget(); // what this phone noted about paying
   S.co.picked = S.co.dateTouched = false; S.co.mode = 'once'; setTimeout(() => loadGuestSlots().then(render), 0);
   if (SUPA) NaveraData.signOut();
   S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.slotsReady = false; S.guestSlots = null; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1;
@@ -935,6 +936,7 @@ async function refresh() {
   const [slots, subs, dues] = await Promise.all([S.me.community_id ? api('/slots?community_id=' + S.me.community_id) : [], api('/subs'), loadDues()]);
   Object.assign(S, { slots, subs, orders, dues, slotsReady: true }); // until now Home says "Checking delivery dates…"
   markChecking();
+  paySeen(); // a copied UPI ID whose orders changed, a payment confirmed meanwhile
   if (!S.co.date || (!slots.some(s => s.date === S.co.date) && S.co.date !== addToDay()?.date)) S.co.date = slots[0]?.date || null;
 }
 // What is owed and the ways to pay (Supabase mode: app_dues). Pay shows nowhere when it cannot load or both ways are off.
@@ -1106,7 +1108,7 @@ function shopView() {
     ? `<div class="strip"><span class="big">Fresh paneer delivered to your door</span><div style="font-size:13.5px;opacity:.9">Browse freely. Sign in only when you check out.</div></div>`
     : !me.community_id
     ? `<div class="strip"><b>Where should we deliver?</b><div style="margin-top:4px;font-size:14px;opacity:.9">Add your address to see delivery days.</div><button class="btn sm" style="background:#fff;color:var(--nv-green-700);margin-top:12px" data-a="goto" data-t="account" data-s="profile">Add address</button></div>`
-    : homeNext() ? homeNext() + homePay() : homePay() + (!S.slotsReady
+    : homeNext() || (!S.slotsReady
     ? `<div class="strip" role="status"><small>Next available delivery</small><span class="big">Checking delivery dates…</span></div>`
     : next ? `<div class="strip"><small>Next available delivery</small><span class="big">${DL(next.date)}</span><div style="font-size:13.5px;opacity:.9">${deadlineText(next.cutoff)}</div></div>`
     : `<div class="strip"><b>No open delivery days right now</b><div style="margin-top:4px;font-size:14px;opacity:.9">Message us on WhatsApp and we will arrange one.</div></div>`);
@@ -1164,23 +1166,12 @@ function homeNext() {
   return `<button type="button" class="later-link next-line" data-a="tab" data-t="deliveries">
     <span>${NaveraDeliveries.homeLabel(day, dayOpen(day))}: ${D(day.date)}</span><span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>`;
 }
-// Something delivered and not paid yet: "₹565 to pay ›" under the Next delivery line. It opens Pay.
-function homePay() {
-  if (!payOn() || !(S.dues.due_total > 0)) return '';
-  return `<button type="button" class="later-link next-line pay-line" data-a="openpay">
-    <span>${inr(S.dues.due_total)} to pay</span><span aria-hidden="true">${ICO['chevron-right'](18)}</span></button>`;
-}
-// Deliveries, at the top: "₹565 to pay for 2 orders" with Pay
-function payDueCard() {
-  if (!payOn() || !(S.dues.due_total > 0)) return '';
-  return `<section class="dnotice pay-due"><p><b>${NaveraPay.dueText(S.dues)}</b></p><div class="row"><button class="btn sm" data-a="openpay">Pay</button></div></section>`;
-}
-// On an unpaid order: a small Pay link next to "Pay on delivery", or "Checking your payment" once "I've paid" was sent
-function payLink(o) {
+// On an unpaid order (a card, a past delivery, order details): "Pay ₹165", or "Checking your payment" once "I've paid" was sent
+function payBtn(o) {
   const d = payOn() && dueOf(o);
   if (!d) return '';
-  return d.checking ? ' · <span class="pay-checking">Checking your payment</span>'
-    : ` · <button class="linkbtn pay-link" data-a="openpay" data-o="${o.id}" aria-label="Pay for order ${oNo(o)}">Pay</button>`;
+  return d.checking ? '<p class="pay-order pay-checking">Checking your payment</p>'
+    : `<p class="pay-order"><button type="button" class="btn sm outline" data-a="openpay" data-o="${o.id}" aria-label="Pay ${inr(d.total)} for order ${oNo(o)}">Pay ${inr(d.total)}</button></p>`;
 }
 
 window.pickFreq = k => { if (k === 'once') { S.co.mode = 'once'; if (!S.co.picked) S.co.pay = defaultPay(); } else { S.co.mode = 'repeat'; S.co.every = +k; if (S.co.pay === 'upi') S.co.pay = 'cod'; } render(); };
@@ -1349,20 +1340,21 @@ function donePage() {
     : d.kind === 'add' ? ['Added to your weekly plan', `From ${DL(d.date)}.`]
     : ['Order confirmed', `Delivery on ${DL(d.date)}`];
   // a one-time order not paid yet, when paying in the app is on: pay on delivery stays the default
-  const due = d.kind === 'once' && payOn() && S.dues.orders.find(x => x.id === d.id && !x.checking);
+  const due = d.kind === 'once' && payOn() && S.dues.orders.find(x => x.id === d.id);
   const info = d.kind === 'once' ? '' : '<p class="done-info">Manage, skip or pause your weekly deliveries from Deliveries.</p>';
   return `<header>${wordmark()}${topBtns(false)}</header>
   <div style="padding:0 20px 190px;text-align:center">
     <div class="done-ico">${ICO.check(36)}</div>
     <h2>${title}</h2>
     <p class="done-next" style="margin-top:6px;font-size:16px">${line}</p>${info}
-    ${due ? `<p class="done-pay">Pay on delivery, or pay now. <button class="linkbtn pay-link" data-a="openpay" data-o="${d.id}" aria-label="Pay now for this order">Pay</button></p>` : ''}
+    ${due?.checking ? '<p class="done-pay pay-checking">Checking your payment</p>' : ''}
     ${S.pushAsk ? `<section class="card push-ask" aria-labelledby="push-ask-q"><div class="pb">
       <p id="push-ask-q"><b>Get updates when your paneer is prepared and on its way?</b></p>
       <div class="row"><button class="btn" data-a="pushallow">Allow</button><button class="btn ghost" data-a="pushlater">Not now</button></div>
     </div></section>` : ''}
   </div>
-  <div class="ctabar"><button class="btn full" data-a="donego">View in Deliveries</button></div>`;
+  <div class="ctabar">${due && !due.checking ? `<button class="btn full outline" data-a="openpay" data-o="${d.id}">Pay now or by UPI</button>
+    <button class="btn full" style="margin-top:8px" data-a="donego">Pay on delivery</button>` : '<button class="btn full" data-a="donego">View in Deliveries</button>'}</div>`;
 }
 
 
@@ -1614,7 +1606,8 @@ function dayCard(day) {
     total += o.total;
     parts.push(`<div class="part" data-part="order" data-o="${o.id}">${both ? `<div class="part-k">${o.sub_id ? 'Every week' : 'This delivery only'}</div>` : ''}
       <div class="part-items">${esc(orderText(o))}</div>
-      <div class="part-meta">${inr(o.total)}${o.reward ? ` after ${inr(o.reward)} reward` : ''} · ${walletShort(o) ? 'Not charged' : payText(o)}${payLink(o)} · <button class="linkbtn" style="min-height:0" data-a="detail" data-o="${o.id}" aria-label="Details for order ${oNo(o)}">Order ${oNo(o)}</button></div>
+      <div class="part-meta">${inr(o.total)}${o.reward ? ` after ${inr(o.reward)} reward` : ''} · ${walletShort(o) ? 'Not charged' : payText(o)} · <button class="linkbtn" style="min-height:0" data-a="detail" data-o="${o.id}" aria-label="Details for order ${oNo(o)}">Order ${oNo(o)}</button></div>
+      ${payBtn(o)}
       ${walletShort(o) ? `<p class="short-note">${shortText(o)}</p>` : ''}
       ${o.can_cancel ? `<div class="part-act">${changeBy(o.cutoff)}<button class="btn warn sm" data-a="cancelorder" data-o="${o.id}">Cancel</button></div>`
         : paidCancelable(o) ? `<div class="part-act">${paidCancelLink(o)}</div>` : tracker(o)}</div>`);
@@ -1662,7 +1655,7 @@ function walletNotice() {
 const DL_FIRST = 4;
 function deliveriesView() {
   const days = upcomingDays(), groups = subGroups(), pct = S.cat.sub_discount_pct, pastLink = pastSection();
-  if (!days.length && !groups.length) return `<main class="dl-page"><h1>Deliveries</h1>${payDueCard()}${walletNotice()}
+  if (!days.length && !groups.length) return `<main class="dl-page"><h1>Deliveries</h1>${walletNotice()}
     <section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div><h2 style="font-size:18px">Nothing on the way yet</h2>
       <div class="empty-acts"><button class="btn" data-a="tab" data-t="shop">Order fresh paneer</button>
       <button class="btn ghost" data-a="startweeklyfrom">Start a weekly plan</button></div>
@@ -1670,7 +1663,7 @@ function deliveriesView() {
   const closed = groups.filter(g => g[0].day_closed).map(g => `<section class="dnotice">${dayClosedBlock(g)}</section>`).join('')
     + groups.filter(g => !g[0].day_closed && g.some(s => s.moved_from != null)).map(movedNotice).join('');
   const shown = S.dlMore ? days : days.slice(0, DL_FIRST);
-  return `<main class="dl-page"><h1>Deliveries</h1>${payDueCard()}${closed}${walletNotice()}
+  return `<main class="dl-page"><h1>Deliveries</h1>${closed}${walletNotice()}
     <h2 class="dl-head">Coming up</h2>
     ${days.length ? shown.map(dayCard).join('') : '<p class="muted pad" style="margin-bottom:12px">No delivery coming up.</p>'}
     ${days.length > shown.length ? `<button type="button" class="later-link" data-a="dlmore" aria-expanded="false">Show more <span aria-hidden="true">${ICO['chevron-down'](18)}</span></button>` : ''}
@@ -1771,7 +1764,7 @@ function pastRow(o) {
     : o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` // a rating without its stars (local mode)
     : `<button class="btn ghost sm past-rate" data-a="rate" data-o="${o.id}" aria-label="Rate order ${oNo(o)}">Rate</button>`;
   return `<li class="past-row${cancelled ? ' cancelled' : ''}"><button type="button" class="past-main" data-a="detail" data-o="${o.id}">
-    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${inr(o.total)}${o.reward ? ` (${inr(o.reward)} reward)` : ''}${cancelled ? '' : ` · ${o.paid ? 'Paid' : 'Unpaid'}`}</button>${end}</li>`;
+    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${inr(o.total)}${o.reward ? ` (${inr(o.reward)} reward)` : ''}${cancelled ? '' : ` · ${o.paid ? 'Paid' : 'Unpaid'}`}</button>${end}${cancelled ? '' : payBtn(o)}</li>`;
 }
 function pastSection() {
   const done = S.orders.filter(o => o.status === 'delivered').sort(byNewest).slice(0, 5);
@@ -1799,7 +1792,7 @@ function orderDetailSheet() {
     ${o.reward ? `<div class="kv"><span>Referral reward${o.status === 'cancelled' ? ' (given back)' : ''}</span><span>−${inr(o.reward)}</span></div>` : ''}
     <div class="sumline tot"><span>Total</span><b>${inr(o.total)}</b></div></section>
     <section class="ccard"><div class="kv"><span>Deliver to</span><b>${esc(addrLine(S.me))}</b></div>
-    <div class="kv"><span>Payment</span><b>${payText(o)}${payLink(o)}</b></div></section>
+    <div class="kv"><span>Payment</span><b>${payText(o)}</b></div>${payBtn(o)}</section>
     ${o.status === 'cancelled' ? '' : `<section class="ccard"><h3>Progress</h3>${steps.map((l, k) => `<div class="kv"><span class="progress-step"><span role="img" aria-label="${times[k] ? 'Complete' : 'Pending'}">${times[k] ? ICO.check(16) : '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor"/></svg>'}</span>${l}</span><span class="muted">${TS(times[k])}</span></div>`).join('')}</section>`}
     <div class="row pad">
       ${o.status === 'delivered' ? `<button class="btn" data-a="reorder" data-o="${o.id}">Order again</button>${o.reviewed ? '' : `<button class="btn ghost" data-a="rate" data-o="${o.id}">Rate</button>`}` : ''}
@@ -2021,6 +2014,7 @@ window.NaveraPush?.onReceived(n => {
   if (!S.me) return;
   if (!document.hidden) showBanner(n);
   inboxShown() ? loadInbox() : loadBell(); // the open list gets the new one at the top; otherwise the bell counts it
+  if (n.kind === 'payment') payFresh();
   if (n.order_id && pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); // Deliveries shows the new step
 });
 window.NaveraPush?.onTapped(async n => { await appStarted; if (SUPA && S.me) { hideBanner(); openNotice(n); } });
@@ -2236,11 +2230,12 @@ function soonPage() {
       <p class="muted" style="margin-top:4px">Refer &amp; Earn is switched off at the moment. Any reward you have still comes off your next order.</p></div></section></div>`;
 }
 function render() {
-  const app = document.getElementById('app');
+  const app = document.getElementById('app'), held = payHeld();
   renderScreen(app);
   renderDayReq(app);
   renderDelAcct(app);
   renderWalletInline(app);
+  renderPay(app, held); // on top of whatever screen it was opened from
   showOfflineBar();
 }
 // One shared offline message, under the screen's top bar, unless the screen already shows it in place of its content.
@@ -2282,7 +2277,6 @@ function renderScreen(app) {
     if (dialog) { dialog.addEventListener('cancel', event => { event.preventDefault(); act.closeplanconfirm(); }); dialog.showModal(); }
     return;
   }
-  if (screen === 'pay') { renderPay(app); return; }
   if (screen === 'detail') { app.innerHTML = orderDetailSheet(); renderOrderOverlay(app); return; }
   if (screen === 'prod') { app.innerHTML = productDetailPage(); return; }
   if (screen === 'sub' && isWalletPage(S.sub)) { renderWallet(app); return; }
@@ -2302,7 +2296,7 @@ function renderScreen(app) {
   const body = { shop: shopView, deliveries: deliveriesView, account: accountView }[S.tab === 'wallet' ? 'shop' : S.tab]();
   app.innerHTML = `<header>${wordmark()}${topBtns(true)}</header>
   ${body}
-  ${n && S.tab === 'shop' ? `<button type="button" class="bar" data-a="open"><span>${n} item${n > 1 ? 's' : ''} · ${inr(cartTotal())}</span><b>View cart ›</b></button>` : ''}
+  ${n && S.tab === 'shop' ? `<button type="button" class="bar" data-a="open"><span>${n} item${n > 1 ? 's' : ''} · ${inr(cartTotal())}</span><b>View cart ›</b></button>` : payBar()}
   ${bottomNav()}
   `;
   if (S.manage && S.tab === 'deliveries') {

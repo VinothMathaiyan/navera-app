@@ -7,7 +7,7 @@
 // Delete account: app_delete_account_check and app_delete_account (local mode has no account deletion).
 // Notifications: the bell's list (app_notifications, app_notifications_read) and this phone's push token
 // (app_push_register on sign-in, app_push_unregister on sign-out and when the customer turns this phone's switch off).
-// Paying for orders: app_dues, app_claim_paid and the edge function cashfree-order (Pay now), with the Pay screen in pay.js.
+// Paying for orders: app_dues, app_claim_paid and the edge function cashfree-order (Pay now), with the Pay bar and panel in pay.js.
 // Refer & Earn: app_catalog's 'referral' (on/off and the amounts, signed out too) and app_referral (my code, link, reward
 // and counts). Rewards come off an order on the server: app_place_order's p_use_reward; the app never sends an amount.
 (() => {
@@ -340,8 +340,7 @@
     return out;
   };
   async function payClaim(b) {
-    const r = await rpc('app_claim_paid', { p_order_ids: orderUuids(b.order_ids), p_idempotency_key: String(b.idempotency_key || ''),
-      p_payer_name: String(b.payer_name || '').trim().slice(0, 60) || null });
+    const r = await rpc('app_claim_paid', { p_order_ids: orderUuids(b.order_ids), p_idempotency_key: String(b.idempotency_key || '') });
     return { payment_id: r.payment_id, status: r.status, amount: Number(r.amount) };
   }
   async function payOnline(b) {

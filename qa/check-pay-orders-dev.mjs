@@ -1,14 +1,9 @@
-// Paying for orders in the app against the Supabase DEV project (navera-dev), at 360 px and 1280 px. Needs internet.
-// Run: node qa/check-pay-orders-dev.mjs. Test number 9000000001, code 123456 (never 9000000002).
-// DEV's UPI ID is made up and its QR is /upi-qr-test.png, so nobody pays real money. Pay now runs in Cashfree's SANDBOX:
-// the app's own payment session is paid through Cashfree's sandbox "pay" call with Cashfree's test UPI IDs
-// (testsuccess@gocash / testfailure@gocash), so no keys are needed and no money moves.
-// It uses the customer's own unpaid orders on DEV, and places pay-on-delivery orders for the first open date only when
-// there are too few (DEV allows a customer 10 orders a day). It leaves on DEV: two orders with "I've paid" (an admin can
-// check them), two paid together by Pay now, and one that first fails and is then paid from two tabs at once (paid once;
-// the second payment shows in admin's Payments to check as money to give back).
-// The server allows 5 Pay now attempts per customer in 10 minutes; one run makes 4. Wait 10 minutes between runs.
-// CHROME_PATH can override the executable.
+// Paying for orders in the app (the Pay bar and the Pay panel) against the Supabase DEV project (navera-dev), at 360 x 640,
+// 390 x 844 and 1280 px. Needs internet. Run: node qa/check-pay-orders-dev.mjs. Test number 9000000001, code 123456
+// (never 9000000002). DEV's UPI ID is made up and its QR is /upi-qr-test.png, so nobody pays real money. Pay now runs in
+// Cashfree's SANDBOX and is paid through its sandbox "pay" call with Cashfree's test UPI IDs, so no money moves.
+// It places up to 3 orders. Twice it waits for the team's part (up to 10 minutes each), printed as "TEAM: ...": mark the
+// two orders delivered, then mark their payment received (admin, Deliver). CHROME_PATH can override the executable.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -61,8 +56,9 @@ async function connect(debug) {
       cdp('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'image/png' }], body: QR_TEST });
     else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
     else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console.error: ' + m.params.args.map(a => a.value ?? a.description).join(' '));
-    // Cashfree's own sandbox page logs its own network noise; anything from our page is a real error
-    else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && m.params.entry.source !== 'network' && !/cashfree/i.test(m.params.entry.url || '')) errors.push('log: ' + m.params.entry.text);
+    // Cashfree's own sandbox page logs its own network noise and manifest warnings about Google Pay (this app has no serviceworker entry and no PaymentRequest); anything from our page is a real error
+    else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && m.params.entry.source !== 'network' && !/cashfree/i.test(m.params.entry.url || '')
+      && !/"serviceworker" must be a dictionary|Unable to download payment manifest "https:\/\/tez\.google\.com/.test(m.params.entry.text)) errors.push('log: ' + m.params.entry.text);
   };
   const cdp = (method, params = {}) => new Promise((ok, no) => { calls.set(++id, [ok, no]); socket.send(JSON.stringify({ id, method, params })); });
   const evaluate = async expression => {
@@ -82,7 +78,7 @@ async function connect(debug) {
     for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 });
   }
   const text = sel => evaluate(`(${sel ? q(sel) : 'document.getElementById("app")'}?.innerText || '').replace(/\\s+/g,' ').trim()`);
-  const size = width => cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: width < 600 });
+  const size = width => cdp('Emulation.setDeviceMetricsOverride', { width, height: { 360: 640, 390: 844 }[width] || 800, deviceScaleFactor: 1, mobile: width < 600 });
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Log.enable');
   await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/upi-qr-test.png' }] });
   await size(360);
@@ -105,15 +101,27 @@ try {
     const { data } = await T.cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(data, 'base64')); console.log('Captured ' + name);
   }
-  // 360 and 1280 px: no sideways scroll, a screenshot each; redraws so the QR's default (closed on phones) follows the width
-  async function both(name, selector) { for (const w of [360, 1280]) { await size(w); await sleep(200); await shot(`${name}-${w}`, selector); } await size(360); await sleep(150); }
+  // the whole panel is on screen without scrolling, and every control in it is at least 44 px high
+  async function fits(label) {
+    const m = await evaluate(`(()=>{const e=document.querySelector('.pay-panel'),b=e.getBoundingClientRect();return{top:b.top,bottom:b.bottom,h:innerHeight,scroll:e.scrollHeight-e.clientHeight,small:[...e.querySelectorAll('button,a,label')].filter(x=>x.getBoundingClientRect().height<43.9).map(x=>x.outerHTML.slice(0,80))}})()`);
+    assert.ok(m.top >= 0 && m.bottom <= m.h + .5 && m.scroll <= 1, label + ' does not fit: ' + JSON.stringify(m));
+    assert.deepEqual(m.small, [], label + ': small tap areas');
+  }
+  // scrolled to the end, nothing of the page is under the bar
+  async function clear(label) {
+    const m = await evaluate(`(async()=>{scrollTo(0,document.documentElement.scrollHeight);await new Promise(r=>setTimeout(r,100));const bar=document.querySelector('.pay-bar').getBoundingClientRect(),nav=document.querySelector('.bottom-nav').getBoundingClientRect();
+      const under=[...document.querySelectorAll('#app *')].filter(e=>!e.closest('.pay-bar,.bottom-nav,dialog')&&e.getBoundingClientRect().height&&e.getBoundingClientRect().bottom>bar.top+.5&&!e.children.length).map(e=>e.outerHTML.slice(0,80));scrollTo(0,0);return{under,bar:bar.bottom,nav:nav.top}})()`);
+    assert.deepEqual(m.under, [], label + ': hidden behind the bar'); assert.ok(m.bar <= m.nav, label + ': bar above the tabs');
+  }
+  // 360, 390 and 1280 px: no sideways scroll, a screenshot each; redraws so the QR's default (closed on phones) follows the width
+  async function both(name, selector) { for (const w of [360, 390, 1280]) { await size(w); await evaluate('render()'); await sleep(350); if (await evaluate('!!document.querySelector(".pay-panel")')) await fits(name + ' ' + w); await shot(`${name}-${w}`, selector); } await size(360); await evaluate('render()'); await sleep(150); }
   const supaSettle = async () => { await sleep(700); await evaluate('new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))'); };
   const type = (selector, value) => evaluate(`(()=>{const e=${q(selector)};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
 
   await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('.pcard'));
   await evaluate('document.fonts.ready.then(()=>1)'); await sleep(300);
   assert.equal(await evaluate('SUPA'), true, 'Supabase mode');
-  assert.ok(!(await evaluate('!!' + q('.pay-line'))), 'a guest sees no Pay');
+  assert.ok(!(await evaluate('!!' + q('.pay-bar'))), 'a guest sees no Pay bar');
 
   // sign in on DEV
   await evaluate("act.tab({t:'deliveries'})"); await until('!!' + q('#phone'));
@@ -125,185 +133,129 @@ try {
   assert.ok(dues0 && dues0.direct_enabled && dues0.online_enabled, 'both ways to pay are on on DEV');
   assert.equal(dues0.qr_path, '/upi-qr-test.png', "DEV's test QR");
 
-  // QA_PAY_STEPS picks the steps (default all): claim, pair, fail, tabs, one, wallet. DEV allows a customer 10 orders a day, so a
-  // second run the same day can do only some of them.
-  const STEPS = new Set((process.env.QA_PAY_STEPS || 'claim,pair,fail,tabs,one,wallet').split(','));
-  // Orders to pay: the customer's own unpaid ones on DEV (a delivered one is "due"), topped up with new pay-on-delivery
-  // orders for the first open date when there are too few.
-  const pool = () => evaluate('S.dues.orders.filter(o=>!o.checking)');
-  const dueO = STEPS.has('claim') ? (await pool()).find(o => o.is_due) || null : null;
-  const upcoming = async () => (await pool()).filter(o => !o.is_due && o.status === 'confirmed');
-  const need = (STEPS.has('claim') ? (dueO ? 1 : 2) : 0) + (STEPS.has('pair') ? 2 : 0) + (STEPS.has('fail') || STEPS.has('tabs') ? 1 : 0) + (STEPS.has('one') ? 1 : 0);
+  const rs = n => '₹' + Number(n).toLocaleString('en-IN');
+  const tab = async t => { await evaluate(`nav.tab('${t}')`); await until(`S.tab==="${t}" && !NAV.busy && !topScreen()`); await supaSettle(); };
+  const due = id => evaluate(`S.dues.orders.find(o=>o.id===${id})`);
+  const team = async (what, expression) => { console.log('TEAM: ' + what); await until(`refresh().then(()=>${expression})`, what, 200, 3000); await evaluate('render()'); };
+  const reopen = async () => { await cdp('Page.navigate', { url: origin }); await sleep(800); await until('typeof S!=="undefined" && !!S.me && !S.loading && !NAV.busy', 'opened again', 300); await supaSettle(); };
+  const STEPS = new Set((process.env.QA_PAY_STEPS || 'look,claim,pay,wallet').split(','));
   const date = await evaluate('S.slots[0]?.date'); assert.ok(date, 'an open date on DEV');
   const variantId = await evaluate("S.cat.products.find(p=>p.kind==='paneer').variants[0].id");
-  for (let i = (await upcoming()).length; i < need; i++)
-    await evaluate(`NaveraData.api('/orders','POST',{items:[{variant_id:${JSON.stringify(variantId)},qty:1}],date:${JSON.stringify(date)},pay:'cod',client_ref:'qa-pay-${Date.now()}-${i}'})`);
-  await evaluate('reloadScreen()'); await supaSettle();
-  const up = (await upcoming()).slice(0, need);
-  assert.equal(up.length, need, 'enough unpaid orders');
-  // cA, cB: "I've paid" (cA the delivered one when there is one); pA, pB: together; x: fails, then is paid from two tabs; one: alone
-  const take = () => up.shift();
-  const cA = STEPS.has('claim') ? dueO || take() : null, cB = STEPS.has('claim') ? take() : null;
-  const pA = STEPS.has('pair') ? take() : null, pB = STEPS.has('pair') ? take() : null;
-  const x = STEPS.has('fail') || STEPS.has('tabs') ? take() : null, one = STEPS.has('one') ? take() : null;
-  console.log('Orders: ' + [cA, cB, pA, pB, x, one].filter(Boolean).map(o => `${o.ref} ₹${o.total}${o.is_due ? ' (delivered)' : ''}`).join(', '));
-  const due = id => evaluate(`S.dues.orders.find(o=>o.id===${id})`);
-  const part = o => `.part[data-o="${o.id}"]`;
+
+  if (STEPS.has('look')) { // every state, with stand-in orders on screen only (nothing is sent)
+    const stand = (list, extra = '') => evaluate(`S.dues={...S.dues,open_online:[],due_total:${list.filter(o => o[2] && !o[3]).reduce((t, o) => t + o[1], 0)},orders:${JSON.stringify(list.map(([id, total, is_due, checking]) => ({ id, ref: 'NAV-9' + id, date: '2026-12-20', status: is_due ? 'delivered' : 'confirmed', total, is_due, checking })))}};paySeen();${extra}render()`);
+    const two = [[-1, 400, true, false], [-2, 165, true, false], [-3, 330, false, false]];
+    await tab('shop'); await stand(two);
+    assert.equal(await text('.pay-bar'), '₹565 to pay 2 orders Pay');
+    await both('01-bar-to-pay', null);
+    for (const t of ['shop', 'deliveries', 'account']) for (const w of [360, 390, 1280]) { await evaluate(`nav.tab('${t}')`); await until(`S.tab==="${t}"&&!NAV.busy`); await size(w); await stand(two); await sleep(150); await clear(`${t} ${w}`); }
+    await size(360); await evaluate("nav.tab('wallet')"); await sleep(500); assert.ok(!(await evaluate('!!' + q('.pay-bar'))), 'no bar on Wallet');
+    await tab('shop'); await stand(two);
+    await evaluate(`S.cart={${JSON.stringify(variantId)}:1};render()`);
+    assert.ok(await evaluate(`!!${q('.bar')} && !${q('.pay-bar')}`), 'items in the cart: the cart bar only'); await both('02-cart-bar-instead', null);
+    await evaluate('S.cart={};render()');
+    await stand([[-1, 400, true, false], [-2, 165, true, true]]); assert.equal(await text('.pay-bar'), '₹400 to pay 1 order ₹165 being checked Pay'); await both('03-bar-some-checking', null);
+    await stand([[-1, 400, true, true], [-2, 165, true, true]]); assert.equal(await text('.pay-bar'), 'Checking your payment · ₹565'); await both('04-bar-checking', null);
+    // the panel; refresh stands still so the stand-in orders stay
+    await evaluate('window.__refresh=refresh;refresh=async()=>{};1'); await stand(two);
+    await tap('.pay-bar [data-a="openpay"]'); await until('!!' + q('.pay-panel')); await sleep(300); await both('05-panel-choose', null);
+    await tap('[data-a="paychange"]'); await until('!!' + q('.pay-ticks')); await both('06-panel-change', null);
+    await tap('[data-pay-tick="-3"]'); assert.match(await text('.pay-total'), /^₹895 3 orders$/); await tap('[data-pay-tick="-3"]');
+    await tap('[data-a="paychanged"]'); assert.match(await text('.pay-total'), /^₹565 2 orders Change$/);
+    await tap('[data-a="payqr"]'); await until('!!' + q('.pay-qr img')); await until(q('.pay-qr img') + '.naturalWidth>0', 'the test QR'); await both('07-panel-qr', null);
+    await evaluate("S.pay.via='fail';render()"); await both('08-panel-copy-failed', null);
+    for (const [k, kind] of [['09-panel-received', 'succeeded'], ['10-panel-pending', 'pending'], ['11-panel-failed', 'failed'], ['12-panel-review', 'review']]) {
+      await evaluate(`Object.assign(S.pay,{step:1,via:''});Object.assign(S.pay.online,{stage:'result',result:NaveraPay.result('${kind}')});render()`);
+      if (kind !== 'failed') assert.ok(!/I've paid|Copy UPI ID/.test(await text('.pay-panel')));
+      await both(k, null);
+    }
+    // each way of closing it: X, Escape, a tap outside, Back
+    const closed = async how => { await until(`!${q('.pay-panel')} && !NAV.busy`, 'closed by ' + how); };
+    const open = async () => { await evaluate("document.querySelector('.pay-bar [data-a=\"openpay\"]').click()"); await until('!!' + q('.pay-panel')); await sleep(300); };
+    await tap('.sheet-x'); await closed('X');
+    await open(); for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await closed('Escape');
+    await open(); for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: 180, y: 20, button: 'left', clickCount: 1 }); await closed('a tap outside');
+    await open(); await evaluate('history.back()'); await closed('Back');
+    // checked, then confirmed by the team: said once, and not again when the app is opened again
+    await stand([[-1, 400, true, true]]);
+    await evaluate("S.orders=[{...S.orders[0],id:-1,status:'delivered',paid:1}];1"); await stand([]);
+    assert.equal(await text('.pay-bar'), 'Payment received. Thank you.'); await both('27-bar-received', null);
+    await tap('.pay-bar-x'); assert.ok(!(await evaluate('!!' + q('.pay-bar'))), 'closed');
+    await stand([[-1, 400, true, true]]); await evaluate("S.orders=[{...S.orders[0],id:-1,status:'delivered',paid:1}];1"); await stand([]);
+    assert.equal(await text('.pay-bar'), 'Payment received. Thank you.'); await reopen();
+    assert.ok(!/received/.test(await text('.pay-bar'))); assert.equal(await evaluate("localStorage.getItem('nv_pay_received')"), null, 'received shows once');
+    await evaluate('payForget();refresh().then(render)'); await supaSettle();
+    console.log('Looked at every state, at three sizes');
+  }
 
   if (STEPS.has('claim')) {
-  // Home: "₹… to pay ›" under the Next delivery line when something delivered is unpaid
-  if (dueO) {
-    await evaluate("nav.tab('shop')"); await until('S.tab==="shop" && !NAV.busy'); await supaSettle();
-    const owed = await evaluate('S.dues.due_total');
-    assert.equal(await text('.pay-line'), `₹${owed.toLocaleString('en-IN')} to pay`);
-    await both('00-home-pay-line', null);
-  }
-  // Deliveries: the card at the top, and a Pay link on each unpaid order
-  await evaluate("nav.tab('deliveries')"); await until('S.tab==="deliveries" && !NAV.busy && !!' + q('.dl-page')); await supaSettle();
-  if (dueO) assert.match(await text('.pay-due p'), /^₹[\d,]+ to pay for \d+ orders?$/);
-  const cardOrder = cB;
-  await until('!!' + q(part(cardOrder) + ' [data-a="openpay"]'), 'Pay link on an unpaid order');
-  assert.match(await text(part(cardOrder) + ' .part-meta'), /Pay on delivery · Pay ·/);
-  await both('01-deliveries-pay', null);
-
-  // ---- "I've paid" for two orders ----
-  if (dueO) { // from the Deliveries card: every delivered order is ticked; an upcoming one is added under Pay early
-    await tap('.pay-due [data-a="openpay"]'); await until('topScreen()?.k==="pay" && !!' + q('.pay-page')); await supaSettle();
-    assert.deepEqual(await evaluate('S.pay.ticks'), (await pool()).filter(o => o.is_due).map(o => o.id), 'every due order is ticked');
-    assert.match(await text('.pay-for'), /Pay early \(optional\)/);
-    await evaluate(`S.pay.ticks=[${cA.id}];render()`); // keep the check to these two orders
-  } else {
-    await tap(part(cA) + ' [data-a="openpay"]'); await until('topScreen()?.k==="pay" && !!' + q('.pay-page')); await supaSettle();
-    assert.deepEqual(await evaluate('S.pay.ticks'), [cA.id], 'from one order: only that order is ticked');
-  }
-  await tap(`[data-pay-tick="${cB.id}"]`);
-  assert.equal(await text('.pay-total'), `₹${(cA.total + cB.total).toLocaleString('en-IN')} for 2 orders`, 'the total equals the ticked orders');
-  assert.match(await text('.pay-steps'), /Copy our UPI ID\. Open Google Pay, PhonePe or any UPI app and pay ₹[\d,]+\. Come back and tap I've paid\./);
-  assert.ok(!(await evaluate('/upi:\\/\\/|intent:|gpay:|phonepe:/.test(document.getElementById("app").innerHTML)')), 'no links that open a UPI app directly');
-  assert.equal(await evaluate(`${q('#pay-qr')}.hidden`), true, 'QR closed on a phone');
-  await both('02-pay-screen', null);
-  await tap('[data-a="paycopy"][data-w="id"]'); await until(`${q('[data-a="paycopy"][data-w="id"]')}.textContent==="Copied"`, 'Copied');
-  await tap('[data-a="payqr"]'); await until('!' + q('#pay-qr') + '.hidden');
-  assert.ok(await evaluate(`${q('#pay-qr img')}.complete && ${q('#pay-qr img')}.naturalWidth>0`), 'the test QR loads');
-  await shot('03-pay-qr-360', '#pay-qr');
-  await tap('[data-a="payclaim"]'); await until('!!' + q('dialog.pay-dialog #pay-name'));
-  const amount12 = cA.total + cB.total;
-  assert.equal(await text('#pay-claim-title'), `Did you pay ₹${amount12.toLocaleString('en-IN')} to NAVERA TEST?`);
-  assert.equal(await evaluate(q('#pay-name') + '.maxLength'), 60);
-  await type('#pay-name', 'QA Test Payer');
-  await both('04-claim-confirm', null);
-  await tap('[data-a="payclaimsend"]'); await until(`(${q('#pay-claim-title')}?.textContent||'').startsWith('Thank you')`, 'thank you');
-  assert.equal(await text('#pay-claim-title'), "Thank you. We'll check and mark it as paid.");
-  assert.match(await evaluate(q('dialog.pay-dialog a') + '.href'), new RegExp(encodeURIComponent(cA.ref) + '.*' + encodeURIComponent(cB.ref)), 'WhatsApp with the order numbers');
-  assert.ok(!/\bpaid\b(?! by)/i.test((await text('dialog.pay-dialog')).replace("mark it as paid", "")), 'never says paid');
-  await both('05-claim-thanks', null);
-  await tap('[data-a="payclaimclose"]'); await supaSettle();
-  for (const o of [cA, cB]) assert.equal((await due(o.id))?.checking, true, o.ref + ' is being checked on the server');
-  assert.match(await text('.pay-for'), /Checking your payment/);
-  console.log(`Claimed ${cA.ref} and ${cB.ref} (₹${amount12})`);
-  await evaluate('nav.back()'); await until('!topScreen() && S.tab==="deliveries" && !NAV.busy'); await supaSettle();
-  assert.match(await text(part(cB)), /Checking your payment/);
-  assert.ok(!(await evaluate('!!' + q(part(cB) + ' [data-a="cancelorder"]'))), 'no Cancel while it is being checked');
-  assert.match(await text(part(cB)), /To cancel, message us on WhatsApp\./);
-  const refused = await evaluate(`NaveraData.api('/orders/${cB.id}/cancel','POST',{}).then(()=>'cancelled',e=>e.message)`);
-  assert.equal(refused, "We're checking your payment for this order. Please message us on WhatsApp to cancel it.", 'the server refuses too');
-  await both('06-deliveries-checking', part(cB));
-
+    // two delivered, unpaid orders: this customer's own, topped up with new ones that the team marks delivered
+    const have = await evaluate('S.dues.orders.filter(o=>o.is_due&&!o.checking).length'), refs = [];
+    for (let i = have; i < 2; i++) {
+      const r = await evaluate(`NaveraData.api('/orders','POST',{items:[{variant_id:${JSON.stringify(variantId)},qty:1}],date:${JSON.stringify(date)},pay:'cod',client_ref:'qa-pay-${Date.now()}-${i}'})`); refs.push(r.ref);
+    }
+    if (refs.length) await team('mark delivered ' + refs.join(' '), 'S.dues.orders.filter(o=>o.is_due&&!o.checking).length>=2');
+    await tab('deliveries');
+    const total = await evaluate('S.dues.due_total'), orders = await evaluate('NaveraPay.dueOrders(S.dues)');
+    assert.match(await text('.pay-bar'), new RegExp(`^${rs(total)} to pay ${orders.length} orders`));
+    assert.equal(await text(`[data-a="openpay"][data-o="${orders[0].id}"]`), 'Pay ' + rs(orders[0].total), 'a past delivery not paid yet has its own button');
+    await shot('20-past-delivery-pay-360', '.past-card');
+    await evaluate(`nav.open({k:'detail',o:${orders[0].id}})`); await until('!!' + q('.order-detail')); await both('21-order-details-pay', null);
+    await tap(`.order-detail [data-a="openpay"]`); await until('!!' + q('.pay-panel')); await supaSettle();
+    assert.deepEqual(await evaluate('S.pay.ticks'), [orders[0].id], 'from one order: only that one');
+    await evaluate('nav.back()'); await until(`!S.pay&&!NAV.busy`); await evaluate('nav.back()'); await until('!topScreen()&&!NAV.busy'); await supaSettle();
+    // tap 1: Pay; tap 2: Copy UPI ID
+    await tap('.pay-bar .btn'); await until('!!' + q('.pay-panel')); await sleep(400); await supaSettle();
+    await tap('[data-a="paycopy"]'); await until('S.pay.step===2'); assert.match(await text('#pay-title'), /UPI ID copied|Copy our UPI ID/);
+    console.log('Copying in the browser: ' + await text('#pay-title'));
+    if (await evaluate('S.pay.via') === 'fail') await evaluate("document.dispatchEvent(new Event('copy'))"); // headless Chrome may refuse the clipboard
+    await evaluate("if(S.pay.via==='fail'){S.pay.via='id';render()}"); await both('22-panel-copied', null);
+    await reopen(); await tab('deliveries');
+    assert.match(await text('.pay-bar'), new RegExp(`^Did you pay ${rs(total)}\\? ${orders.length} orders.*I've paid$`)); await both('23-bar-did-you-pay', null);
+    await tap('.pay-bar-txt'); await until('S.pay?.step===2'); await sleep(300); await both('24-panel-did-you-pay', null);
+    // tap 3: I've paid
+    await tap('[data-a="payclaim"]'); await until('!!S.pay?.done', 'thank you', 200); await supaSettle();
+    assert.equal(await text('#pay-title'), "Thank you. We'll check and mark it as paid."); await both('25-panel-thanks', null);
+    assert.match(await evaluate(q('.pay-panel a') + '.href'), new RegExp(orders.map(o => o.ref).join('.*')));
+    await tap('.pay-panel .pay-main'); await until('!S.pay&&!NAV.busy'); await supaSettle();
+    for (const o of orders) assert.equal((await due(o.id)).checking, true);
+    assert.match(await text('.pay-bar'), /^Checking your payment · /); await both('26-bar-checking-real', null);
+    await team('received ' + orders.map(o => o.ref).join(' '), `![${orders.map(o => o.id)}].some(id=>S.dues.orders.some(o=>o.id===id))`);
+    if (await evaluate('S.dues.orders.some(o=>o.is_due)')) console.log('Other delivered orders are still open, so "Payment received" waits behind them');
+    else {
+      assert.equal(await text('.pay-bar'), 'Payment received. Thank you.'); await both('27-bar-received-real', null);
+      await reopen(); assert.ok(!(await evaluate('!!' + q('.pay-bar'))), 'received shows once');
+    }
+    console.log(`I've paid for ${orders.map(o => o.ref).join(', ')}, confirmed by the team`);
   }
 
-  // ---- Pay now through the Cashfree sandbox ----
-  // The website opens Cashfree's checkout over the page; here that window is stood in for, to hand its session to the
-  // sandbox "pay" call. Closing it makes the app ask the server, as in real use.
-  const fakeCheckout = T => T.evaluate(`window.Cashfree=()=>({checkout:o=>{window.__sess=o.paymentSessionId;return new Promise(r=>{window.__close=r})}}),1`);
-  async function payNow(T, orders, upiId, expect, label) {
-    await T.evaluate("nav.tab('deliveries')"); await T.until('S.tab==="deliveries" && !NAV.busy && !!' + T.q('.dl-page')); await sleep(700);
-    await T.tap(`.part[data-o="${orders[0].id}"] [data-a="openpay"]`); await T.until('topScreen()?.k==="pay"');
-    for (const o of orders.slice(1)) await T.tap(`[data-pay-tick="${o.id}"]`);
-    const sum = orders.reduce((t, o) => t + o.total, 0);
-    assert.equal(await T.text('[data-a="paynow"]'), `Pay ₹${sum.toLocaleString('en-IN')} now`);
-    await fakeCheckout(T); await T.evaluate('delete window.__sess');
-    await T.tap('[data-a="paynow"]');
-    const sess = await T.until('window.__sess', 'checkout session');
-    assert.equal(await T.evaluate(q('[data-a="paynow"]') + '.disabled'), true, 'Pay now stays disabled while checkout is open');
-    if (upiId) await sandboxPay(sess, upiId);
-    return { sess, sum, close: () => T.evaluate('window.__close({}),1'), label, expect };
-  }
-  async function result(T, expect) {
-    const text = { succeeded: 'Payment received. Thank you.', failed: "The payment didn't go through. No money was taken by us. You can try again.",
-      review: "We've received your payment and are checking it. We'll message you if anything is needed." }[expect];
-    let seenPending = false;
-    try { await wait(async () => { const t = await T.text('.pay-result'); if (/Checking with your bank/.test(t)) seenPending = true; return t === text; }, 'result ' + expect, 160, 500); }
-    catch (e) { await shot('zz-timeout-' + expect, null, T).catch(() => {}); throw Error(e.message + ' ' + JSON.stringify(await T.evaluate('({shown:document.querySelector(".pay-result")?.innerText,online:{...S.pay?.online,timer:undefined},err:S.pay?.online.error})'))); }
-    return seenPending;
-  }
-  if (STEPS.has('pair')) {
-  // two orders together
-  const p = await payNow(A, [pA, pB], 'testsuccess@gocash');
-  assert.equal(p.sum, pA.total + pB.total);
-  await sleep(8000); await p.close(); // the sandbox needs a moment to list the UPI collect before the checkout is closed
-  const pend = await result(A, 'succeeded'); await supaSettle();
-  for (const o of [pA, pB]) assert.equal(await evaluate(`S.orders.find(o=>o.id===${o.id}).paid`), 1, o.ref + ' paid');
-  for (const o of [pA, pB]) assert.equal(await evaluate(`S.orders.find(o=>o.id===${o.id}).paid_by`), 'upi', 'marked paid by UPI on the server');
-  await both('07-pay-now-received', null);
-  console.log(`Paid ${pA.ref} and ${pB.ref} together with Pay now (sandbox)` + (pend ? ', "Checking with your bank" first' : ''));
-  await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await supaSettle();
-  assert.match(await text(part(pA) + ' .part-meta'), /Paid online/);
-  assert.ok(!(await evaluate('!!' + q(part(pA) + ' [data-a="openpay"]'))), 'no Pay link on a paid order');
-  assert.match(await text(part(pA)), /Already paid\. To cancel, message us on WhatsApp\./);
-
-  }
-  if (STEPS.has('one')) { // one order on its own
-    const p1 = await payNow(A, [one], 'testsuccess@gocash');
-    await sleep(8000); await p1.close();
-    const pend1 = await result(A, 'succeeded'); await supaSettle();
-    assert.equal(await evaluate(`S.orders.find(o=>o.id===${one.id}).paid`), 1, one.ref + ' marked paid by the server');
-    await both('07b-pay-now-one-received', null);
-    console.log(`Paid ${one.ref} with Pay now (sandbox)` + (pend1 ? ', "Checking with your bank" first' : ''));
-  }
-
-  if (STEPS.has('fail')) {
-  // a failed payment, then the checkout closed with "Close and check payment": the real Cashfree page, back to /?pay=<id>
-  await evaluate("nav.tab('deliveries')"); await until('S.tab==="deliveries" && !NAV.busy'); await supaSettle();
-  await tap(part(x) + ' [data-a="openpay"]'); await until('topScreen()?.k==="pay"');
-  await evaluate(`delete window.Cashfree; window.__sess=null; NaveraCashfree.loadWeb().then(()=>{const R=window.Cashfree;window.Cashfree=c=>{const x=R(c);return{checkout:o=>{window.__sess=o.paymentSessionId;return x.checkout(o)}}}})`);
-  await tap('[data-a="paynow"]');
-  const realSess = await until('window.__sess', 'real Cashfree checkout', 200);
-  await until('!!document.querySelector(".wallet-checkout-exit")', 'Close and check payment');
-  await sleep(2500); await shot('08-cashfree-sandbox-checkout-360', null);
-  await sandboxPay(realSess, 'testfailure@gocash');
-  await sleep(6000);
-  await evaluate('document.querySelector(".wallet-checkout-exit").click()');
-  await until(`location.search==="" && location.hash==="" && topScreen()?.k==="pay" && S.tab==="deliveries"`, 'back, ?pay= removed', 200);
-  await result(A, 'failed');
-  assert.equal(await evaluate(`S.orders.find(o=>o.id===${x.id}).paid`), 0, 'nothing marked paid');
-  await both('09-pay-now-failed', null);
-  console.log('A failed payment, then the closed checkout: "didn\'t go through", address cleaned');
-
-  }
-
-  if (STEPS.has('tabs')) {
-  // the same order from two tabs: paid once; the second payment is money to give back (admin: Payments to check)
-  console.log('Two tabs: opening tab B');
-  const B = await connect(debug);
-  await B.cdp('Page.navigate', { url: origin }); await B.until('typeof S!=="undefined" && !!S.me && !S.loading', 'tab B signed in', 300);
-  await B.cdp('Page.bringToFront'); await A.cdp('Page.bringToFront');
-  console.log('Two tabs: both signed in');
-  await A.evaluate("nav.tab('deliveries')"); await sleep(800);
-  const pa = await payNow(A, [x], null); console.log('Two tabs: tab A checkout open');
-  await B.cdp('Page.bringToFront');
-  const pb = await payNow(B, [x], null); console.log('Two tabs: tab B checkout open');
-  assert.notEqual(pa.sess, pb.sess, 'two tabs, two payments');
-  await sandboxPay(pa.sess, 'testsuccess@gocash'); await sandboxPay(pb.sess, 'testsuccess@gocash');
-  await sleep(8000); await pa.close(); await pb.close();
-  const [ra, rb] = await Promise.all([
-    wait(async () => (await A.text('.pay-result')).match(/Payment received|checking it/)?.[0], 'tab A result', 120, 500),
-    wait(async () => (await B.text('.pay-result')).match(/Payment received|checking it/)?.[0], 'tab B result', 120, 500)]);
-  assert.deepEqual([ra, rb].sort(), ['Payment received', 'checking it'], 'one tab pays the order; the other is being checked');
-  await A.evaluate('refresh()');
-  assert.equal(await evaluate(`S.orders.find(o=>o.id===${x.id}).paid`), 1, x.ref + ' paid once');
-  await shot('10-two-tabs-second-360', null, ra === 'checking it' ? A : B);
-  console.log(`Paid ${x.ref} from two tabs: one received, one "being checked"`);
-
+  if (STEPS.has('pay')) {
+    // checkout, then the confirmation's two buttons, then Pay now: closed unpaid, then paid
+    await tab('shop'); await evaluate(`S.cart={${JSON.stringify(variantId)}:1};S.co.mode='once';render()`);
+    await tap('.bar'); await until('topScreen()?.k==="co"'); await supaSettle();
+    await tap('[data-a="place"]'); await until('topScreen()?.k==="done"', 'order confirmed', 300); await supaSettle(); await sleep(1500);
+    const id = await evaluate('S.done.id'), o = await due(id);
+    assert.equal(await text('.ctabar'), 'Pay now or by UPI Pay on delivery'); await both('30-order-confirmed', null);
+    await tap('.ctabar [data-a="openpay"]'); await until('!!' + q('.pay-panel')); await sleep(300);
+    assert.deepEqual(await evaluate('S.pay.ticks'), [id]);
+    const hook = `delete window.Cashfree; window.__sess=null; NaveraCashfree.loadWeb().then(()=>{const R=window.Cashfree;window.Cashfree=c=>{const x=R(c);return{checkout:o=>{window.__sess=o.paymentSessionId;return x.checkout(o)}}}})`;
+    const answer = async expect => { const t = await evaluate(`NaveraPay.RESULT.${expect}`); await until(`document.querySelector('.pay-result')?.innerText.trim()===${JSON.stringify(t)}`, 'result ' + expect, 200, 500); };
+    // a failed payment, then "Close and check payment" on the real Cashfree page: a page load back to /?pay=<id>
+    await evaluate(hook); await tap('[data-a="paynow"]'); const s1 = await until('window.__sess', 'Cashfree checkout', 200);
+    await until('!!document.querySelector(".wallet-checkout-exit")', 'Close and check payment'); assert.ok(!(await evaluate('!!' + q('.pay-panel'))), 'the panel is out of the way');
+    await sleep(2500); await shot('31-cashfree-sandbox-360', null);
+    await sandboxPay(s1, 'testfailure@gocash'); await sleep(6000);
+    await evaluate('document.querySelector(".wallet-checkout-exit").click()');
+    await until('location.search===""&&location.hash===""&&typeof S!=="undefined"&&!!S.pay&&S.tab==="deliveries"', 'back, ?pay= removed', 200);
+    await answer('failed'); await supaSettle(); assert.ok(await due(id), 'nothing marked paid'); await both('32-pay-now-failed', null);
+    // paid; Cashfree's window stood in for, so that it can be closed from here
+    await evaluate('window.Cashfree=()=>({checkout:o=>{window.__sess=o.paymentSessionId;return new Promise(r=>{window.__close=r})}});window.__sess=null');
+    await tap('[data-a="paynow"]'); const s2 = await until('window.__sess', 'checkout session', 200); assert.notEqual(s1, s2);
+    await sandboxPay(s2, 'testsuccess@gocash'); await sleep(8000); await evaluate('window.__close({}),1');
+    await answer('succeeded'); await supaSettle(); await both('33-pay-now-received', null);
+    assert.equal(await evaluate(`S.orders.find(o=>o.id===${id}).paid_by`), 'upi', 'marked paid by the server');
+    await tap('.pay-panel .pay-main'); await until('!S.pay&&!NAV.busy'); await supaSettle();
+    assert.ok(!/Payment received/.test(await text('.pay-bar'))), console.log(`Pay now for ${o.ref}: failed, then received`);
   }
 
   if (STEPS.has('wallet')) { // Add money still works through the shared Cashfree code: the real sandbox page, closed unpaid
@@ -331,21 +283,6 @@ try {
   const idx = await evaluate("S.inbox.items.findIndex(n=>n.kind==='payment')");
   assert.ok(idx >= 0, 'a payment message in the bell');
   await tap(`[data-a="inboxitem"][data-i="${idx}"]`); await until('S.tab==="deliveries" && !topScreen() && !NAV.busy', 'opens Deliveries');
-
-  if (STEPS.has('claim') && !dueO) { // no delivered unpaid order on DEV (only admin can make one): the Home line and the card with one stood in, screen check only
-    await evaluate("nav.tab('shop')"); await until('S.tab==="shop" && !NAV.busy'); await supaSettle();
-    await evaluate(`S.dues={...S.dues,due_total:565,orders:[...S.dues.orders,{id:-1,ref:'NAV-X',date:'2026-12-20',status:'delivered',total:565,is_due:true,checking:false}]};render()`);
-    assert.equal(await text('.pay-line'), '₹565 to pay');
-    await both('11-home-pay-line', null);
-    await evaluate("nav.tab('deliveries')"); await until('S.tab==="deliveries" && !NAV.busy');
-    await evaluate(`S.dues={...S.dues,due_total:565};render()`);
-    assert.equal(await text('.pay-due p'), '₹565 to pay for 1 order');
-    await both('12-deliveries-pay-card', null);
-    await evaluate('refresh().then(render)'); await supaSettle();
-  } else { // the delivered one is being checked now: nothing more to pay, so no line
-    await evaluate("nav.tab('shop')"); await until('S.tab==="shop" && !NAV.busy'); await supaSettle();
-    if ((await evaluate('S.dues.due_total')) === 0) assert.ok(!(await evaluate('!!' + q('.pay-line'))), 'no Pay line once nothing is due');
-  }
 
   // Terms with DEV's switches
   await evaluate(`nav.open({k:'sub',s:'terms'})`); await until('!!' + q('.sec')); await supaSettle();
