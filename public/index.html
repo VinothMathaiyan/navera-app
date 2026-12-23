@@ -1393,7 +1393,7 @@ function productDetailPage() {
         <section class="product-packs"><h2>Pack sizes and prices</h2>
           ${vList.map(packRow).join('') || '<p class="muted">No packs available.</p>'}</section>
 
-        <h2 style="margin-bottom:6px;">${isPaneer ? 'Fresh paneer made from country cow milk' : 'Pure cow ghee'}</h2>
+        <h2 style="margin-bottom:6px;">${isPaneer ? 'Fresh paneer made from free-roaming cow milk' : 'Pure cow ghee'}</h2>
         <p style="font-size:14px;color:var(--nv-text-muted);line-height:1.5;margin-bottom:12px;">
           ${isPaneer
             ? 'We make your paneer only after you order, from fresh free-roaming cow milk and lemon juice.'
@@ -2119,7 +2119,7 @@ function contactView() {
 // 3.2 Refer & Earn
 const refLink = () => `${REF_SITE}/?ref=${encodeURIComponent(S.me.ref_code)}`;
 const refMsg = () => SUPA
-  ? `Hi! I've been getting fresh paneer from Navera Fresh – made from country cow milk and lemon, prepared only after you order. Thought you'd like it. Use my link and ${S.cat.referral.referrer_reward === S.cat.referral.friend_reward ? `we both get ${inr(S.cat.referral.friend_reward)}` : `you get ${inr(S.cat.referral.friend_reward)}`} off a later order after your first one is delivered: ${refLink()}`
+  ? `Hi! I've been getting fresh paneer from Navera Fresh – made from free-roaming cow milk and lemon, prepared only after you order. Thought you'd like it. Use my link and ${S.cat.referral.referrer_reward === S.cat.referral.friend_reward ? `we both get ${inr(S.cat.referral.friend_reward)}` : `you get ${inr(S.cat.referral.friend_reward)}`} off a later order after your first one is delivered: ${refLink()}`
   : `Hi! I order fresh paneer from Navera Fresh. It’s prepared only after you order. Use my code ${S.me.ref_code} when you sign up and we both get ${inr(S.cat.referral_bonus || 50)}. ${refLink()}`;
 // Supabase: the amounts, reward and counts come from the server (app_referral, loaded with /me); nothing about other customers
 function referViewSupa() {
