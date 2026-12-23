@@ -86,7 +86,7 @@
   }
   // The farm story and licence: the database has no table for these yet, so the app keeps its own copy for now.
   const trust = () => ({ images: [], count: 0, avg: null, reviews: [], certs: ['FSSAI Lic. No. 22426358000260'],
-    story: 'At Navera, freshness begins with your order. We source fresh milk from free-roaming cared cows, around 100 km away from Chennai, and prepare your paneer only after you order.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.' });
+    story: 'At Navera, freshness begins with your order. We source fresh milk from free-roaming cared cows, around 150 km away from Chennai, and prepare your paneer only after you order.\n\nWe use only milk and natural lemon, prepare paneer in small batches and bring it fresh to your door on your community’s delivery day.\n\nOur ghee is made in small batches from pure cow milk.' });
 
   // ---- sign in ----
   const normPhone = v => /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/.exec(String(v ?? '').trim().replace(/[\s()-]/g, ''))?.[1] ?? null;
