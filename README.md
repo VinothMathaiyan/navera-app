@@ -150,6 +150,22 @@ All Supabase calls are in `public/data-supabase.js`. It answers the same request
 - Every paneer product uses `public/img/navera-paneer.webp` (alt "Fresh paneer"); every ghee product uses `public/img/navera-ghee.webp` (alt "Navera cow ghee"), shown only while `app_catalog` has an active ghee product. Same on the Home cards, the product details page and the checkout thumbnails (`photo()` in `index.html`); sizes unchanged.
 - Browser check: `node qa/check-product-photos.mjs` (DEV, signed out, nothing written; screenshots in `qa/product-photos/`).
 
+## Pay for orders in the app (December 2026)
+- **The Pay bar**, above the bottom tabs on Home, Deliveries and Account, shows one thing at a time: "Did you pay ₹565?"
+  (our UPI ID, QR or amount was copied for exactly these orders in the last 24 hours), "₹565 to pay", "Checking your payment",
+  or "Payment received" once. Only delivered orders count. With items in the cart, Home shows the cart bar instead.
+- **The Pay panel** opens from the bar, from **Pay ₹165** on an unpaid order, and from the order confirmation. Three taps:
+  Pay, Copy UPI ID, I've paid. Ordering is never blocked, and pay on delivery stays the default.
+- **I've paid** only tells the team (`app_claim_paid`, no name asked); an admin checks the UPI app and marks the orders paid.
+  It is not offered while a Pay now for the same orders is open or with the bank. No buttons or `upi://` links open a UPI app
+  directly: Google Pay blocks them.
+- **Pay now**: Cashfree (edge function `cashfree-order`), with the same checkout code as Add money
+  (`public/cashfree-checkout.js`). Orders are marked paid by the server once Cashfree says PAID; the app shows only what
+  the server's check says.
+- Files: `public/pay-rules.js` (rules, tested in `test-pay.js`), `public/pay.js` (the bar and the panel), `public/pay.css`.
+  Switches: Admin › Settings › Payments (`pay_direct_enabled`, `pay_online_enabled`). Both off: Pay shows nowhere.
+- DEV check: `node qa/check-pay-orders-dev.mjs` (Cashfree sandbox, test number 9000000001).
+
 ## Build the Android app
 The customer app (`public/`) is also an Android app, **Navera Fresh** (`in.naverafresh.app`), made with Capacitor. It runs on Supabase DEV (`DATA_SOURCE: 'supabase'` in `public/config.js`) and needs no `server.js`.
 

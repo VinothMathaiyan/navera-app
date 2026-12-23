@@ -1,0 +1,75 @@
+/* The Pay bar and the Pay panel (pay.js), and the Pay button on an unpaid order. Tap areas are at least 44 px. */
+.btn.outline{background:var(--nv-card);color:var(--nv-green-700);border:1.5px solid var(--nv-green-700)}
+.btn.outline:active{background:var(--nv-green-100)}
+/* the bar: fixed just above the bottom tabs, where the cart bar shows on Home; the page keeps room for it at its end */
+.pay-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom));z-index:4;width:calc(100% - 24px);max-width:456px;min-height:64px;padding:8px 8px 8px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--nv-green-900);color:#fff;border-radius:var(--r-card);box-shadow:0 6px 24px rgba(31,42,33,.25)}
+.pay-bar b{display:block;font-size:17px;line-height:1.3}
+.pay-bar small{display:block;font-size:13px;line-height:1.35;opacity:.9}
+.pay-bar .btn{flex:none;min-width:96px;background:#fff;color:var(--nv-green-900);font-size:16px;font-weight:700}
+.pay-bar .btn:active{background:var(--nv-green-100)}
+.pay-bar-txt{flex:1;min-width:0;min-height:48px;display:flex;flex-direction:column;justify-content:center;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left}
+button.pay-bar-txt{cursor:pointer}
+.pay-bar.quiet{min-height:52px;background:#E6EEE3;color:var(--nv-green-900);border:1px solid #d3dfcf;box-shadow:0 4px 14px rgba(31,42,33,.12)}
+.pay-bar.quiet b{font-size:15px;font-weight:600}
+.pay-bar-x{flex:none;width:44px;height:44px;border:0;background:none;color:inherit;display:grid;place-items:center;cursor:pointer;border-radius:8px}
+.pay-bar :focus-visible{outline:3px solid var(--nv-gold-500);outline-offset:2px}
+#app:has(.pay-bar){padding-bottom:calc(172px + env(safe-area-inset-bottom))}
+html:has(.pay-bar){scroll-padding-bottom:172px}
+body:has(.pay-bar) #toast{bottom:calc(168px + env(safe-area-inset-bottom))}
+/* the panel: slides up from the bottom; on wide screens a centred box */
+body:has(.pay-panel){overflow:hidden}
+.pay-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:480px;max-height:94vh;max-height:94dvh;overflow:auto;overscroll-behavior:contain;border:0;border-radius:22px 22px 0 0;background:var(--nv-bg);color:var(--nv-text);padding:10px 20px calc(16px + env(safe-area-inset-bottom));text-align:center}
+.pay-panel::backdrop{background:rgba(31,42,33,.5)}
+.pay-panel.enter{animation:pay-up .22s ease-out}
+@keyframes pay-up{from{transform:translateY(100%)}}
+.pay-head{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}
+.pay-head h2{font-size:20px;outline:none;display:flex;align-items:center;gap:8px}
+.pay-head .sheet-x{margin-right:-10px}
+.pay-ok{flex:none;width:30px;height:30px;border-radius:50%;background:var(--nv-green-700);color:#fff;display:grid;place-items:center}
+.pay-head+.btn{margin-top:16px}
+.pay-panel p{margin:10px 0}
+.pay-panel .btn{min-height:48px;font-size:16px}
+.pay-panel .pay-total{margin:0 0 6px}
+.pay-total strong{display:block;font:700 42px/1.15 'Lora',Georgia,serif;letter-spacing:-1px;color:var(--nv-green-900)}
+.pay-total span{color:var(--nv-text-muted)}
+.pay-total .linkbtn{min-width:44px;margin-left:4px;padding:0 6px;text-align:center;text-decoration:underline;font-size:15px}
+.pay-panel .pay-note{margin:6px 0 0;font-size:13.5px;color:var(--nv-text-muted)}
+.pay-panel .pay-note+.btn{margin-top:12px}
+.pay-panel .pay-or{display:flex;align-items:center;gap:10px;margin:10px 0;color:var(--nv-text-muted);font-size:14px}
+.pay-or::before,.pay-or::after{content:'';flex:1;border-top:1px solid var(--nv-border)}
+.pay-panel .pay-links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 18px;margin:6px 0 0}
+.pay-links .linkbtn{display:inline-flex;align-items:center;min-height:44px;min-width:44px;text-decoration:underline}
+.pay-panel .pay-upi{margin:4px 0 12px;padding:10px 12px;border-radius:10px;background:var(--nv-green-100);font-size:14px}
+.pay-upi b{display:block;overflow-wrap:anywhere;color:var(--nv-green-900)}
+.pay-upi span{display:block;color:var(--nv-text-muted);font-size:13.5px}
+.pay-upi.big b{font-size:22px;line-height:1.35;user-select:all;-webkit-user-select:all}
+.pay-panel .pay-big{min-height:64px;font-size:20px;margin-top:6px}
+.pay-qr{margin:2px 0 8px}
+.pay-qr img{display:block;margin:0 auto;width:190px;height:190px;object-fit:contain;border-radius:8px;border:1px solid var(--nv-border);background:#fff}
+.pay-qr figcaption{margin-top:4px;font-size:14px;font-weight:600}
+.pay-ticks{max-height:52vh;overflow:auto;margin:0 0 12px;text-align:left}
+.pay-ticks h3{font-size:14px;margin:10px 0 2px;color:var(--nv-text-muted)}
+.pay-list{list-style:none;padding:0;margin:0}
+.pay-list li+li{border-top:1px solid var(--nv-border)}
+.pay-row{display:flex;align-items:center;gap:12px;min-height:52px;cursor:pointer}
+.pay-row span{flex:1;min-width:0}
+.pay-row small{display:block;color:var(--nv-text-muted);font-size:13px}
+.pay-row input[type=checkbox]{width:22px;height:22px;flex:none;margin:0 0 0 3px;accent-color:var(--nv-green-700)}
+.pay-result{margin:10px 0 14px;padding:12px 14px;border-radius:12px;background:#fff1d1;color:#634512}
+.pay-panel .pay-result p{margin:0}
+.pay-result.pay-succeeded{background:#e6eee3;color:var(--nv-green-900)}
+.pay-result.pay-failed{padding:8px 12px;margin:0 0 10px;font-size:14px;background:#fbe9e7;color:#7a2a1f}
+.pay-panel .btn.outline+.pay-main{margin-top:8px}
+/* on an unpaid order */
+.pay-order{margin:8px 0 4px}
+.pay-order .btn.sm{height:44px;min-width:112px}
+.pay-checking{color:#855400;font-weight:600;font-size:14px}
+.past-row:has(.pay-order){flex-wrap:wrap}
+.past-row .pay-order{flex:0 0 100%;margin:0 0 12px}
+.done-pay{margin-top:12px}
+@media (min-width:768px){
+  .pay-panel{inset:0;margin:auto;height:fit-content;max-width:440px;border-radius:20px;padding:16px 24px 22px}
+  .pay-panel.enter{animation-name:pay-in}
+}
+@keyframes pay-in{from{opacity:0;transform:translateY(12px)}}
+@media (prefers-reduced-motion:reduce){.pay-panel.enter{animation:none}}

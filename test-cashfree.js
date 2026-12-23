@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
-const src = fs.readFileSync(new URL('./public/wallet.js', import.meta.url), 'utf8');
+// public/cashfree-checkout.js (opening Cashfree, shared with Pay now) runs first, as index.html loads it
+const src = fs.readFileSync(new URL('./public/cashfree-checkout.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('./public/wallet.js', import.meta.url), 'utf8');
 const dataSrc = fs.readFileSync(new URL('./public/data-supabase.js', import.meta.url), 'utf8');
 function setup({ check = [], create, sdkResult = Promise.resolve({ orderID: 'u1' }), native = true }) {
   const calls = [], listeners = {}, timers = [];
@@ -287,7 +288,7 @@ const att = (id, provider, status = 'pending') => ({ id, amount: 100, status, pr
   const { ctx, w, calls } = setup({ native: false, check: ['succeeded'] });
   const id = 'deed0000-1234-4000-8123-123456789abc';
   ctx.location = { href: 'https://example.org/?keep=1&topup=' + id + '#wallet' };
-  ctx.history = { replaceState(_, title, url) { ctx.location.href = url.href; } };
+  ctx.history = { replaceState(_, title, url) { ctx.location.href = new URL(url, ctx.location.href).href; } };
   ctx.window.NaveraData = { topupNum(value) { assert.equal(value, id); return 7; } };
   ctx.walletOn = () => false;
   ctx.resumeWebTopup();

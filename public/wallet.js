@@ -210,73 +210,27 @@ async function requestWalletStatus(w, f, path, body) {
   } finally { f.busy = false; if (walletActive(w) && w.flow === f && !w.added) render(); }
 }
 // ---- Add money by UPI through Cashfree (settings.wallet_provider = 'cashfree') ----
-// The server (edge function cashfree-topup) makes the Cashfree order and gives the app only a payment_session_id.
-// Checkout runs in Cashfree's own Android screen (capacitor-plugin-cashfree-pg, which wraps Cashfree's Android SDK), not
-// in this WebView, so the SDK itself opens GPay / PhonePe / Paytm for UPI. The wallet is credited only by the server once
-// Cashfree says PAID; this screen shows "added" only when the server's check says succeeded.
-// NAVERA_CONFIG.CASHFREE_CHECKOUT: 'web' (Cashfree's checkout page, UPI only: app buttons, UPI ID and QR) or 'upi' (the
-// SDK's own list of installed UPI apps).
-function cashfreeSdk() {
-  const cap = window.Capacitor;
-  if (!window.NAVERA_NATIVE || !cap.isPluginAvailable?.('CFPaymentGateway')) return null;
-  return cap.Plugins.CFPaymentGateway || null;
-}
+// The server (edge function cashfree-topup) makes the Cashfree order; opening Cashfree's checkout is shared with Pay now
+// (public/cashfree-checkout.js). The wallet is credited only by the server once Cashfree says PAID; this screen shows
+// "added" only when the server's check says succeeded.
+const cashfreeSdk = () => window.NaveraCashfree.sdk(); // public/cashfree-checkout.js, shared with Pay now (pay.js)
 // A native HTML dialog would make the SDK iframe inert.
 const webModalOpen = w => !window.NAVERA_NATIVE && w?.flow?.stage === 'checkout';
-let webSdk;
-function loadWebCashfree() {
-  if (window.Cashfree) return Promise.resolve(window.Cashfree);
-  if (!webSdk) webSdk = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-    script.onload = () => window.Cashfree ? resolve(window.Cashfree) : reject();
-    script.onerror = () => reject();
-    document.head.appendChild(script);
-  }).catch(() => { webSdk = null; throw new Error('Could not load Cashfree.'); });
-  return webSdk;
-}
 
 async function webCheckout(w, f, r) {
-  try {
-    const Cashfree = await loadWebCashfree();
-    if (!walletActive(w) || w.flow !== f || !f.open) return;
-    // Cashfree hides its desktop close control in narrow windows. Its frame
-    // can consume Back, so offer an explicit return outside the frame.
-    const exit = document.createElement('button');
-    exit.type = 'button';
-    exit.popover = 'manual';
-    exit.className = 'wallet-checkout-exit';
-    exit.textContent = 'Close and check payment';
-    exit.onclick = () => {
-      if (!f.open || !r.order_id) return;
-      f.open = false;
-      location.replace('/?topup=' + encodeURIComponent(r.order_id) + '#checkout-closed');
-    };
-    let result;
-    try {
-      const checkout = Cashfree({ mode: r.cf_env }).checkout({
-        paymentSessionId: r.payment_session_id, redirectTarget: '_modal',
-      });
-      document.body.appendChild(exit);
-      // The SDK appends its overlay asynchronously with the maximum z-index.
-      // A manual popover stays above it without making checkout inert.
-      exit.showPopover?.();
-      result = await checkout;
-    } finally {
-      exit.remove();
-    }
-    f.closed = !result?.paymentDetails && !result?.redirect;
-  } catch {
-    f.closed = true;
-  }
+  const done = await window.NaveraCashfree.openWeb({ sessionId: r.payment_session_id, env: r.cf_env,
+    exitHref: '/?topup=' + encodeURIComponent(r.order_id) + '#checkout-closed',
+    isOpen: () => walletActive(w) && w.flow === f && f.open && !!r.order_id, onExit: () => { f.open = false; } });
+  if (!done) return;
+  f.closed = done.closed;
   // Closing, SDK errors and successful callbacks all require server verification.
   if (w.flow === f && f.open) await cashfreeCheck(w, f);
 }
 
 function resumeWebTopup() {
   if (window.NAVERA_NATIVE || !window.NaveraData || !walletOn()) return;
-  const id = new URL(location.href).searchParams.get('topup');
-  if (!id || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return;
+  const id = window.NaveraCashfree.takeReturn('topup')?.id;
+  if (!id) return;
   nav.tab('wallet', () => {
     const w = S.wallet;
     if (w) w.returnId = id;
@@ -287,14 +241,10 @@ async function verifyWebReturn(w) {
   if (!walletActive(w) || !w.summary?.settings.enabled || !cashfreeOn(w)) return;
   const f = { cf: true, stage: 'checking', id: window.NaveraData.topupNum(w.returnId) };
   // Clean the underlying wallet entry before the dialog pushes its own history entry.
-  const url = new URL(location.href);
-  if (url.searchParams.get('topup') === w.returnId) {
-    if (url.hash === '#checkout-closed') {
-      f.closed = true;
-      url.hash = '';
-    }
-    url.searchParams.delete('topup');
-    history.replaceState(history.state, '', url);
+  const back = window.NaveraCashfree.takeReturn('topup');
+  if (back?.id === w.returnId) {
+    f.closed = back.closed;
+    history.replaceState(history.state, '', back.href);
   }
   w.returnId = null;
   openWalletFlow(f);
@@ -321,10 +271,7 @@ async function cashfreeStart(w, f) {
   f.stage = 'checkout'; f.open = true;
   if (walletActive(w)) render();
   if (!window.NAVERA_NATIVE) return webCheckout(w, f, r);
-  const session = { payment_session_id: r.payment_session_id, orderID: r.order_id, environment: r.cf_env === 'production' ? 'PRODUCTION' : 'SANDBOX' };
-  const upi = window.NAVERA_CONFIG?.CASHFREE_CHECKOUT === 'upi';
-  const pay = upi ? sdk.doUPIPayment({ session, theme: { primaryTextColor: '#1F3A26', backgroundColor: '#FFFFFF' } })
-    : sdk.doWebCheckoutPayment({ session, theme: { navigationBarBackgroundColor: '#2F5D3A', navigationBarTextColor: '#FFFFFF' } });
+  const pay = window.NaveraCashfree.openNative(sdk, { sessionId: r.payment_session_id, orderId: r.order_id, env: r.cf_env });
   // Cashfree's screen has closed, paid or not (its own result is never trusted): ask the server. The check also runs
   // when the app comes back to the front, whichever is first.
   pay.then(() => { if (w.flow === f && f.open) cashfreeCheck(w, f); },
