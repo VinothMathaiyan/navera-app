@@ -176,7 +176,7 @@ try {
   assert.match(await text(), /ghee/i, 'ghee is back once active');
   ok(5, 'no ghee anywhere without an active ghee product; back when active');
   await evaluate(`nav.open({k:'prod',kind:'paneer'})`); await until('topScreen()?.k==="prod" && !NAV.busy');
-  assert.match(await text(), /Fresh paneer made from country cow milk/); ok(8, 'product details line');
+  assert.match(await text(), /Fresh paneer made from free-roaming cow milk/); ok(8, 'product details line');
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await settle();
 
   // ---------- Checkout: a one-time order, pay after delivery ----------

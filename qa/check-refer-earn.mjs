@@ -144,7 +144,7 @@ try {
     for (const line of ['Share fresh paneer with friends. You both get ₹20.', "You get ₹20 when your friend's first order is delivered and paid. They get ₹20 off a later order too.",
       'Your reward ₹20', 'Friends joined 1', 'Earned for you 1', '937DBF', 'Share on WhatsApp', 'Copy link']) assert.ok(page.includes(line), line + ' in ' + page);
     const wa = await evaluate(q('a.btn.lnk[href^="https://wa.me/"]') + '.href');
-    assert.equal(decodeURIComponent(new URL(wa).searchParams.get('text')), "Hi! I've been getting fresh paneer from Navera Fresh – made from country cow milk and lemon, prepared only after you order. Thought you'd like it. Use my link and we both get ₹20 off a later order after your first one is delivered: https://naverafresh.in/?ref=937DBF");
+    assert.equal(decodeURIComponent(new URL(wa).searchParams.get('text')), "Hi! I've been getting fresh paneer from Navera Fresh – made from free-roaming cow milk and lemon, prepared only after you order. Thought you'd like it. Use my link and we both get ₹20 off a later order after your first one is delivered: https://naverafresh.in/?ref=937DBF");
     assert.doesNotMatch(page, /127\.0\.0\.1|localhost|supabase/i);
     ok(8, 'Refer & Earn: amounts from the server, code, WhatsApp message with the naverafresh.in link, counts, no other customer');
     await evaluate('navigator.clipboard.writeText = t => { window.__copied = t; return Promise.resolve(); }');
