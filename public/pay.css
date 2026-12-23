@@ -73,3 +73,5 @@ body:has(.pay-panel){overflow:hidden}
 }
 @keyframes pay-in{from{opacity:0;transform:translateY(12px)}}
 @media (prefers-reduced-motion:reduce){.pay-panel.enter{animation:none}}
+.done-bar .btn+.btn{margin-top:8px}
+.pay-panel .pay-main+.btn.outline{margin-top:8px}

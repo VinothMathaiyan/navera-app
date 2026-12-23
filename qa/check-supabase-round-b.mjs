@@ -217,7 +217,7 @@ try {
   const p200 = await evaluate('S.cat.products.flatMap(p=>p.variants).find(v=>v.price===165).id');
   await evaluate(`S.cart={${p200}:1};saveCart();nav.tab("shop")`); await until('S.tab==="shop" && !NAV.busy'); await settle();
   await tap('header [data-a="open"]'); await until('topScreen()?.k==="co"'); await settle();
-  assert.equal(await evaluate('S.co.pay'), 'cod', 'Pay on delivery is the default');
+  assert.equal(await evaluate('S.co.pay'), 'cod', 'Pay after delivery is the default');
   assert.match(await text(`[data-a="pay"][data-p="wallet"]`), new RegExp(`Pay from wallet \\(${inr(afterAdd.available)} available\\) Deducted after delivery\\.`));
   await tap('[data-a="pay"][data-p="wallet"]'); await until('S.co.pay==="wallet"');
   await shot('08-checkout-wallet', '[data-a="pay"][data-p="wallet"]');
@@ -244,7 +244,7 @@ try {
   assert.ok(qty * ghee.price > released.available, 'the test order is larger than the wallet');
   const date = await evaluate('S.slots[0].date');
   assert.equal(await evaluate(`api('/orders','POST',{date:${JSON.stringify(date)},items:[{variant_id:${ghee.id},qty:${qty}}],pay:'wallet',client_ref:crypto.randomUUID()}).then(()=>'placed',e=>e.message)`),
-    'Your wallet does not cover this order. Add money or choose pay on delivery.');
+    'Your wallet does not cover this order. Add money or choose pay after delivery.');
   console.log('A wallet order larger than available is refused with the database message');
 
   // 7. Checkout with the wallet short: tapping Wallet opens Add money; once the money is in, Wallet is selected

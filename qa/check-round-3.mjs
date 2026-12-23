@@ -179,7 +179,7 @@ try {
   assert.match(await text(), /Fresh paneer made from country cow milk/); ok(8, 'product details line');
   await evaluate('nav.back()'); await until('!topScreen() && !NAV.busy'); await settle();
 
-  // ---------- Checkout: a one-time order, pay on delivery ----------
+  // ---------- Checkout: a one-time order, pay after delivery ----------
   const paneer = await evaluate('S.cat.products.find(p=>p.kind==="paneer").variants[0].id');
   await evaluate(`S.cart={}; saveCart(); S.co.mode='once'; render()`);
   await tap(`.pcard [data-a="qty"][data-id="${paneer}"][data-d="1"]`); await until(`S.cart[${paneer}]>=1`);
@@ -187,7 +187,7 @@ try {
   await evaluate(`pickFreq('once')`); await settle();
   if (await evaluate('!!addToDay()')) await tap(`.chip[data-a="date"]`); // another day, so the deadline line shows
   await settle();
-  assert.equal(await text('[data-a="pay"][data-p="cod"]'), 'Pay on delivery — UPI or cash'); ok(11, 'payment label');
+  assert.equal(await text('[data-a="pay"][data-p="cod"]'), 'Pay after delivery UPI or cash'); ok(11, 'payment label');
   const dateCard = await text('.ccard:nth-of-type(3)');
   assert.match(dateCard, /Order or change by [A-Z][a-z]{2}, \d{1,2}:\d\d [ap]m\. Freshly prepared for your order\. Evening delivery\. We'll confirm the time on WhatsApp\./, dateCard);
   ok(12, '"Evening delivery. We\'ll confirm the time on WhatsApp." under the date'); ok(13, '"Order or change by <Day>, <time>" with the real cutoff');
@@ -254,7 +254,7 @@ try {
     await tap('.ctabar .btn'); planMade = true; await until('topScreen()?.k==="done"'); await settle();
     const done = await text('.done-next'), name = await evaluate(`variant(${paneer}).pname+' '+variant(${paneer}).label`);
     const day = await evaluate(`weekdayOf(S.done.date)`), ds = await evaluate('DS(S.done.date)');
-    assert.equal(done, `1 × ${name}, every ${day}. First delivery ${ds}. Pay on delivery.`);
+    assert.equal(done, `1 × ${name}, every ${day}. First delivery ${ds}. Pay after delivery.`);
     assert.equal(await text('.done-info'), 'Manage, skip or pause your weekly deliveries from Deliveries.');
     await both('06-weekly-plan-started');
     ok(19, `confirmation: "${done}"`); ok(20, 'info line on the confirmation');

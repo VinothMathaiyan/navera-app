@@ -292,10 +292,10 @@ function moveStoppedPlans(uid = null, why = 'stopped') {
   }
 }
 
-// A weekly delivery the wallet could not pay went to pay on delivery (wallet_short). Once the wallet covers it again and
+// A weekly delivery the wallet could not pay went to pay after delivery (wallet_short). Once the wallet covers it again and
 // it is not yet being prepared, it goes back to the wallet, oldest first, and the "wallet was short" notice disappears.
 // Never on or after its delivery day: by then it is on the owner's cash list, and switching it could charge it twice.
-// Only while the plan itself still pays from the wallet: a customer who switched it to Pay on delivery keeps that.
+// Only while the plan itself still pays from the wallet: a customer who switched it to Pay after delivery keeps that.
 function reclaimShort(uid) {
   const short = () => q(`select o.id, o.total from orders o join subs s on s.id=o.sub_id where o.user_id=? and o.wallet_short=1 and o.paid=0
     and o.status='placed' and o.date>? and s.pay_method='wallet' order by o.date, o.id`, uid, today());
@@ -602,7 +602,7 @@ function checkWalletRaise(u, s, rows, extraTotal = 0) {
   if (s.pay_method !== 'wallet') return;
   const now = subOut(s).per_delivery, next = perDelivery(rows) + extraTotal;
   if (next > now && !walletCovers(u, next))
-    bad(`Your wallet does not cover one delivery at ₹${next}. Add money, or switch your plan to pay on delivery.`, 402);
+    bad(`Your wallet does not cover one delivery at ₹${next}. Add money, or switch your plan to pay after delivery.`, 402);
 }
 // Weekly plans hold paneer only; ghee is ordered when needed. A plan that already holds ghee keeps it (it can be lowered, never raised).
 const kindOf = vid => one('select p.kind from variants v join products p on p.id=v.product_id where v.id=?', vid)?.kind;
@@ -633,7 +633,7 @@ R('POST', '/api/subs', 'user', c => {
   const rows = weeklyRows(items), extra = c.b.extra?.length ? priceItems(c.b.extra) : [];
   const method = pay === 'wallet' ? 'wallet' : 'cod';
   if (method === 'wallet' && !walletCovers(c.u, subTotal(rows) - subDiscount(subTotal(rows)) + subTotal(extra)))
-    bad('Your wallet does not cover the first delivery. Choose Pay on delivery or add money.', 402);
+    bad('Your wallet does not cover the first delivery. Choose Pay after delivery or add money.', 402);
   const r = tx(() => {
     const sid = run('insert into subs(user_id,start_date,every,pay_method) values(?,?,?,?)', c.u.id, date, 1, method).lastInsertRowid;
     setSubItems(sid, rows);
@@ -701,7 +701,7 @@ R('PUT', '/api/subs/(\\d+)', 'user', c => {
   const pay = c.b.pay === undefined ? s.pay_method : c.b.pay === 'wallet' ? 'wallet' : 'cod';
   const rows = c.b.items ? weeklyRows(c.b.items, planItems(s.id)) : null;
   if (pay === 'wallet' && s.pay_method !== 'wallet' && !walletCovers(c.u, rows ? perDelivery(rows) : subOut(s).per_delivery))
-    bad('Your wallet does not cover one delivery. Add money first, or keep Pay on delivery.', 402);
+    bad('Your wallet does not cover one delivery. Add money first, or keep Pay after delivery.', 402);
   if (rows) checkWalletRaise(c.u, { ...s, pay_method: pay }, rows);
   if (c.b.every !== undefined && Number(c.b.every) !== 1) bad('Plans are weekly. Choose every week.');
   if (c.b.status !== undefined && !['active', 'paused', 'cancelled'].includes(c.b.status)) bad('Invalid status');
@@ -729,7 +729,7 @@ R('POST', '/api/orders/pay/create', 'user', async c => {
   const rows = priceItems(items), amount = subTotal(rows);
   if (!rzpOn) {
     if (DEV) return { test: true, amount };
-    bad('Online payments are not switched on yet. Choose Pay on delivery.', 503);
+    bad('Online payments are not switched on yet. Choose Pay after delivery.', 503);
   }
   const r = await fetch(RZP.base + '/orders', {
     method: 'POST',

@@ -176,12 +176,12 @@ try {
   await evaluate(`pickFreq('once')`); await settle();
   await tap('[data-a="pay"][data-p="cod"]'); await settle();
   const sum = () => text('.ccard:has(.sumline)');
-  assert.match(await sum(), new RegExp(`Referral reward −₹20 Total to pay on delivery ₹${price - 20} Don't use now`));
+  assert.match(await sum(), new RegExp(`Referral reward −₹20 Total to pay after delivery ₹${price - 20} Don't use now`));
   assert.match(await text('.ctabar'), new RegExp(`Place order · ₹${price - 20}`));
-  ok(10, `checkout: "Referral reward −₹20", "Total to pay on delivery ₹${price - 20}"${OFF ? ' (switched off: earned rewards still usable)' : ''}`);
+  ok(10, `checkout: "Referral reward −₹20", "Total to pay after delivery ₹${price - 20}"${OFF ? ' (switched off: earned rewards still usable)' : ''}`);
   await both(pfx + '05-checkout-reward', '.reward-line');
   await tap('[data-a="togglereward"]'); await settle();
-  assert.match(await sum(), new RegExp(`Referral reward Saved for later Total to pay on delivery ₹${price} Use my ₹20 reward`));
+  assert.match(await sum(), new RegExp(`Referral reward Saved for later Total to pay after delivery ₹${price} Use my ₹20 reward`));
   ok(10, '"Don\'t use now" keeps it for later');
   if (!OFF) await shot('06-checkout-dont-use', '.reward-line');
   await tap('[data-a="togglereward"]'); await settle();
