@@ -53,7 +53,7 @@ async function connect(debug) {
     else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console.error: ' + m.params.args.map(a => a.value ?? a.description).join(' '));
     // Cashfree's own sandbox page logs its own network noise and manifest warnings about Google Pay (this app has no serviceworker entry and no PaymentRequest); anything from our page is a real error
     else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && m.params.entry.source !== 'network' && !/cashfree/i.test(m.params.entry.url || '')
-      && !/"serviceworker" must be a dictionary|Unable to download payment manifest "https:\/\/tez\.google\.com/.test(m.params.entry.text)) errors.push('log: ' + m.params.entry.text);
+      && !/"serviceworker" must be a dictionary|Unable to download payment manifest "https:\/\/(tez\.google\.com|cred-web-stg\.dreamplug\.in)/.test(m.params.entry.text)) errors.push('log: ' + m.params.entry.text);
   };
   const cdp = (method, params = {}) => new Promise((ok, no) => { calls.set(++id, [ok, no]); socket.send(JSON.stringify({ id, method, params })); });
   const evaluate = async expression => {
