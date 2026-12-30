@@ -342,8 +342,8 @@ a.mrow{text-decoration:none}
 .wallet-hold{font-size:13.5px;color:var(--nv-text-muted);margin:6px 2px 0;line-height:1.45}
 .ctabar .note{text-align:center;font-size:12.5px;color:var(--nv-text-muted);margin-top:6px}
 /* round 3: policy links, the flat nudge, the delivery-time line, the plan summary, Change day */
-.social-links{display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:0 14px;margin:6px 16px 0;font-size:13px;color:var(--nv-text-muted)}
-.social-links a{color:var(--nv-green-700);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px}
+.social-links{display:flex;justify-content:center;gap:12px;margin:6px 16px 0}
+.social-links a{color:var(--nv-green-700);display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px}
 .policy-links{display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:0 2px;margin:14px 16px 4px;font-size:13px;color:var(--nv-text-muted)}
 .policy-links a{color:var(--nv-text-muted);display:inline-flex;align-items:center;min-height:32px;padding:0 4px}
 .flat-nudge{margin-top:8px;font-size:13.5px;color:var(--nv-text-muted)}
@@ -604,7 +604,7 @@ const hasGhee = () => !!S.cat?.products.some(p => p.kind === 'ghee');
 const SITE = 'https://naverafresh.in';
 // Navera's own pages; the website footer (navera/app/business.js) holds the same two addresses
 const SOCIAL = [['Facebook', 'facebook', 'https://www.facebook.com/profile.php?id=61596946350719'], ['Instagram', 'instagram', 'https://www.instagram.com/naverafresh/']];
-const socialLinks = () => `<nav class="social-links" aria-label="Follow Navera"><span>Follow us</span>${SOCIAL.map(([t, i, u]) => `<a href="${u}" target="_blank" rel="noopener">${ICO[i](18)}${t}</a>`).join('')}</nav>`;
+const socialLinks = () => `<nav class="social-links" aria-label="Follow Navera">${SOCIAL.map(([t, i, u]) => `<a href="${u}" target="_blank" rel="noopener" aria-label="Navera on ${t}">${ICO[i](22)}</a>`).join('')}</nav>`;
 const policyLinks = pages => `<nav class="policy-links" aria-label="Policies">${pages.map(([t, p]) => `<a href="${SITE}/${p}" target="_blank" rel="noopener">${t}</a>`).join('<span aria-hidden="true"> · </span>')}</nav>`;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
