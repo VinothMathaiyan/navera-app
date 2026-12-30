@@ -126,7 +126,9 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
   let insets = true;
   try { await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 24, topMax: 24, bottom: 16, bottomMax: 16 } }); } catch { insets = false; }
-  await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && !!' + q('.pcard')); await settle();
+  await cdp('Page.navigate', { url: origin }); await until('typeof S!=="undefined" && !!S.cat && S.loginOpen && topScreen()?.first && !!' + q('#phone')); await settle();
+  await shot('00-sign-in-first');
+  await tap('[data-a="browse"]'); await until('!S.loginOpen && !NAV.busy && !!' + q('.pcard')); await settle();
 
   // 3. Supabase mode with no server; status bar
   assert.equal(await evaluate('SUPA && NaveraData.source'), 'supabase');

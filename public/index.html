@@ -872,7 +872,7 @@ function applyNav(tab, L, d, how) {
       const field = document.querySelector('.area-field');
       if (field) return field.scrollIntoView({ block: 'start' }); // scrolled only: focus would open the list and the keyboard
     }
-    document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', login: '#phone',
+    document.querySelector({ detail: '[data-a="closedetail"]', prod: '#product-title', login: top?.first ? null : '#phone', // the app's first screen: no keyboard until the box is tapped
       manage: 'dialog.manage [data-a="subqty"],dialog.manage .sheet-x', dayreq: 'dialog.dayreq [data-a="drday"]', qtop: 'dialog.qtop .sheet-x', delacct: 'dialog.delacct .sheet-x', cancelplan: 'dialog.cancelplan [data-a="keepplan"]' }[top?.k] || null)?.focus();
   } else if (how === 'back') {
     const closed = before[NAV.L.length]; // the lowest layer that closed knows where its screen was scrolled and what opened it
@@ -882,7 +882,8 @@ function applyNav(tab, L, d, how) {
 }
 function logout(then = null) {
   payForget(); // what this phone noted about paying
-  S.co.picked = S.co.dateTouched = false; S.co.mode = 'once'; setTimeout(() => loadGuestSlots().then(render), 0);
+  S.co.picked = S.co.dateTouched = false; S.co.mode = 'once'; setTimeout(() => loadGuestSlots().then(renderUnderLogin), 0);
+  if (window.NAVERA_NATIVE) then ||= openWelcome;
   if (SUPA) NaveraData.signOut();
   S.token = ''; S.me = null; S.orders = []; S.subs = []; S.slots = []; S.slotsReady = false; S.guestSlots = null; S.wallet = null; S.cart = {}; saveCart(); localStorage.removeItem('nv_token'); S.step = 1;
   S.dayReqSent = false; S.changeDay = null; S.dlMore = false; // the next person on this phone starts fresh
@@ -917,7 +918,11 @@ async function load() {
     const first = !S.cat;
     [S.cat, S.trust] = await Promise.all([api('/catalog'), api('/trust')]);
     if (first) S.co.pay = 'cod'; // openCheckout picks the real default once the customer's orders are known
-    if (!S.token) { S.loading = false; render(); await loadGuestSlots(); return render(); }
+    if (!S.token) {
+      S.loading = false;
+      if (first && window.NAVERA_NATIVE && NAV.tab === 'shop' && !topLayer()) openWelcome(); else render();
+      await loadGuestSlots(); return renderUnderLogin();
+    }
     await refresh();
     S.loading = false;
     if (!S.me.community_id) nav.open({ k: 'sub', s: 'profile' }); else render();
@@ -927,6 +932,11 @@ async function load() {
   } catch (e) { S.loading = false; render(); if (!e.offline) throw e; }
   finally { appReady(); }
 }
+// The Android app starts at sign-in while nobody is signed in, and returns there after signing out; "Look around first"
+// closes it. The website never does this: its visitors are often new, so they see the products first.
+function openWelcome() { S.step = 1; S.loginMsg = ''; nav.open({ k: 'login', first: true }); }
+// a redraw would clear a number being typed on the sign-in screen; closing that screen draws what is under it anyway
+const renderUnderLogin = () => { if (!S.loginOpen) render(); };
 // The app has its first screen: a push tapped while the app was closed can open what it is about.
 let appReady; const appStarted = new Promise(ok => { appReady = ok; });
 // "Try again" on the offline message: reload the data behind the screen that is open.
@@ -1002,7 +1012,7 @@ function loginView() {
   ${layerOf('login')?.from === 'co' // opened from checkout: back to Home with the cart kept, or order on WhatsApp instead
     ? `<p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" data-to="shop" class="muted">Back to shop. Your cart is saved.</a></p>
     <p style="text-align:center;margin-top:4px"><a href="${waLink(waOrderText())}" target="_blank" rel="noopener" class="lnk-sm">Order on WhatsApp instead</a></p>`
-    : `<p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" class="muted">Continue browsing without signing in</a></p>`}
+    : `<p style="text-align:center;margin-top:${S.step === 1 ? 18 : 6}px"><a href="#" data-a="browse" class="muted">${layerOf('login')?.first ? 'Look around first' : 'Continue browsing without signing in'}</a></p>`}
   ${S.step === 1 ? '' : '<div class="err" id="err" role="alert"></div>'}
   ${policyLinks([['Terms', 'terms'], ['Refunds', 'refunds'], ['Delivery', 'delivery'], ['Contact', 'contact']])}</div>`; // the phone screen has its own, under Send code
 }

@@ -38,7 +38,7 @@ async function open(w, href = 'https://preview.example/') {
     document: { hidden: false, visibilityState: 'visible', activeElement: null, addEventListener() {}, getElementById: id => nodes[id] ||= el(), querySelector: () => null, querySelectorAll: () => [],
       createElement: el, body: el(), head: el(), documentElement: el() },
   };
-  ctx.window = ctx;
+  ctx.window = ctx; if (w.native) ctx.Capacitor = { isNativePlatform: () => true, Plugins: {} }; // platform.js then says it is the app
   ctx.Cashfree = () => ({ checkout: o => { w.calls.push(['checkout', o.paymentSessionId]); return w.checkout(o); } });
   const due = () => w.orders.filter(o => !o.paid && o.total > 0);
   ctx.NaveraData = { source: 'supabase', hasSession: async () => w.signedIn, signOut: async () => {}, api: async (path, m, b) => {
@@ -211,4 +211,14 @@ const PLACED = /Your order is placed\. You can pay now or after delivery\./;
 }
 for (const f of ['index.html', 'pay.js', 'wallet.js', 'data-supabase.js']) assert.doesNotMatch(read(f), /pay(ment due)? on delivery|Pay now or by UPI/i, f);
 console.log('PASS wording: no "Pay on delivery" left in the app');
+{ // signed out: the Android app opens at sign-in, the website at the products
+  const c = await open(world({ signedIn: false, native: true }));
+  assert.equal(c.S.loginOpen, true); assert.match(words(c.loginView()), /Look around first/);
+  c.act.browse({}); await flush(); assert.equal(c.S.loginOpen, false); assert.equal(c.S.tab, 'shop');
+  const site = await open(world({ signedIn: false })); assert.equal(site.S.loginOpen, false);
+  const w = world({ native: true }), app = await open(w); assert.equal(app.S.loginOpen, false, 'signed in: straight to the products');
+  w.signedIn = false; app.logout(); await flush(); assert.equal(app.S.loginOpen, true, 'after signing out');
+  const web = await open(world()); web.logout(); await flush(); assert.equal(web.S.loginOpen, false);
+  console.log('PASS sign-in first: only in the Android app, only while signed out');
+}
 process.exit(0);
