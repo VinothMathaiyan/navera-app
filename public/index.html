@@ -342,6 +342,8 @@ a.mrow{text-decoration:none}
 .wallet-hold{font-size:13.5px;color:var(--nv-text-muted);margin:6px 2px 0;line-height:1.45}
 .ctabar .note{text-align:center;font-size:12.5px;color:var(--nv-text-muted);margin-top:6px}
 /* round 3: policy links, the flat nudge, the delivery-time line, the plan summary, Change day */
+.social-links{display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:0 14px;margin:6px 16px 0;font-size:13px;color:var(--nv-text-muted)}
+.social-links a{color:var(--nv-green-700);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px}
 .policy-links{display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:0 2px;margin:14px 16px 4px;font-size:13px;color:var(--nv-text-muted)}
 .policy-links a{color:var(--nv-text-muted);display:inline-flex;align-items:center;min-height:32px;padding:0 4px}
 .flat-nudge{margin-top:8px;font-size:13.5px;color:var(--nv-text-muted)}
@@ -578,6 +580,8 @@ const ICO = {
   'check': (s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
   'bell': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
   'file-text': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>`,
+  'facebook': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>`,
+  'instagram': (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><path d="M17.5 6.5h.01"/></svg>`,
   'award': (s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>`
 };
 
@@ -598,6 +602,9 @@ const deadlineText = iso => NaveraDates.deadlineText(iso);
 const hasGhee = () => !!S.cat?.products.some(p => p.kind === 'ghee');
 // Policy pages on the website; on Android they open in the browser (public/native.js)
 const SITE = 'https://naverafresh.in';
+// Navera's own pages; the website footer (navera/app/business.js) holds the same two addresses
+const SOCIAL = [['Facebook', 'facebook', 'https://www.facebook.com/profile.php?id=61596946350719'], ['Instagram', 'instagram', 'https://www.instagram.com/naverafresh/']];
+const socialLinks = () => `<nav class="social-links" aria-label="Follow Navera"><span>Follow us</span>${SOCIAL.map(([t, i, u]) => `<a href="${u}" target="_blank" rel="noopener">${ICO[i](18)}${t}</a>`).join('')}</nav>`;
 const policyLinks = pages => `<nav class="policy-links" aria-label="Policies">${pages.map(([t, p]) => `<a href="${SITE}/${p}" target="_blank" rel="noopener">${t}</a>`).join('<span aria-hidden="true"> · </span>')}</nav>`;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1130,7 +1137,8 @@ function shopView() {
       <div><b>${PLAN_NAME}</b><div style="font-size:14px;color:var(--nv-green-900);margin-top:2px">${pct ? `Save ${pct}% on paneer every week. ` : ''}Skip or pause by ${dayBefore()}.</div></div>
       <button class="btn sm" data-a="startweekly">Order weekly</button></div></section>` : '';
   return loc + refBanner() + walletNotice() + strip + again + sub + `<div class="pad" style="margin:4px 0 10px"><h2 id="products" tabindex="-1">Shop our products</h2></div>` + S.cat.products.map(productCard).join('')
-    + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`;
+    + `<p class="trustline">${ICO['shield-check'](16)}<span>FSSAI licensed</span> · <a href="#" data-a="goto" data-t="account" data-s="farm">Our farm &amp; promise ›</a></p>`
+    + socialLinks();
 }
 
 // Home: "Your friend invited you" for someone who came through a friend's link (signed out), or a referred customer
@@ -2113,6 +2121,7 @@ function contactView() {
     <a class="num" href="tel:+${WA_NUM}">${WA_SHOW}</a>
     <a class="btn lnk" style="margin-top:18px;margin-bottom:10px" href="${waLink('Hi Navera, I need help with my order.')}" target="_blank" rel="noopener">Chat on WhatsApp</a>
     <a class="btn btn-secondary lnk" href="tel:+${WA_NUM}">Call us</a>
+    ${socialLinks()}
   </div>`;
 }
 
