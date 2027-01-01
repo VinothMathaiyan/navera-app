@@ -421,6 +421,7 @@ a.mrow{text-decoration:none}
 .past-main{flex:1;min-width:0;min-height:52px;padding:10px 0;background:none;border:0;font:inherit;font-size:14px;line-height:1.4;color:var(--nv-text-muted);text-align:left;cursor:pointer}
 .past-main b{color:var(--nv-text);font-weight:600}
 .past-row.cancelled .past-main{opacity:.6}
+.past-paid{display:inline-flex;align-items:center;gap:3px;vertical-align:bottom;color:var(--nv-green-700);font-weight:600}
 .past-cancel{background:#eceeea;color:var(--nv-text-muted)}
 .btn.sm.past-rate{height:36px;padding:0 14px;flex:none}
 .past-stars{display:inline-flex;flex:none;color:#805715}
@@ -657,8 +658,8 @@ const COPY = {
   refundByHand: 'Message us about your refund',
   paidCancel: 'Already paid. To cancel, message us on WhatsApp.',
   checkingCancel: 'To cancel, message us on WhatsApp.',
-  terms: () => `You can cancel an unpaid order by ${dayBefore()}. If you paid from your wallet, the money goes back to your wallet. If you paid by UPI or cash, message us on WhatsApp and we'll refund you within 7 days.`,
-  termsNoWallet: () => `You can cancel an unpaid order by ${dayBefore()}. If you paid by UPI or cash, message us on WhatsApp and we'll refund you within 7 days.`
+  terms: () => `You can cancel an order you haven't paid for by ${dayBefore()}. If you paid from your wallet, the money goes back to your wallet. If you paid by UPI or cash, message us on WhatsApp and we'll refund you within 7 days.`,
+  termsNoWallet: () => `You can cancel an order you haven't paid for by ${dayBefore()}. If you paid by UPI or cash, message us on WhatsApp and we'll refund you within 7 days.`
 };
 const D = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const T = iso => new Date(iso).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
@@ -1550,7 +1551,7 @@ function delAcctSheet() {
   else if (!c.can_delete) {
     const why = [];
     if (c.open_orders > 0) why.push('You have an order that is not delivered yet. Please wait until it is delivered, or cancel it.');
-    if (c.amount_due > 0) why.push(`${inr(c.amount_due)} is still due for delivered orders. Please pay it first.`);
+    if (c.amount_due > 0) why.push(`${inr(c.amount_due)} is left to pay for delivered orders. Once it's paid, you can delete your account.`);
     if (c.wallet_balance > 0) why.push(`You still have ${inr(c.wallet_balance)} in your wallet. Message us on WhatsApp and we'll refund it. Then you can delete your account.`);
     if (!why.length) why.push('Your account cannot be deleted right now. Please message us on WhatsApp.');
     body = `<ul class="delacct-why">${why.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
@@ -1765,8 +1766,8 @@ const STEPS_PANEER = ['Confirmed', 'Milk sourced', 'Freshly prepared & packed', 
 const STEPS_GHEE = ['Confirmed', 'Packed', 'Out for delivery', 'Delivered']; // ghee is held in ready stock, so no milk sourcing step
 const isGheeOnly = o => (o.detail || []).length > 0 && o.detail.every(l => l.kind === 'ghee');
 const payText = o => o.sample ? 'Free sample' : o.status === 'cancelled' ? (o.wallet_refunded ? COPY.refunded : NaveraDeliveries.paidElsewhere(o) ? COPY.refundByHand : 'No payment due') : o.paid ? (o.pay_method === 'wallet' ? 'Paid from wallet' : o.paid_by === 'cash' ? 'Paid in cash' : 'Paid online') : o.pay_method === 'wallet'
-  ? (o.status === 'delivered' ? 'Wallet payment outstanding' : 'Held in wallet')
-  : o.status === 'delivered' ? 'Payment due' : 'Pay after delivery';
+  ? (o.status === 'delivered' ? 'To pay' : 'Held in wallet')
+  : o.status === 'delivered' ? 'To pay' : 'Pay after delivery';
 function tracker(o) {
   const ghee = isGheeOnly(o), steps = ghee ? STEPS_GHEE : STEPS_PANEER;
   const i = ghee ? [0, 0, 1, 2, 3][IDX[o.status] ?? 0] : IDX[o.status] ?? 0;
@@ -1798,7 +1799,7 @@ function pastRow(o) {
     : o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` // a rating without its stars (local mode)
     : `<button class="btn ghost sm past-rate" data-a="rate" data-o="${o.id}" aria-label="Rate order ${oNo(o)}">Rate</button>`;
   return `<li class="past-row${cancelled ? ' cancelled' : ''}"><button type="button" class="past-main" data-a="detail" data-o="${o.id}">
-    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${o.sample ? 'Free sample' : inr(o.total)}${o.reward ? ` (${inr(o.reward)} reward)` : ''}${cancelled || o.sample ? '' : ` · ${o.paid ? 'Paid' : 'Unpaid'}`}</button>${end}${cancelled ? '' : payBtn(o)}</li>`;
+    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${o.sample ? 'Free sample' : inr(o.total)}${o.reward ? ` (${inr(o.reward)} reward)` : ''}${cancelled || o.sample ? '' : o.paid ? ` · <span class="past-paid">${ICO.check(14)}Paid</span>` : ' · To pay'}</button>${end}${cancelled ? '' : payBtn(o)}</li>`;
 }
 function pastSection() {
   const done = S.orders.filter(o => o.status === 'delivered').sort(byNewest).slice(0, 5);
@@ -1810,7 +1811,7 @@ function pastSection() {
 }
 // One card per month: its name, what was paid and what is still due, then its orders
 function monthCard(m) {
-  const sums = [m.paid ? `${inr(m.paid)} paid` : '', m.due ? `${inr(m.due)} due` : ''].filter(Boolean).join(' · ');
+  const sums = [m.paid ? `${inr(m.paid)} paid` : '', m.due ? `${inr(m.due)} to pay` : ''].filter(Boolean).join(' · ');
   return `<section class="card past-card"><div class="pb"><h2 class="plan-title">${MY(m.month)}</h2>${sums ? `<p class="muted">${sums}</p>` : ''}
     <ul class="past-list">${m.orders.map(pastRow).join('')}</ul></div></section>`;
 }

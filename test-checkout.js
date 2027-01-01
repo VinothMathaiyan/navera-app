@@ -206,7 +206,7 @@ const PLACED = /Your order is placed\. You can pay now or after delivery\./;
   w.check = ['failed']; c.act.payplaced({ o: 1 }); await flush(); assert.equal(count(w, 'checkout'), 1);
   const w2 = world({ online: false }), c2 = await open(w2); await checkout(c2); await c2.act.place(); await flush();
   assert.match(words(c2.donePage()), /View in Deliveries$/); assert.doesNotMatch(words(c2.donePage()), /Pay now/);
-  assert.equal(c.payText({ status: 'placed', pay_method: 'cod' }), 'Pay after delivery'); assert.equal(c.payText({ status: 'delivered', pay_method: 'cod' }), 'Payment due');
+  assert.equal(c.payText({ status: 'placed', pay_method: 'cod' }), 'Pay after delivery'); assert.equal(c.payText({ status: 'delivered', pay_method: 'cod' }), 'To pay');
   console.log('PASS order confirmed: View in Deliveries, then Pay now only when it is on');
 }
 for (const f of ['index.html', 'pay.js', 'wallet.js', 'data-supabase.js']) assert.doesNotMatch(read(f), /pay(ment due)? on delivery|Pay now or by UPI/i, f);
