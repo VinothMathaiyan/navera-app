@@ -3032,6 +3032,8 @@ document.addEventListener('click', e => {
   e.preventDefault(); act[el.dataset.a]?.(el.dataset, el);
 });
 const pollOrders = () => S.token && S.me && S.tab === 'deliveries' && !S.pay && !S.manage && !S.review && !S.detail && !S.confirmOrder && !S.skipAsk && !S.cancelPlan && !S.dayReq && !S.wallet;
+// the bell's count too, on every tab, so a message about an order shows while the page stays open (a browser gets no push)
+setInterval(() => { if (!document.hidden) loadBell(); }, 30000);
 setInterval(() => { if (pollOrders()) refresh().then(() => { if (pollOrders()) render(); }).catch(() => {}); else syncBalance(); }, 30000);
 // The Wallet badge follows the balance on every tab: a delivery debit or a refund made on the server shows within 30 s,
 // and at once when the app comes back to the front. Nothing is redrawn while a screen or sheet is open or the amount is being typed.
