@@ -29,5 +29,18 @@
   // Home's one line for that date: "On the way" once an order is out for delivery, "Being prepared" once it is too late to
   // change, otherwise "Next delivery". open: the date can still be changed (the app's dayOpen).
   const homeLabel = (d, open) => d.orders.some(o => o.status === 'out') ? 'On the way' : open ? 'Next delivery' : 'Being prepared';
-  root.NaveraDeliveries = { isPast, paidElsewhere, canCancel, upcomingDays, isComing, homeLabel };
+  // See all, month by month in the order given (newest first): what was paid and what is still due for the month's delivered
+  // orders. Cancelled orders and free samples are listed but never counted.
+  function byMonth(orders) {
+    const out = [];
+    for (const o of orders) {
+      const month = String(o.date).slice(0, 7);
+      let m = out.find(x => x.month === month);
+      if (!m) out.push(m = { month, paid: 0, due: 0, orders: [] });
+      m.orders.push(o);
+      if (o.status === 'delivered' && !o.sample) m[o.paid ? 'paid' : 'due'] += Number(o.total) || 0;
+    }
+    return out;
+  }
+  root.NaveraDeliveries = { byMonth, isPast, paidElsewhere, canCancel, upcomingDays, isComing, homeLabel };
 })(globalThis);

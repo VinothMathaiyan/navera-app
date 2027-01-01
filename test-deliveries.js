@@ -76,4 +76,15 @@ assert.equal(homeLabel(dayWith('made'), false), 'Being prepared', 'too late to c
 assert.equal(homeLabel(dayWith('sourced'), false), 'Being prepared');
 assert.equal(homeLabel(dayWith('out'), false), 'On the way', 'out for delivery');
 assert.equal(homeLabel({ date: '2026-12-26', plan: [{}], off: [], orders: [] }, false), 'Being prepared', 'weekly date past its cutoff');
+
+// ---- See all, month by month: paid and due count delivered orders only, never a cancelled one or a free sample ----
+const { byMonth } = globalThis.NaveraDeliveries;
+const months = byMonth([
+  { date: '2026-12-26', status: 'cancelled', paid: 1, total: 165 },
+  { date: '2026-12-19', status: 'delivered', paid: 0, total: 165 },
+  { date: '2026-12-12', status: 'delivered', paid: 1, total: 330 },
+  { date: '2026-11-06', status: 'delivered', paid: 0, total: 0, sample: true },
+]);
+assert.deepEqual(months.map(m => [m.month, m.paid, m.due, m.orders.length]), [['2026-12', 330, 165, 3], ['2026-11', 0, 0, 1]]);
+assert.deepEqual(byMonth([]), []);
 console.log('deliveries: all checks passed');
