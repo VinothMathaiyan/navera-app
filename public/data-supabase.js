@@ -200,15 +200,17 @@
   async function orders() {
     if (!cat) await catalog();
     const r = await sb.from('orders')
-      .select('id,reference,delivery_date,status,total,reward_discount,payment_choice,payment_status,payment_method,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id,rating),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
+      .select('id,reference,delivery_date,status,order_type,total,reward_discount,payment_choice,payment_status,payment_method,subscription_id,wallet_short,created_at,sourced_at,prepared_at,dispatched_at,delivered_at,reviews(id,rating),order_items(product_id,quantity,unit_price,weight_grams,products(name,kind,unit))')
       .order('delivery_date', { ascending: false }).order('created_at', { ascending: false }).limit(100); // Past deliveries › See all lists these
     if (r.error) raise(r.error, r.status);
     return r.data.map(o => {
-      const detail = (o.order_items || []).map(i => ({ qty: i.quantity, price: Number(i.unit_price), name: productName(i.products?.name || 'Item'),
+      const detail = (o.order_items || []).map(i => ({ qty: i.quantity, price: Number(i.unit_price), name: productName(i.products?.name || 'Fresh Paneer'), // a pack no longer sold (100 g) is hidden from customers, so its name is not in the answer
+       
         label: packLabel(i.weight_grams, i.products?.unit || 'g'), kind: i.products?.kind || 'paneer' }));
       const status = stage(o), cutoff = cutoffOf(o.delivery_date);
       return { id: num(o.id), ref: o.reference, date: o.delivery_date, status, total: Number(o.total), discount: 0, reward: Number(o.reward_discount) || 0,
         pay_method: o.payment_choice || 'cod', paid: o.payment_status === 'paid' ? 1 : 0, paid_by: o.payment_method || null, // paid_by: cash, upi or wallet
+        sample: o.order_type === 'sample', // a free sample the team gave: nothing to pay
         sub_id: num(o.subscription_id), wallet_short: o.wallet_short ? 1 : 0,
         created_at: ms(o.created_at), sourced_at: ms(o.sourced_at), made_at: ms(o.prepared_at), out_at: ms(o.dispatched_at), delivered_at: ms(o.delivered_at),
         items: detail.map(l => `${l.qty} × ${l.name} ${l.label}`).join(', '), detail,

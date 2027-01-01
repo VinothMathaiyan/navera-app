@@ -662,6 +662,7 @@ const COPY = {
 };
 const D = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const T = iso => new Date(iso).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+const MY = m => new Date(m + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }); // "December 2026"
 const DL = d => new Date(d).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const TL = iso => new Date(iso).toLocaleString('en-IN', { weekday: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 const TS = ms => ms ? new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '';
@@ -1137,7 +1138,7 @@ function shopView() {
       ? `<div class="locline locline-wrap">${ICO['map-pin'](15)}<span>${DELIVER_OTHER} · <button data-a="goto" data-t="account" data-s="profile">Change</button></span></div>`
       : `<div class="locline">${ICO['map-pin'](15)}<span>Delivering to ${esc(commName())}</span> · <button data-a="goto" data-t="account" data-s="profile">Change</button></div>`) : '';
   // the most recent delivered order, back in the cart with one tap
-  const last = guest ? null : S.orders.find(o => o.status === 'delivered' && (o.lines || []).length);
+  const last = guest ? null : S.orders.find(o => o.status === 'delivered' && againLines(o.id).length); // only one whose pack is still sold
   const again = last ? `<section class="card"><div class="pb rowcard">
       <div style="min-width:0"><b>Order again</b><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(last.items)}</div>
         <div class="pill-note">Delivered ${last.delivered_at ? TS(last.delivered_at).replace(/,.*$/, '') : D(last.date)}</div></div>
@@ -1763,7 +1764,7 @@ const IDX = { placed: 0, sourced: 1, made: 2, out: 3, delivered: 4 };
 const STEPS_PANEER = ['Confirmed', 'Milk sourced', 'Freshly prepared & packed', 'Out for delivery', 'Delivered'];
 const STEPS_GHEE = ['Confirmed', 'Packed', 'Out for delivery', 'Delivered']; // ghee is held in ready stock, so no milk sourcing step
 const isGheeOnly = o => (o.detail || []).length > 0 && o.detail.every(l => l.kind === 'ghee');
-const payText = o => o.status === 'cancelled' ? (o.wallet_refunded ? COPY.refunded : NaveraDeliveries.paidElsewhere(o) ? COPY.refundByHand : 'No payment due') : o.paid ? (o.pay_method === 'wallet' ? 'Paid from wallet' : o.paid_by === 'cash' ? 'Paid in cash' : 'Paid online') : o.pay_method === 'wallet'
+const payText = o => o.sample ? 'Free sample' : o.status === 'cancelled' ? (o.wallet_refunded ? COPY.refunded : NaveraDeliveries.paidElsewhere(o) ? COPY.refundByHand : 'No payment due') : o.paid ? (o.pay_method === 'wallet' ? 'Paid from wallet' : o.paid_by === 'cash' ? 'Paid in cash' : 'Paid online') : o.pay_method === 'wallet'
   ? (o.status === 'delivered' ? 'Wallet payment outstanding' : 'Held in wallet')
   : o.status === 'delivered' ? 'Payment due' : 'Pay after delivery';
 function tracker(o) {
@@ -1797,7 +1798,7 @@ function pastRow(o) {
     : o.reviewed ? `<span class="reviewed"><span aria-hidden="true">${ICO.check(16)}</span>Reviewed</span>` // a rating without its stars (local mode)
     : `<button class="btn ghost sm past-rate" data-a="rate" data-o="${o.id}" aria-label="Rate order ${oNo(o)}">Rate</button>`;
   return `<li class="past-row${cancelled ? ' cancelled' : ''}"><button type="button" class="past-main" data-a="detail" data-o="${o.id}">
-    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${inr(o.total)}${o.reward ? ` (${inr(o.reward)} reward)` : ''}${cancelled ? '' : ` · ${o.paid ? 'Paid' : 'Unpaid'}`}</button>${end}${cancelled ? '' : payBtn(o)}</li>`;
+    <b>${DS(o.date)}</b> · ${esc(o.items)} · ${o.sample ? 'Free sample' : inr(o.total)}${o.reward ? ` (${inr(o.reward)} reward)` : ''}${cancelled || o.sample ? '' : ` · ${o.paid ? 'Paid' : 'Unpaid'}`}</button>${end}${cancelled ? '' : payBtn(o)}</li>`;
 }
 function pastSection() {
   const done = S.orders.filter(o => o.status === 'delivered').sort(byNewest).slice(0, 5);
@@ -1807,15 +1808,23 @@ function pastSection() {
     <div class="rowcard"><h2 id="past-title" class="plan-title">Past deliveries</h2><button class="linkbtn" data-a="goto" data-t="deliveries" data-s="past">See all</button></div>
     <ul class="past-list">${done.map(pastRow).join('')}</ul></div></section>`;
 }
+// One card per month: its name, what was paid and what is still due, then its orders
+function monthCard(m) {
+  const sums = [m.paid ? `${inr(m.paid)} paid` : '', m.due ? `${inr(m.due)} due` : ''].filter(Boolean).join(' · ');
+  return `<section class="card past-card"><div class="pb"><h2 class="plan-title">${MY(m.month)}</h2>${sums ? `<p class="muted">${sums}</p>` : ''}
+    <ul class="past-list">${m.orders.map(pastRow).join('')}</ul></div></section>`;
+}
 function pastView() {
   const past = S.orders.filter(isPastOrder).sort(byNewest);
-  return `<main class="orders-page" style="padding-top:12px">${past.length ? `<section class="card past-card"><div class="pb"><ul class="past-list">${past.map(pastRow).join('')}</ul></div></section>` : `<section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div>
+  return `<main class="orders-page" style="padding-top:12px">${past.length ? NaveraDeliveries.byMonth(past).map(monthCard).join('') : `<section class="card"><div class="empty"><div class="empty-icon">${ICO.package(24)}</div>
     <h2 style="font-size:18px">No past deliveries</h2><p class="muted" style="margin-top:4px">Delivered and cancelled orders will show here.</p></div></section>`}</main>`;
 }
 function orderDetailSheet() {
   const o = S.orders.find(x => x.id === S.detail); if (!o) return '';
   const ghee = isGheeOnly(o), steps = ghee ? STEPS_GHEE : STEPS_PANEER;
   const times = ghee ? [o.created_at, o.made_at, o.out_at, o.delivered_at] : [o.created_at, o.sourced_at, o.made_at, o.out_at, o.delivered_at];
+  // an order the team added may have no step times: every step up to where it is now still counts as done
+  const at = ghee ? [0, 0, 1, 2, 3][IDX[o.status] ?? 0] : IDX[o.status] ?? 0, stepDone = k => !!times[k] || k <= at;
   return `<main class="order-detail"><div class="page-header"><button data-a="closedetail" aria-label="Back">${ICO['chevron-left'](24)}</button><h1>Order ${oNo(o)}</h1>${topBtns(true)}</div>
     <section class="ccard">${statusBadge(o)}<div class="kv"><span>Delivery date</span><b>${DL(o.date)}</b></div></section>
     <section class="ccard"><h3>Items</h3>
@@ -1826,9 +1835,9 @@ function orderDetailSheet() {
     <div class="sumline tot"><span>Total</span><b>${inr(o.total)}</b></div></section>
     <section class="ccard"><div class="kv"><span>Deliver to</span><b>${esc(addrLine(S.me))}</b></div>
     <div class="kv"><span>Payment</span><b>${payText(o)}</b></div>${payBtn(o)}</section>
-    ${o.status === 'cancelled' ? '' : `<section class="ccard"><h3>Progress</h3>${steps.map((l, k) => `<div class="kv"><span class="progress-step"><span role="img" aria-label="${times[k] ? 'Complete' : 'Pending'}">${times[k] ? ICO.check(16) : '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor"/></svg>'}</span>${l}</span><span class="muted">${TS(times[k])}</span></div>`).join('')}</section>`}
+    ${o.status === 'cancelled' ? '' : `<section class="ccard"><h3>Progress</h3>${steps.map((l, k) => `<div class="kv"><span class="progress-step"><span role="img" aria-label="${stepDone(k) ? 'Complete' : 'Pending'}">${stepDone(k) ? ICO.check(16) : '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor"/></svg>'}</span>${l}</span><span class="muted">${TS(times[k])}</span></div>`).join('')}</section>`}
     <div class="row pad">
-      ${o.status === 'delivered' ? `<button class="btn" data-a="reorder" data-o="${o.id}">Order again</button>${o.reviewed ? '' : `<button class="btn ghost" data-a="rate" data-o="${o.id}">Rate</button>`}` : ''}
+      ${o.status === 'delivered' ? `${againLines(o.id).length ? `<button class="btn" data-a="reorder" data-o="${o.id}">Order again</button>` : ''}${o.reviewed ? '' : `<button class="btn ghost" data-a="rate" data-o="${o.id}">Rate</button>`}` : ''}
       <a class="btn ghost" href="${waLink(`Hi Navera, I need help with order ${oNo(o)} (delivery ${D(o.date)}).`)}" target="_blank" rel="noopener">Help with this order</a>
       ${o.can_cancel ? `<button class="btn warn" data-a="cancelorder" data-o="${o.id}">Cancel order</button>` : ''}
     </div>${paidCancelable(o) ? `<p class="pad" style="margin-top:8px">${paidCancelLink(o)}</p>` : ''}</main>`;
