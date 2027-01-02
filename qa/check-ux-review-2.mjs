@@ -155,8 +155,8 @@ try {
   const farm = await evaluate('document.getElementById("app").innerText');
   assert.match(farm, /Our ghee is made in small batches from pure cow milk\./); assert.ok(!/crafted|richness/.test(farm));
   // the milk, in the website's words (December 2026); the heading stays
-  assert.ok(farm.includes('We source fresh milk from free-roaming cared cows, around 100 km away from Chennai, and prepare your paneer only after you order.'), 'farm story');
-  assert.ok(farm.includes('We source fresh milk from free-roaming cared cows, around 100 km away from Chennai.'), 'how it is made, step 2');
+  assert.ok(farm.includes('We source fresh milk from free-roaming cared cows, around 150 km away from Chennai, and prepare your paneer only after you order.'), 'farm story');
+  assert.ok(farm.includes('We source fresh milk from free-roaming cared cows, around 150 km away from Chennai.'), 'how it is made, step 2');
   assert.ok(farm.includes('From our village to your kitchen') && !/village dairy/.test(farm), 'heading kept, village dairy gone');
   await noSideways('farm'); await back();
 
